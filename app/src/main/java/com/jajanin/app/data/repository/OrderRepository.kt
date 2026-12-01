@@ -194,10 +194,14 @@ internal class OrderObserver internal constructor(
     private val channel: RealtimeChannel,
     private val job: Job,
     private val scope: CoroutineScope,
+    private val topicKey: String? = null,
 ) {
     fun close() {
         job.cancel()
-        scope.launch { runCatching { SupabaseRepository.client.realtime.removeChannel(channel) } }
+        val cleanupJob = scope.launch { runCatching { SupabaseRepository.client.realtime.removeChannel(channel) } }
+        if (!topicKey.isNullOrBlank()) {
+            OrderRepository.registerChannelCleanup(topicKey, cleanupJob)
+        }
     }
 }
 
@@ -251,7 +255,7 @@ internal data class StallInfo(
     @SerialName("completed_orders_count") val completedOrdersCount: Int = 0,
 ) {
     val sellerPhone: String
-        get() = Regex("HP:\\s*([+0-9]+)").find(description)?.groupValues?.getOrNull(1)?.trim().orEmpty()
+        get() = Regex("(?:HP:|\\[Telp:)\\s*([+0-9]+)").find(description)?.groupValues?.getOrNull(1)?.trim().orEmpty()
 
     val ownerRealName: String
         get() = Regex("Pemilik:\\s*([^|]+)").find(description)?.groupValues?.getOrNull(1)?.trim().orEmpty()
@@ -315,6 +319,8 @@ internal data class OrderLineDraft(
 @Serializable
 internal data class PoDateSlot(
     val used: Int = 0,
+    @SerialName("paid_qty") val paidQty: Int = 0,
+    @SerialName("reserved_qty") val reservedQty: Int = 0,
     val quota: Int? = null,
     val remaining: Int? = null,
     val closed: Boolean = false,
@@ -323,10 +329,14 @@ internal data class PoDateSlot(
 
 @Serializable
 internal data class PoAvailabilityResponse(
+    val stock: Int? = null,
     @SerialName("cutoff_hour") val cutoffHour: Int = 20,
     @SerialName("daily_quota") val dailyQuota: Int? = null,
     @SerialName("require_qris") val requireQris: Boolean = false,
     @SerialName("allow_weekend") val allowWeekend: Boolean = false,
+    @SerialName("po_start_date") val poStartDate: String? = null,
+    @SerialName("po_end_date") val poEndDate: String? = null,
+    @SerialName("pickup_sessions") val pickupSessions: String? = null,
     val dates: Map<String, PoDateSlot> = emptyMap(),
 )
 
@@ -393,7 +403,7 @@ internal object OrderRepository {
     )
 
     private val productColumns = Columns.raw(
-        "id,name,description,category,price_idr,image_url,image_urls,is_available,stock,stall_id,ingredients,order_schedule,pickup_sessions,po_dates,po_cutoff_hour,po_daily_quota,po_require_qris,po_allow_weekend,variant_sections"
+        "id,name,description,category,price_idr,image_url,image_urls,is_available,stock,stall_id,ingredients,order_schedule,pickup_sessions,po_dates,po_cutoff_hour,po_daily_quota,po_require_qris,po_allow_weekend,po_start_date,po_end_date,variant_sections"
     )
 
     private val realtimeJson = Json {
@@ -727,15 +737,21 @@ internal object OrderRepository {
             clean.contains("Tanggal Pre-Order", true) -> clean.take(200)
             clean.contains("Tanggal PO", true) -> clean.take(200)
             clean.contains("Batas pemesanan PO", true) -> clean.take(220)
+            clean.contains("Batas pemesanan Pre-Order", true) -> clean.take(220)
+            clean.contains("baru dibuka mulai", true) -> clean.take(220)
             clean.contains("Kuota PO", true) -> clean.take(200)
+            clean.contains("sudah habis", true) -> clean.take(200)
             clean.contains("Senin-Jumat", true) -> clean.take(200)
-            clean.contains("wajib pembayaran QRIS", true) -> clean.take(220)
+            clean.contains("wajib pembayaran", true) -> clean.take(220)
             clean.contains("lebih dari 3 hari wajib", true) -> clean.take(220)
-            clean.contains("mewajibkan pembayaran QRIS", true) -> clean.take(220)
+            clean.contains("mewajibkan pembayaran", true) -> clean.take(220)
             clean.contains("Maksimal 2 pesanan Pre-Order", true) -> clean.take(200)
             clean.contains("belum menentukan tanggal", true) -> clean.take(200)
             clean.contains("tidak dapat dibatalkan oleh pembeli", true) -> clean.take(220)
             clean.contains("pada hari pengambilan", true) -> clean.take(220)
+            clean.contains("Tandai pesanan lunas", true) -> clean.take(220)
+            clean.contains("Perpindahan status", true) -> clean.take(220)
+            clean.contains("Pesanan serupa baru saja dibuat", true) -> clean.take(220)
             clean.contains("Verifikasi pembayaran QRIS dulu", true) -> clean.take(220)
             clean.contains("Verifikasi bukti bayar QRIS", true) -> clean.take(220)
             clean.contains("sudah lunas tidak dapat dibatalkan", true) -> clean.take(220)
@@ -752,7 +768,7 @@ internal object OrderRepository {
             clean.contains("khusus Pre-Order", true) -> clean.take(200)
             clean.contains("khusus ambil Hari Ini", true) -> clean.take(200)
             clean.contains("tidak valid", true) -> clean.take(160)
-            clean.contains("tidak ditemukan", true) -> "Menu tidak ditemukan."
+            clean.contains("tidak ditemukan", true) -> clean.take(200)
             clean.contains("tidak tersedia", true) -> clean.take(160)
             clean.contains("Stok", true) -> clean.take(200)
             else -> SupabaseRepository.errorMessage(t)
@@ -769,18 +785,25 @@ internal object OrderRepository {
         orderId: String,
         forceSnap: Boolean = false,
     ): GatewayPaymentSession {
-        val token = SupabaseRepository.currentAccessToken()
-            ?: error("Masuk dulu untuk memproses pembayaran.")
         val body = buildJsonObject {
             put("order_id", orderId)
             put("force_snap", forceSnap)
         }.toString()
-        val (code, raw) = SupabaseRepository.postEdgeFunction("create-payment", body, token)
-        val parsed = runCatching { realtimeJson.decodeFromString<GatewayPaymentSession>(raw) }.getOrNull()
-        if (code !in 200..299) {
-            error(parsed?.error?.takeIf { it.isNotBlank() } ?: "Gagal membuat sesi Midtrans (HTTP $code).")
+        var attempt = 0
+        while (attempt < 2) {
+            val (token, _) = SupabaseRepository.requireFreshSessionAuth(forceRefresh = attempt > 0)
+            val (code, raw) = SupabaseRepository.postEdgeFunction("create-payment", body, token)
+            if (code == 401 && attempt == 0) {
+                attempt++
+                continue
+            }
+            val parsed = runCatching { realtimeJson.decodeFromString<GatewayPaymentSession>(raw) }.getOrNull()
+            if (code !in 200..299) {
+                error(parsed?.error?.takeIf { it.isNotBlank() } ?: "Gagal membuat sesi Midtrans (HTTP $code).")
+            }
+            return parsed ?: error("Respons Midtrans tidak dapat dibaca.")
         }
-        return parsed ?: error("Respons Midtrans tidak dapat dibaca.")
+        error("Sesi berakhir. Silakan masuk ulang.")
     }
 
     /** Periksa status pembayaran Midtrans secara real-time & sinkronkan ke DB bila sudah settlement. */
@@ -788,18 +811,25 @@ internal object OrderRepository {
         orderId: String,
         simulatePay: Boolean = false,
     ): GatewayStatusResult {
-        val token = SupabaseRepository.currentAccessToken()
-            ?: error("Masuk dulu untuk mengecek pembayaran.")
         val body = buildJsonObject {
             put("order_id", orderId)
             if (simulatePay) put("simulate_pay", true)
         }.toString()
-        val (code, raw) = SupabaseRepository.postEdgeFunction("check-payment-status", body, token)
-        val parsed = runCatching { realtimeJson.decodeFromString<GatewayStatusResult>(raw) }.getOrNull()
-        if (code !in 200..299) {
-            error(parsed?.error?.takeIf { it.isNotBlank() } ?: "Gagal mengecek status Midtrans (HTTP $code).")
+        var attempt = 0
+        while (attempt < 2) {
+            val (token, _) = SupabaseRepository.requireFreshSessionAuth(forceRefresh = attempt > 0)
+            val (code, raw) = SupabaseRepository.postEdgeFunction("check-payment-status", body, token)
+            if (code == 401 && attempt == 0) {
+                attempt++
+                continue
+            }
+            val parsed = runCatching { realtimeJson.decodeFromString<GatewayStatusResult>(raw) }.getOrNull()
+            if (code !in 200..299) {
+                error(parsed?.error?.takeIf { it.isNotBlank() } ?: "Gagal mengecek status Midtrans (HTTP $code).")
+            }
+            return parsed ?: error("Respons status Midtrans tidak valid.")
         }
-        return parsed ?: error("Respons status Midtrans tidak valid.")
+        error("Sesi berakhir. Silakan masuk ulang.")
     }
 
     /** Ambil ringkasan saldo hasil pembayaran Midtrans otomatis milik warung penjual. */
@@ -810,22 +840,26 @@ internal object OrderRepository {
     /**
      * Mengubah status satu order (dipakai aksi tombol detail admin).
      *
-     * Query UPDATE dengan RETURNING dipakai sebagai verifikasi: bila RLS
-     * menyaring baris (bukan admin) atau id tidak ada, hasilnya kosong dan
-     * perubahan dianggap gagal.
+     * Query UPDATE dengan RETURNING + optional optimistic CAS (`expectedStatus`) dipakai
+     * agar perubahan dari layar usang (mis. pesanan baru dibatalkan pembeli) gagal aman.
      */
-    suspend fun updateOrderStatus(orderId: String, status: String) {
+    suspend fun updateOrderStatus(orderId: String, status: String, expectedStatus: String? = null) {
         val result = try {
             client.postgrest.from("orders")
                 .update(StatusPatch(status)) {
                     select()
-                    filter { eq("id", orderId) }
+                    filter {
+                        eq("id", orderId)
+                        if (!expectedStatus.isNullOrBlank()) {
+                            eq("status", expectedStatus)
+                        }
+                    }
                 }
         } catch (t: Throwable) {
             throw IllegalStateException(parseDbError(t), t)
         }
         if (result.decodeList<OrderRow>().isEmpty()) {
-            error("Perubahan status gagal disimpan. Pastikan kamu masih masuk sebagai admin.")
+            error("Status pesanan sudah berubah di server. Memuat ulang daftar pesanan.")
         }
     }
 
@@ -858,25 +892,14 @@ internal object OrderRepository {
 
     /**
      * Pembeli membatalkan pesanannya sendiri sebelum dikonfirmasi penjual (`status = 'pending'`).
+     * Hanya melakukan soft-cancel via UPDATE status agar trigger `guard_order_mutation` memvalidasi
+     * aturan Pre-Order / pembayaran lunas dan mengembalikan stok secara atomik.
      */
     suspend fun cancelBuyerPendingOrder(orderId: String) {
         val uid = SupabaseRepository.currentUid() ?: error("Silakan masuk terlebih dahulu.")
-        val current = client.postgrest.from("orders")
-            .select(Columns.raw("id,status")) {
-                filter {
-                    eq("id", orderId)
-                    eq("user_id", uid)
-                }
-                limit(1)
-            }
-            .decodeSingleOrNull<RealtimeOrderPatch>()
-            ?: error("Pesanan tidak ditemukan.")
-        if (!current.status.equals(STATUS_PENDING, ignoreCase = true)) {
-            error("Pesanan sudah dikonfirmasi penjual dan tidak bisa dibatalkan.")
-        }
-        val updated = runCatching {
+        val result = try {
             client.postgrest.from("orders")
-                .update(CancelPatch(status = STATUS_CANCELLED, paymentReference = "Dibatalkan oleh pembeli")) {
+                .update(StatusPatch(STATUS_CANCELLED)) {
                     select(Columns.raw("id"))
                     filter {
                         eq("id", orderId)
@@ -884,28 +907,11 @@ internal object OrderRepository {
                         eq("status", STATUS_PENDING)
                     }
                 }
-                .decodeList<IdRow>()
-                .isNotEmpty()
-        }.getOrDefault(false)
-        if (updated) return
-
-        client.postgrest.from("orders").delete {
-            filter {
-                eq("id", orderId)
-                eq("user_id", uid)
-                eq("status", STATUS_PENDING)
-            }
+        } catch (t: Throwable) {
+            throw IllegalStateException(parseDbError(t), t)
         }
-        val stillExists = runCatching {
-            client.postgrest.from("orders")
-                .select(Columns.raw("id")) {
-                    filter { eq("id", orderId) }
-                    limit(1)
-                }
-                .decodeSingleOrNull<IdRow>() != null
-        }.getOrDefault(false)
-        if (stillExists) {
-            error("Gagal membatalkan pesanan. Pesanan mungkin sudah dikonfirmasi penjual.")
+        if (result.decodeList<IdRow>().isEmpty()) {
+            error("Pesanan tidak dapat dibatalkan. Mungkin sudah dikonfirmasi penjual atau sudah dibatalkan.")
         }
     }
 
@@ -1014,11 +1020,12 @@ internal object OrderRepository {
         val clean = location.trim()
         if (clean.isBlank()) return
         val patch = buildJsonObject { put("location", clean) }
-        runCatching {
-            client.postgrest.from("stalls").update(patch) {
-                select(Columns.raw("id"))
-                filter { eq("id", stallId) }
-            }
+        val res = client.postgrest.from("stalls").update(patch) {
+            select(Columns.raw("id"))
+            filter { eq("id", stallId) }
+        }
+        if (res.decodeList<IdRow>().isEmpty()) {
+            error("Lokasi warung tidak dapat disimpan.")
         }
     }
 
@@ -1078,13 +1085,17 @@ internal object OrderRepository {
             }.decodeList<OrderRow>()
         }.getOrDefault(emptyList())
 
+        val todayWib = todayWibDateString()
         val todayDone = runCatching {
             client.postgrest.from("orders").select(orderColumns) {
                 filter {
                     isIn("stall_id", quotedStalls)
                     neq("user_id", uid)
-                    gte("created_at", todayStartIso())
                     isIn("status", listOf(STATUS_COMPLETED, STATUS_CANCELLED))
+                    or {
+                        gte("created_at", todayStartIso())
+                        eq("pickup_date", todayWib)
+                    }
                 }
                 order("created_at", Order.DESCENDING)
                 limit(50)
@@ -1160,6 +1171,16 @@ internal object OrderRepository {
             }
     }
 
+    private val pendingChannelCleanups = java.util.concurrent.ConcurrentHashMap<String, Job>()
+
+    internal fun registerChannelCleanup(topicKey: String, cleanupJob: Job) {
+        pendingChannelCleanups[topicKey] = cleanupJob
+    }
+
+    internal suspend fun awaitChannelCleanup(topicKey: String) {
+        pendingChannelCleanups.remove(topicKey)?.let { runCatching { it.join() } }
+    }
+
     /**
      * Berlangganan perubahan tabel orders lewat Supabase Realtime dengan payload PostgresAction.
      */
@@ -1168,14 +1189,16 @@ internal object OrderRepository {
         channelName: String = "orders-live",
         onAction: (PostgresAction) -> Unit,
     ): OrderObserver {
-        val channel = SupabaseRepository.client.realtime.channel(channelName)
+        val uniqueTopic = "$channelName-${System.nanoTime()}"
+        val channel = SupabaseRepository.client.realtime.channel(uniqueTopic)
         val flow = channel.postgresChangeFlow<PostgresAction>("public") { table = "orders" }
         val job = scope.launch {
+            awaitChannelCleanup(channelName)
             runCatching { SupabaseRepository.client.realtime.connect() }
             launch { runCatching { flow.collect { onAction(it) } } }
             runCatching { channel.subscribe() }
         }
-        return OrderObserver(channel, job, scope)
+        return OrderObserver(channel, job, scope, topicKey = channelName)
     }
 
     private suspend fun hydrate(rows: List<OrderRow>): List<AdminOrder> = coroutineScope {
@@ -1254,9 +1277,20 @@ internal object OrderRepository {
         }.format(cal.time)
     }
 
+    internal fun parseStrictWibIsoDate(isoDate: String): java.util.Date? {
+        val clean = isoDate.trim()
+        if (!clean.matches(Regex("\\d{4}-\\d{2}-\\d{2}"))) return null
+        val tz = TimeZone.getTimeZone("Asia/Jakarta")
+        val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
+            isLenient = false
+            timeZone = tz
+        }
+        return runCatching { fmt.parse(clean) }.getOrNull()
+    }
+
     internal fun isValidPreOrderDate(isoDate: String): Boolean {
         val clean = isoDate.trim()
-        if (!clean.matches(Regex("\\d{4}-\\d{2}-\\d{2}"))) return false
+        if (parseStrictWibIsoDate(clean) == null) return false
         val minDate = wibDateStringOffset(1)
         val maxDate = wibDateStringOffset(30)
         return clean >= minDate && clean <= maxDate
@@ -1264,27 +1298,21 @@ internal object OrderRepository {
 
     internal fun isWeekendWib(isoDate: String): Boolean {
         val tz = TimeZone.getTimeZone("Asia/Jakarta")
-        val parsed = runCatching {
-            SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = tz }.parse(isoDate.trim())
-        }.getOrNull() ?: return false
+        val parsed = parseStrictWibIsoDate(isoDate) ?: return false
         val cal = Calendar.getInstance(tz).apply { time = parsed }
         val dow = cal.get(Calendar.DAY_OF_WEEK)
         return dow == Calendar.SATURDAY || dow == Calendar.SUNDAY
     }
 
     internal fun daysAheadFromTodayWib(isoDate: String): Int {
-        val tz = TimeZone.getTimeZone("Asia/Jakarta")
-        val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = tz }
-        val todayMs = runCatching { fmt.parse(todayWibDateString())?.time }.getOrNull() ?: return 0
-        val targetMs = runCatching { fmt.parse(isoDate.trim())?.time }.getOrNull() ?: return 0
+        val todayMs = parseStrictWibIsoDate(todayWibDateString())?.time ?: return 0
+        val targetMs = parseStrictWibIsoDate(isoDate)?.time ?: return 0
         return ((targetMs - todayMs) / 86_400_000L).toInt()
     }
 
     internal fun isPastPoCutoffWib(isoDate: String, cutoffHour: Int = 20): Boolean {
         val tz = TimeZone.getTimeZone("Asia/Jakarta")
-        val parsed = runCatching {
-            SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = tz }.parse(isoDate.trim())
-        }.getOrNull() ?: return true
+        val parsed = parseStrictWibIsoDate(isoDate) ?: return true
         val cutoffCal = Calendar.getInstance(tz).apply {
             time = parsed
             add(Calendar.DAY_OF_YEAR, -1)
@@ -1316,6 +1344,20 @@ internal object OrderRepository {
         val params = mapOf("p_menu_item_id" to kotlinx.serialization.json.JsonPrimitive(menuItemId))
         client.postgrest.rpc("po_slot_availability", params).decodeAs<PoAvailabilityResponse>()
     }.getOrNull()
+
+    /** Ringkasan inventory aktual milik penjual langsung dari database (`available = total - reserved - sold`). */
+    suspend fun fetchSellerInventorySummary(): Map<String, com.jajanin.app.data.model.ProductInventoryInfo> = runCatching {
+        client.postgrest.rpc("get_seller_inventory_summary")
+            .decodeList<com.jajanin.app.data.model.ProductInventoryInfo>()
+            .associateBy { it.menuItemId }
+    }.getOrDefault(emptyMap())
+
+    /** Ringkasan inventory katalog pembeli langsung dari database (HABIS / KUOTA_PO_HABIS / PO / TERSEDIA). */
+    suspend fun fetchCatalogInventorySummary(): Map<String, com.jajanin.app.data.model.ProductInventoryInfo> = runCatching {
+        client.postgrest.rpc("get_catalog_inventory_summary")
+            .decodeList<com.jajanin.app.data.model.ProductInventoryInfo>()
+            .associateBy { it.menuItemId }
+    }.getOrDefault(emptyMap())
 
     /** Riwayat order pembeli yang sedang masuk (dipakai layar Pesanan pembeli). */
     suspend fun fetchMyOrders(max: Int = 20): List<AdminOrder> {
@@ -1373,9 +1415,9 @@ internal object OrderRepository {
         }.getOrElse { emptyMap() }
     }
 
-    /** Awal hari (waktu lokal perangkat) dalam format ISO-8601 UTC; tanpa '+' agar aman di query string. */
+    /** Awal hari WIB (Asia/Jakarta) dalam format ISO-8601 UTC; tanpa '+' agar aman di query string. */
     private fun todayStartIso(): String {
-        val localMidnight = Calendar.getInstance().apply {
+        val wibMidnight = Calendar.getInstance(TimeZone.getTimeZone("Asia/Jakarta")).apply {
             set(Calendar.HOUR_OF_DAY, 0)
             set(Calendar.MINUTE, 0)
             set(Calendar.SECOND, 0)
@@ -1384,7 +1426,7 @@ internal object OrderRepository {
         val format = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
             timeZone = TimeZone.getTimeZone("UTC")
         }
-        return format.format(localMidnight.time)
+        return format.format(wibMidnight.time)
     }
 
     /**
@@ -1405,31 +1447,26 @@ internal object OrderRepository {
 }
 
 internal fun formatShortIdDate(isoDate: String): String {
-    val parsed = runCatching {
-        SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(isoDate.take(10))
-    }.getOrNull() ?: return isoDate.take(10)
-    return SimpleDateFormat("d MMM", Locale("id", "ID")).format(parsed)
+    val parsed = OrderRepository.parseStrictWibIsoDate(isoDate.take(10)) ?: return isoDate.take(10)
+    return SimpleDateFormat("d MMM", Locale("id", "ID")).apply {
+        timeZone = TimeZone.getTimeZone("Asia/Jakarta")
+    }.format(parsed)
 }
 
 internal fun formatCalendarShortChip(isoDate: String): String {
-    val parsed = runCatching {
-        SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(isoDate.take(10))
-    }.getOrNull() ?: return isoDate.take(10)
-    return SimpleDateFormat("EEE, d MMM", Locale("id", "ID")).format(parsed)
+    val parsed = OrderRepository.parseStrictWibIsoDate(isoDate.take(10)) ?: return isoDate.take(10)
+    return SimpleDateFormat("EEE, d MMM", Locale("id", "ID")).apply {
+        timeZone = TimeZone.getTimeZone("Asia/Jakarta")
+    }.format(parsed)
 }
 
 internal fun formatCalendarFullIdDate(isoDate: String): String {
-    val parsed = runCatching {
-        SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(isoDate.take(10))
-    }.getOrNull() ?: return isoDate.take(10)
-    return SimpleDateFormat("EEEE, d MMM yyyy", Locale("id", "ID")).format(parsed)
+    val parsed = OrderRepository.parseStrictWibIsoDate(isoDate.take(10)) ?: return isoDate.take(10)
+    return SimpleDateFormat("EEEE, d MMM yyyy", Locale("id", "ID")).apply {
+        timeZone = TimeZone.getTimeZone("Asia/Jakarta")
+    }.format(parsed)
 }
 
-/**
- * Mengembalikan pesan alasan bila status pesanan belum boleh dimajukan ke `nextStatus`:
- * - Semua pesanan QRIS (Hari Ini maupun Pre-Order) wajib diverifikasi lunas dulu sebelum diterima/diproses.
- * - Pesanan Pre-Order baru bisa disiapkan/diselesaikan pada Hari-H.
- */
 internal fun sellerPoAdvanceBlockReason(order: AdminOrder, nextStatus: String): String? {
     val target = nextStatus.lowercase()
     if (order.paymentMethod.equals("qris", ignoreCase = true)
@@ -1437,6 +1474,9 @@ internal fun sellerPoAdvanceBlockReason(order: AdminOrder, nextStatus: String): 
         && !order.paymentStatus.equals("paid", ignoreCase = true)
     ) {
         return "Menunggu pembayaran Midtrans lunas otomatis sebelum menerima pesanan."
+    }
+    if (target == STATUS_COMPLETED && !order.paymentStatus.equals("paid", ignoreCase = true)) {
+        return "Tandai pesanan lunas terlebih dahulu sebelum menyelesaikan pesanan."
     }
     if (!order.isPreOrder) return null
     if (target !in setOf(STATUS_PREPARING, STATUS_PROCESSING_LEGACY, STATUS_READY, STATUS_COMPLETED)) return null
@@ -1447,12 +1487,9 @@ internal fun sellerPoAdvanceBlockReason(order: AdminOrder, nextStatus: String): 
     return null
 }
 
-/**
- * Penjual TIDAK boleh membatalkan pesanan yang sudah lunas ATAU pesanan QRIS yang buktinya
- * sudah diunggah pembeli (`waiting_verification` / `paid` / `rejected`) untuk mencegah penipuan.
- */
 internal fun sellerCanCancelOrder(order: AdminOrder): Boolean {
     if (com.jajanin.app.core.ui.isTerminalStatus(order.status)) return false
+    if (order.status.equals(STATUS_READY, ignoreCase = true)) return false
     val pay = order.paymentStatus.lowercase()
     if (pay == "paid") return false
     val isQris = order.paymentMethod.equals("qris", ignoreCase = true)

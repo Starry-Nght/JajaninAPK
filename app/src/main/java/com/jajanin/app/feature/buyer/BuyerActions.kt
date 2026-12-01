@@ -115,9 +115,24 @@ internal suspend fun MainActivity.silentRefreshBuyerTick() {
     if (!SupabaseRepository.isConfigured()) return
     runCatching {
         val freshProducts = OrderRepository.fetchAvailableProducts()
-        if (freshProducts != ui.products) {
+        val productsChanged = freshProducts != ui.products
+        if (productsChanged) {
             ui.products = freshProducts
+            ui.selectedProduct?.id?.let { selId ->
+                freshProducts.firstOrNull { it.id == selId }?.let { ui.selectedProduct = it }
+            }
             ui.productsLoading = false
+        }
+        val freshInv = if (productsChanged || buyerTopSellingTick % 2 == 0) {
+            OrderRepository.fetchCatalogInventorySummary()
+        } else {
+            ui.catalogInventory
+        }
+        val invChanged = freshInv != ui.catalogInventory
+        if (invChanged) {
+            ui.catalogInventory = freshInv
+        }
+        if (productsChanged || invChanged) {
             ui.invalidate()
         }
     }
@@ -302,6 +317,33 @@ internal fun MainActivity.startProductUpdates() {
     }
 }
 
+internal fun MainActivity.pruneUnavailableCartItems(showToast: Boolean = false): Int {
+    if (ui.cart.isEmpty()) return 0
+    val staleKeys = ui.cart.keys.filter { key ->
+        val pid = com.jajanin.app.data.model.productIdFromCartKey(key)
+        val prod = resolveKnownProduct(pid)
+        prod == null || !prod.available
+    }
+    if (staleKeys.isEmpty()) return 0
+    staleKeys.forEach { ui.cart.remove(it) }
+    if (ui.cart.isEmpty()) {
+        ui.cartStallId = null
+        ui.cartStallQris = null
+        ui.cartStallIsOpen = true
+    } else {
+        syncCheckoutScheduleDefaults()
+    }
+    if (showToast) {
+        Toast.makeText(
+            this,
+            "${staleKeys.size} menu yang sudah tidak tersedia dihapus dari keranjang.",
+            Toast.LENGTH_SHORT,
+        ).show()
+    }
+    ui.invalidate()
+    return staleKeys.size
+}
+
 private fun MainActivity.applyRealtimeProduct(action: PostgresAction): Boolean {
     return when (action) {
         is PostgresAction.Insert, is PostgresAction.Update -> {
@@ -317,12 +359,17 @@ private fun MainActivity.applyRealtimeProduct(action: PostgresAction): Boolean {
             } else {
                 ui.products.filterNot { it.id == product.id }
             }
+            if (ui.selectedProduct?.id == product.id) {
+                ui.selectedProduct = product
+            }
+            if (!visible) pruneUnavailableCartItems(showToast = ui.currentScreen == Screen.CHECKOUT)
             ui.invalidate()
             true
         }
         is PostgresAction.Delete -> {
             val deletedId = OrderRepository.extractRecordId(action.oldRecord) ?: return false
             ui.products = ui.products.filterNot { it.id == deletedId }
+            pruneUnavailableCartItems(showToast = ui.currentScreen == Screen.CHECKOUT)
             ui.invalidate()
             true
         }
@@ -337,9 +384,15 @@ internal fun MainActivity.refreshProducts(manual: Boolean = false) {
     ui.productsLoading = ui.products.isEmpty()
     ui.productsError = null
     ui.invalidate()
-    productRefreshJob = authScope.launch {
+    var job: Job? = null
+    job = authScope.launch {
         try {
             ui.products = OrderRepository.fetchAvailableProducts()
+            ui.selectedProduct?.id?.let { selId ->
+                ui.products.firstOrNull { it.id == selId }?.let { ui.selectedProduct = it }
+            }
+            ui.catalogInventory = OrderRepository.fetchCatalogInventorySummary()
+            pruneUnavailableCartItems(showToast = false)
             ui.productsError = null
             ui.productsLoading = false
             ui.invalidate()
@@ -351,21 +404,34 @@ internal fun MainActivity.refreshProducts(manual: Boolean = false) {
                 refreshOrderingStatus()
                 Toast.makeText(this@refreshProducts, "Menu diperbarui", Toast.LENGTH_SHORT).show()
             }
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (error: Throwable) {
             ui.productsError = SupabaseRepository.errorMessage(error)
             if (manual) {
                 Toast.makeText(this@refreshProducts, ui.productsError ?: "Gagal memuat menu", Toast.LENGTH_SHORT).show()
             }
         } finally {
-            ui.productsLoading = false
-            ui.productsRefreshing = false
-            ui.invalidate()
+            if (productRefreshJob === job) {
+                ui.productsLoading = false
+                ui.productsRefreshing = false
+                ui.invalidate()
+            }
         }
     }
+    productRefreshJob = job
+}
+
+private fun MainActivity.favoritesPrefKey(): String {
+    val uid = SupabaseRepository.currentUid()?.takeIf { it.isNotBlank() }
+    return if (uid != null) "buyer_favorite_ids:$uid" else "buyer_favorite_ids"
 }
 
 internal fun MainActivity.loadFavorites() {
-    val raw = appPrefs().getStringSet("buyer_favorite_ids", emptySet()) ?: emptySet()
+    val key = favoritesPrefKey()
+    val raw = appPrefs().getStringSet(key, null)
+        ?: appPrefs().getStringSet("buyer_favorite_ids", emptySet())
+        ?: emptySet()
     ui.favoriteIds.clear()
     ui.favoriteIds.addAll(raw)
 }
@@ -379,7 +445,7 @@ internal fun MainActivity.toggleFavorite(productId: String) {
         ui.favoriteIds.add(productId)
         true
     }
-    appPrefs().edit().putStringSet("buyer_favorite_ids", HashSet(ui.favoriteIds)).apply()
+    appPrefs().edit().putStringSet(favoritesPrefKey(), HashSet(ui.favoriteIds)).apply()
     val name = resolveKnownProduct(productId)?.name ?: "Menu"
     Toast.makeText(
         this,
@@ -432,16 +498,21 @@ internal fun MainActivity.allowedCartPickupSessions(): List<String> {
     return common?.toList()?.takeIf { it.isNotEmpty() } ?: com.jajanin.app.data.model.DEFAULT_PICKUP_SESSIONS
 }
 
-private fun MainActivity.allowedCartPoDates(): List<String> {
+/**
+ * Mengembalikan:
+ * - `null`: tidak ada menu di keranjang yang membatasi tanggal PO (bebas hari sekolah).
+ * - `emptyList()`: ada menu yang membatasi tanggal PO, tetapi 0 tanggal cocok/terbuka.
+ * - `non-empty`: irisan tanggal PO terbuka untuk semua menu keranjang.
+ */
+private fun MainActivity.allowedCartPoDates(): List<String>? {
     var common: Set<String>? = null
     cartProducts().forEach { prod ->
-        val dates = prod.openParsedPoDates
         if (prod.poDates.isNotBlank() || prod.orderSchedule == "next_day") {
-            val s = dates.toSet()
+            val s = prod.openParsedPoDates.toSet()
             common = if (common == null) s else common?.intersect(s)
         }
     }
-    return common?.sorted().orEmpty()
+    return common?.sorted()
 }
 
 private fun MainActivity.cartMinPoCutoffHour(): Int =
@@ -477,9 +548,11 @@ private fun MainActivity.syncCheckoutScheduleDefaults() {
     val defaultOpen = OrderRepository.nextOpenSchoolDatesWib(1, cutoff, allowWknd).firstOrNull()
         ?: OrderRepository.tomorrowWibDateString()
 
-    if (sellerPoDates.isNotEmpty()) {
-        if (ui.checkoutPickupDate !in sellerPoDates) {
+    if (sellerPoDates != null) {
+        if (sellerPoDates.isNotEmpty() && ui.checkoutPickupDate !in sellerPoDates) {
             ui.checkoutPickupDate = sellerPoDates.first()
+        } else if (sellerPoDates.isEmpty()) {
+            ui.checkoutPickupDate = ""
         }
     } else if (
         !OrderRepository.isValidPreOrderDate(ui.checkoutPickupDate) ||
@@ -488,7 +561,7 @@ private fun MainActivity.syncCheckoutScheduleDefaults() {
     ) {
         ui.checkoutPickupDate = defaultOpen
     }
-    if (ui.checkoutOrderMode == "pre_order" && cartRequiresQrisForPo(ui.checkoutPickupDate)) {
+    if (ui.checkoutOrderMode == "pre_order" && ui.checkoutPickupDate.isNotBlank() && cartRequiresQrisForPo(ui.checkoutPickupDate)) {
         ui.checkoutPayment = "qris"
     }
     val sessions = allowedCartPickupSessions()
@@ -522,11 +595,15 @@ internal fun MainActivity.setCheckoutPickupDate(isoDate: String) {
         return
     }
     val sellerPoDates = allowedCartPoDates()
-    if (sellerPoDates.isNotEmpty() && clean !in sellerPoDates) {
-        val avail = sellerPoDates.take(4).joinToString(", ") {
-            com.jajanin.app.data.repository.formatCalendarShortChip(it)
+    if (sellerPoDates != null && clean !in sellerPoDates) {
+        if (sellerPoDates.isEmpty()) {
+            Toast.makeText(this, "Jadwal Pre-Order untuk menu di keranjang sedang tutup atau tidak cocok.", Toast.LENGTH_LONG).show()
+        } else {
+            val avail = sellerPoDates.take(4).joinToString(", ") {
+                com.jajanin.app.data.repository.formatCalendarShortChip(it)
+            }
+            Toast.makeText(this, "Penjual hanya membuka PO pada: $avail", Toast.LENGTH_LONG).show()
         }
-        Toast.makeText(this, "Penjual hanya membuka PO pada: $avail", Toast.LENGTH_LONG).show()
         return
     }
     ui.checkoutPickupDate = clean
@@ -560,7 +637,7 @@ internal fun MainActivity.showPreOrderDatePicker() {
     val isoFmt = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).apply {
         timeZone = wibTz
     }
-    if (sellerPoDates.isNotEmpty()) {
+    if (!sellerPoDates.isNullOrEmpty()) {
         runCatching { isoFmt.parse(sellerPoDates.first()) }.getOrNull()?.let { firstDate ->
             minCal.time = firstDate
             minCal.set(java.util.Calendar.HOUR_OF_DAY, 0)
@@ -628,8 +705,13 @@ internal fun MainActivity.addToCart(
         Toast.makeText(this, "Warung sedang tutup sementara.", Toast.LENGTH_SHORT).show()
         return
     }
-    if (product.stock != null && product.stock <= 0) {
-        Toast.makeText(this, "Stok ${product.name} sedang habis.", Toast.LENGTH_SHORT).show()
+    val inv = ui.catalogInventory[product.id]
+    if (product.isSoldOut(inv)) {
+        Toast.makeText(this, "HABIS — Stok ${product.name} sedang habis.", Toast.LENGTH_SHORT).show()
+        return
+    }
+    if (product.orderSchedule == "next_day" && product.isPoQuotaExhausted(inv)) {
+        Toast.makeText(this, "KUOTA PO HABIS untuk ${product.name}.", Toast.LENGTH_SHORT).show()
         return
     }
     val addAmount = qty.coerceAtLeast(1)
@@ -687,10 +769,16 @@ internal fun MainActivity.addToCart(
     val cartKey = com.jajanin.app.data.model.cartKeyOf(productId, variantLabel)
     val currentLineQty = ui.cart[cartKey] ?: 0
     val totalOtherQty = com.jajanin.app.data.model.totalQtyForProductInCart(ui.cart, productId) - currentLineQty
-    val maxAllowed = product.stock?.coerceAtMost(99) ?: 99
+    val modeHint = if (product.orderSchedule == "next_day") "pre_order" else "same_day"
+    val maxAllowed = product.effectiveMaxOrderQty(inv, modeHint)
     val availableForLine = (maxAllowed - totalOtherQty).coerceAtLeast(0)
     if (availableForLine <= 0) {
-        Toast.makeText(this, "Stok maksimal $maxAllowed porsi untuk ${product.name} sudah di keranjang.", Toast.LENGTH_SHORT).show()
+        val msg = if (product.orderSchedule == "next_day" && product.isPoQuotaExhausted(inv)) {
+            "KUOTA PO HABIS untuk ${product.name}."
+        } else {
+            "Stok maksimal $maxAllowed porsi untuk ${product.name} sudah di keranjang."
+        }
+        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
         return
     }
     val nextQty = (currentLineQty + addAmount).coerceAtMost(availableForLine)
@@ -959,14 +1047,24 @@ internal fun MainActivity.setCartQty(cartKey: String, qty: Int) {
     } else {
         val pid = com.jajanin.app.data.model.productIdFromCartKey(cartKey)
         val product = resolveKnownProduct(pid)
-        val maxAllowed = product?.stock?.takeIf { it > 0 }?.coerceAtMost(99) ?: 99
+        val maxAllowed = product?.stock?.coerceIn(0, 99) ?: 99
         val otherQty = com.jajanin.app.data.model.totalQtyForProductInCart(ui.cart, pid) - (ui.cart[cartKey] ?: 0)
         val availableForLine = (maxAllowed - otherQty).coerceAtLeast(0)
         val clamped = qty.coerceAtMost(availableForLine)
         if (qty > availableForLine) {
-            Toast.makeText(this, "Stok maksimal $maxAllowed porsi.", Toast.LENGTH_SHORT).show()
+            val msg = if (maxAllowed <= 0) "Stok produk ini sudah habis." else "Stok maksimal $maxAllowed porsi."
+            Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
         }
-        if (clamped <= 0) ui.cart.remove(cartKey) else ui.cart[cartKey] = clamped
+        if (clamped <= 0) {
+            ui.cart.remove(cartKey)
+            if (ui.cart.isEmpty()) {
+                ui.cartStallId = null
+                ui.cartStallQris = null
+                ui.cartStallIsOpen = true
+            }
+        } else {
+            ui.cart[cartKey] = clamped
+        }
     }
     ui.invalidate()
 }
@@ -1010,6 +1108,7 @@ internal fun MainActivity.openCheckout() {
         Toast.makeText(this, "Akun ditangguhkan. Kamu tidak bisa memesan.", Toast.LENGTH_LONG).show()
         return
     }
+    pruneUnavailableCartItems(showToast = true)
     if (ui.cart.isEmpty()) {
         Toast.makeText(this, "Keranjang masih kosong.", Toast.LENGTH_SHORT).show()
         return
@@ -1051,17 +1150,43 @@ internal fun MainActivity.openCheckout() {
             runCatching { OrderRepository.fetchStall(stallId) }.getOrNull()
         }
         ui.cartStallName = stall?.name ?: "Kantin Jajanin"
+        ui.cartStallIsOpen = stall?.isOpen ?: true
         ui.cartStallQris = "midtrans_sandbox"
-        if (ui.checkoutOrderMode == "pre_order" && cartRequiresQrisForPo(ui.checkoutPickupDate)) {
+        if (!ui.cartStallIsOpen) {
+            Toast.makeText(this@openCheckout, "${ui.cartStallName} sedang tutup.", Toast.LENGTH_LONG).show()
+        }
+        if (ui.checkoutOrderMode == "pre_order" && ui.checkoutPickupDate.isNotBlank() && cartRequiresQrisForPo(ui.checkoutPickupDate)) {
             ui.checkoutPayment = "qris"
         }
-        val firstPoPid = cartProducts().firstOrNull { it.allowsNextDay }?.id
-        if (firstPoPid != null) {
-            val avail = withTimeoutOrNull(6_000L) {
-                OrderRepository.fetchPoSlotAvailability(firstPoPid)
+        val poProducts = cartProducts().filter { it.allowsNextDay }
+        if (poProducts.isNotEmpty()) {
+            val mergedSlots = LinkedHashMap<String, com.jajanin.app.data.repository.PoDateSlot>()
+            for (poProd in poProducts) {
+                val avail = withTimeoutOrNull(6_000L) {
+                    OrderRepository.fetchPoSlotAvailability(poProd.id)
+                } ?: continue
+                for ((dateKey, slot) in avail.dates) {
+                    val existing = mergedSlots[dateKey]
+                    mergedSlots[dateKey] = if (existing == null) {
+                        slot
+                    } else {
+                        val rem = when {
+                            existing.remaining == null -> slot.remaining
+                            slot.remaining == null -> existing.remaining
+                            else -> minOf(existing.remaining, slot.remaining)
+                        }
+                        com.jajanin.app.data.repository.PoDateSlot(
+                            used = maxOf(existing.used, slot.used),
+                            quota = existing.quota ?: slot.quota,
+                            remaining = rem,
+                            closed = existing.closed || slot.closed,
+                            closeReason = existing.closeReason ?: slot.closeReason,
+                        )
+                    }
+                }
             }
-            if (avail != null) {
-                ui.checkoutPoSlots = avail.dates
+            if (mergedSlots.isNotEmpty()) {
+                ui.checkoutPoSlots = mergedSlots
             }
         }
         ui.invalidate()
@@ -1176,19 +1301,96 @@ internal fun MainActivity.placeCartOrder() {
         showPhoneGate { placeCartOrder() }
         return
     }
-    val lines = ui.cart.entries.map { (cartKey, qty) ->
-        com.jajanin.app.data.repository.OrderLineDraft(
-            menuItemId = com.jajanin.app.data.model.productIdFromCartKey(cartKey),
+    val removedCount = pruneUnavailableCartItems(showToast = false)
+    if (removedCount > 0) {
+        Toast.makeText(
+            this,
+            "Ada $removedCount menu yang sudah tidak tersedia dan dihapus dari keranjang. Periksa kembali pesananmu.",
+            Toast.LENGTH_LONG,
+        ).show()
+        return
+    }
+    if (!ui.cartStallIsOpen) {
+        Toast.makeText(this, "${ui.cartStallName} sedang tutup dan belum menerima pesanan.", Toast.LENGTH_LONG).show()
+        return
+    }
+    val beforeMode = ui.checkoutOrderMode
+    val beforeDate = ui.checkoutPickupDate
+    val beforePayment = ui.checkoutPayment
+    syncCheckoutScheduleDefaults()
+    if (ui.checkoutOrderMode == "pre_order") {
+        val restrictedDates = allowedCartPoDates()
+        if (restrictedDates != null && restrictedDates.isEmpty()) {
+            Toast.makeText(this, "Tidak ada tanggal Pre-Order yang tersedia untuk menu di keranjang.", Toast.LENGTH_LONG).show()
+            ui.invalidate()
+            return
+        }
+        if (ui.checkoutPickupDate.isBlank()) {
+            Toast.makeText(this, "Pilih tanggal Pre-Order yang valid terlebih dahulu.", Toast.LENGTH_LONG).show()
+            ui.invalidate()
+            return
+        }
+    }
+    if (ui.checkoutOrderMode != beforeMode ||
+        (ui.checkoutOrderMode == "pre_order" && ui.checkoutPickupDate != beforeDate) ||
+        ui.checkoutPayment != beforePayment
+    ) {
+        ui.invalidate()
+        Toast.makeText(
+            this,
+            "Jadwal atau metode pembayaran diperbarui mengikuti batas waktu terbaru. Periksa lalu ketuk Buat Pesanan lagi.",
+            Toast.LENGTH_LONG,
+        ).show()
+        return
+    }
+    val lines = ui.cart.entries.mapNotNull { (cartKey, qty) ->
+        val pid = com.jajanin.app.data.model.productIdFromCartKey(cartKey)
+        if (qty <= 0 || resolveKnownProduct(pid) == null) null
+        else com.jajanin.app.data.repository.OrderLineDraft(
+            menuItemId = pid,
             quantity = qty,
             variantLabel = com.jajanin.app.data.model.variantLabelFromCartKey(cartKey),
         )
+    }
+    if (lines.isEmpty()) {
+        Toast.makeText(this, "Keranjang masih kosong.", Toast.LENGTH_SHORT).show()
+        return
+    }
+    // Validasi cepat stok & kuota PO di sisi klien (database place_order_v3 tetap penegak atomik akhir)
+    val groupedByProd = lines.groupBy { it.menuItemId }.mapValues { (_, list) -> list.sumOf { it.quantity } }
+    for ((pid, totalQty) in groupedByProd) {
+        val prod = resolveKnownProduct(pid) ?: continue
+        val inv = ui.catalogInventory[pid]
+        if (prod.isSoldOut(inv)) {
+            Toast.makeText(this, "HABIS — Stok ${prod.name} sudah habis. Hapus dari keranjang untuk melanjutkan.", Toast.LENGTH_LONG).show()
+            ui.invalidate()
+            return
+        }
+        val availStock = prod.effectiveAvailableStock(inv)
+        if (availStock != null && totalQty > availStock) {
+            Toast.makeText(this, "Stok ${prod.name} tersisa $availStock porsi (di keranjang: $totalQty).", Toast.LENGTH_LONG).show()
+            ui.invalidate()
+            return
+        }
+        if (ui.checkoutOrderMode == "pre_order") {
+            val slot = ui.checkoutPoSlots[ui.checkoutPickupDate]
+            if (slot != null && slot.closed) {
+                Toast.makeText(this, slot.closeReason ?: "KUOTA PO HABIS untuk tanggal ini.", Toast.LENGTH_LONG).show()
+                ui.invalidate()
+                return
+            }
+            if (slot?.remaining != null && totalQty > slot.remaining) {
+                Toast.makeText(this, "Sisa kuota PO ${prod.name} hanya ${slot.remaining} porsi.", Toast.LENGTH_LONG).show()
+                ui.invalidate()
+                return
+            }
+        }
     }
     val requestedMethod = ui.checkoutPayment
     ui.placingOrder = true
     ui.invalidate()
     authScope.launch {
         try {
-            syncCheckoutScheduleDefaults()
             val chosenMode = ui.checkoutOrderMode
             val chosenSession = ui.checkoutPickupSession
             val chosenDate = if (chosenMode == "pre_order") ui.checkoutPickupDate else null
@@ -1207,6 +1409,7 @@ internal fun MainActivity.placeCartOrder() {
             ui.cart.clear()
             ui.cartStallId = null
             ui.cartStallQris = null
+            ui.cartStallIsOpen = true
             ui.lastOrderId = placed.id
             ui.selectedBuyerOrderId = placed.id
             ui.lastOrderPickup = placed.pickupCode
@@ -1226,6 +1429,7 @@ internal fun MainActivity.placeCartOrder() {
             } else {
                 refreshMyOrders()
                 ui.lastOrderStatus = placed.status
+                ui.popTransientCheckoutScreens()
                 ui.go(Screen.READY)
                 val schedMsg = if (placed.orderMode == "pre_order") {
                     val dateLabel = com.jajanin.app.data.repository.formatCalendarShortChip(placed.pickupDate.ifBlank { ui.checkoutPickupDate })
@@ -1273,12 +1477,15 @@ internal fun MainActivity.openMidtransPayment(
     ui.qrisExpiryTriggeredForId = null
     ui.qrisLoading = true
     ui.go(Screen.QRIS)
-    authScope.launch {
+    createPaymentJob?.cancel()
+    createPaymentJob = authScope.launch {
         try {
             val session = withTimeout(18_000L) {
                 OrderRepository.createGatewayPayment(orderId = orderId, forceSnap = forceSnap)
             }
-            if (ui.qrisOrderId != orderId) return@launch
+            if (ui.qrisOrderId != orderId || ui.currentScreen != Screen.QRIS || self.isFinishing || self.isDestroyed) {
+                return@launch
+            }
             if (session.status.equals("paid", ignoreCase = true) ||
                 session.status.equals("settlement", ignoreCase = true) ||
                 session.status.equals("capture", ignoreCase = true)
@@ -1299,15 +1506,18 @@ internal fun MainActivity.openMidtransPayment(
             if (fetchedQrUrl != null) loadProductImage(fetchedQrUrl)
             ui.invalidate()
             val fetchedRedirect = ui.qrisRedirectUrl
-            if (!fetchedRedirect.isNullOrBlank()) {
-                com.jajanin.app.feature.buyer.cart.MidtransSnapDialog(
+            if (!fetchedRedirect.isNullOrBlank() && ui.currentScreen == Screen.QRIS && !self.isFinishing && !self.isDestroyed) {
+                runCatching { self.activeSnapDialog?.dismiss() }
+                val snapDlg = com.jajanin.app.feature.buyer.cart.MidtransSnapDialog(
                     activity = self,
                     orderId = orderId,
                     snapUrl = fetchedRedirect,
                     amountIdr = ui.qrisAmount,
                     pickupCode = ui.lastOrderPickup,
                     isSandbox = session.environment.equals("sandbox", ignoreCase = true),
-                ).show()
+                )
+                self.activeSnapDialog = snapDlg
+                snapDlg.show()
             }
         } catch (error: CancellationException) {
             throw error
@@ -1353,6 +1563,11 @@ internal fun MainActivity.openPaymentProofForOrder(orderId: String) {
     }
     authScope.launch {
         val fresh = runCatching { OrderRepository.fetchOrderById(orderId) }.getOrNull() ?: return@launch
+        val rem = com.jajanin.app.data.repository.remainingPaymentSeconds(fresh.paymentExpiresAt)
+        if (rem != null && rem <= 0L) {
+            onQrisTimerExpired(orderId)
+            return@launch
+        }
         ui.lastOrderId = fresh.id
         ui.selectedBuyerOrderId = fresh.id
         ui.lastOrderPickup = fresh.pickupCode
@@ -1419,6 +1634,13 @@ internal fun MainActivity.checkGatewayPaymentStatus() {
 
 /** Dipanggil saat webhook atau check-payment-status memastikan Midtrans sudah lunas. */
 internal fun MainActivity.onMidtransPaymentCompleted(orderId: String, status: String) {
+    createPaymentJob?.cancel()
+    runCatching { activeSnapDialog?.dismiss() }
+    activeSnapDialog = null
+    if (ui.currentScreen == Screen.READY && ui.selectedBuyerOrderId == orderId && ui.qrisOrderId == null) {
+        return
+    }
+    ui.qrisOrderId = null
     ui.qrisLoading = false
     ui.qrisCheckingStatus = false
     ui.qrisError = null
@@ -1428,6 +1650,7 @@ internal fun MainActivity.onMidtransPaymentCompleted(orderId: String, status: St
     refreshMyOrderRatings()
     refreshProducts()
     refreshChatList(silent = true)
+    ui.popTransientCheckoutScreens()
     ui.go(Screen.READY)
     Toast.makeText(this, "Pembayaran Midtrans lunas otomatis. Pesanan diteruskan ke warung.", Toast.LENGTH_LONG).show()
 }
@@ -1507,15 +1730,18 @@ internal fun MainActivity.copyMidtransQrCode() {
 internal fun MainActivity.openMidtransSnapCheckout() {
     val orderId = ui.qrisOrderId ?: return
     val existingUrl = ui.qrisRedirectUrl?.takeIf { it.isNotBlank() }
-    if (existingUrl != null) {
-        com.jajanin.app.feature.buyer.cart.MidtransSnapDialog(
+    if (existingUrl != null && !isFinishing && !isDestroyed) {
+        runCatching { activeSnapDialog?.dismiss() }
+        val snapDlg = com.jajanin.app.feature.buyer.cart.MidtransSnapDialog(
             activity = this,
             orderId = orderId,
             snapUrl = existingUrl,
             amountIdr = ui.qrisAmount,
             pickupCode = ui.lastOrderPickup,
             isSandbox = ui.qrisEnvironment.equals("sandbox", ignoreCase = true),
-        ).show()
+        )
+        activeSnapDialog = snapDlg
+        snapDlg.show()
         return
     }
     openMidtransPayment(orderId = orderId, amountIdr = ui.qrisAmount, expiresAt = ui.qrisExpiresAt, forceSnap = true)
@@ -1620,6 +1846,9 @@ internal fun MainActivity.showPaymentProofPreview(url: String, title: String = "
 internal fun MainActivity.onQrisTimerExpired(orderId: String) {
     if (ui.qrisExpiryTriggeredForId == orderId) return
     ui.qrisExpiryTriggeredForId = orderId
+    createPaymentJob?.cancel()
+    runCatching { activeSnapDialog?.dismiss() }
+    activeSnapDialog = null
     val self = this
     authScope.launch {
         runCatching { OrderRepository.expireUnpaidQrisOrders() }
@@ -1631,6 +1860,7 @@ internal fun MainActivity.onQrisTimerExpired(orderId: String) {
             Toast.LENGTH_LONG,
         ).show()
         if (ui.currentScreen == Screen.QRIS && ui.qrisOrderId == orderId) {
+            ui.popTransientCheckoutScreens()
             ui.go(Screen.ORDERS)
         }
     }
@@ -1640,6 +1870,11 @@ internal fun MainActivity.onQrisTimerExpired(orderId: String) {
 internal fun MainActivity.cancelBuyerOrder(orderId: String) {
     val self = this
     val order = ui.myOrders.firstOrNull { it.id == orderId }
+    if (order == null) {
+        Toast.makeText(this, "Memuat detail pesanan... Coba sebentar lagi.", Toast.LENGTH_SHORT).show()
+        refreshMyOrders()
+        return
+    }
     if (order?.isPreOrder == true) {
         Toast.makeText(
             this,

@@ -127,7 +127,7 @@ internal fun JajaninView.drawSellerMenu(c: Canvas, w: Float, h: Float) {
         }
         y += 128f
     } else {
-        val rowH = 98f
+        val rowH = 110f
         if (visible(y, y + 4f)) {
             kit.line(c, SellerTokens.PAD, y, SellerTokens.RIGHT, y, kit.divider)
         }
@@ -137,6 +137,7 @@ internal fun JajaninView.drawSellerMenu(c: Canvas, w: Float, h: Float) {
                 drawSellerMenuItemRow(
                     c = c,
                     product = product,
+                    inv = sellerInventory[product.id],
                     top = rowTop,
                     height = rowH,
                     bottomLimit = bottomLimit,
@@ -169,12 +170,13 @@ internal fun JajaninView.drawSellerMenu(c: Canvas, w: Float, h: Float) {
 private fun JajaninView.drawSellerMenuItemRow(
     c: Canvas,
     product: ProductRow,
+    inv: com.jajanin.app.data.model.ProductInventoryInfo?,
     top: Float,
     height: Float,
     bottomLimit: Float,
     last: Boolean,
 ) {
-    val thumb = RectF(20f, top + 14f, 82f, top + 76f)
+    val thumb = RectF(20f, top + 16f, 82f, top + 78f)
     val url = product.imageUrl?.takeIf { it.startsWith("https://") }
     val bmp = url?.let { ProductImageCache.images[it] }
     if (bmp == null) {
@@ -185,47 +187,60 @@ private fun JajaninView.drawSellerMenuItemRow(
         drawBitmapCenterCrop(c, bmp, thumb, 8f)
     }
 
+    val statusText = product.sellerStatusLabel(inv)
+    val isOut = statusText == "HABIS" || statusText == "KUOTA PO HABIS"
+    if (isOut) {
+        val overlay = RectF(thumb.left, thumb.bottom - 18f, thumb.right, thumb.bottom)
+        kit.rounded(c, overlay, Color.argb(215, 220, 38, 38), 5f)
+        kit.centerText(c, if (statusText == "HABIS") "HABIS" else "PO HABIS", overlay, 8.5f, Color.WHITE, true)
+    }
+
     val textX = 94f
     val maxW = 212f
-    kit.textEllipsized(c, product.name, textX, top + 26f, maxW, 14f, kit.ink, true)
+    kit.textEllipsized(c, "${product.name} · $statusText", textX, top + 24f, maxW, 13.5f, if (isOut) kit.danger else kit.ink, true)
 
-    val stockStr = when {
-        product.stock == null -> "Stok wajib diisi"
-        product.stock <= 0 -> "Stok habis (0)"
-        else -> "Stok ${product.stock}"
-    }
-    val subColor = if (product.available && (product.stock ?: 0) > 0) kit.muted else kit.danger
+    val avail = inv?.availableStock ?: product.stock ?: 0
+    val reserved = inv?.reservedStock ?: 0
+    val sold = inv?.soldStock ?: 0
+    val total = inv?.totalStock ?: (avail + reserved + sold)
     kit.textEllipsized(
         c,
-        "${formatRupiah(product.priceIdr)} · ${if (product.available) stockStr else "Nonaktif"}",
+        "Total $total · Tersedia $avail · Reservasi $reserved · Terjual $sold",
         textX,
-        top + 44f,
+        top + 43f,
         maxW,
-        11.5f,
-        subColor,
-        !product.available,
+        10.2f,
+        if (isOut) kit.danger else kit.muted,
+        isOut,
     )
 
-    // Badge jadwal, varian & aturan PO ringkas
+    // Harga, jadwal, sisa kuota PO & varian
     val schedInfo = buildList {
+        add(formatRupiah(product.priceIdr))
         add(product.scheduleBadgeLabel)
-        if (product.hasVariants) add(product.variantsPreviewSummary)
         if (product.allowsNextDay) {
-            product.poDailyQuota?.let { add("Kuota $it/hr") }
-            if (product.poRequireQris) add("Wajib QRIS")
+            val rem = inv?.poRemaining
+            val quota = inv?.poQuota ?: product.poDailyQuota
+            when {
+                rem != null && rem <= 0 -> add("KUOTA PO HABIS")
+                rem != null && quota != null -> add("Sisa PO $rem/$quota")
+                rem != null -> add("Sisa PO $rem")
+                quota != null -> add("Kuota $quota/hr")
+            }
         }
+        if (product.hasVariants) add(product.variantsPreviewSummary)
     }.joinToString(" · ")
-    val schedColor = if (product.orderSchedule == "next_day") Color.rgb(183, 116, 0) else kit.blue
-    kit.textEllipsized(c, schedInfo, textX, top + 61f, maxW, 10f, schedColor, true)
+    val schedColor = if (schedInfo.contains("HABIS")) kit.danger else if (product.orderSchedule == "next_day") Color.rgb(183, 116, 0) else kit.blue
+    kit.textEllipsized(c, schedInfo, textX, top + 62f, maxW, 10f, schedColor, true)
 
     // Link cepat Ubah · Hapus
-    kit.text(c, "Ubah", textX, top + 82f, 11f, kit.blue, true)
+    kit.text(c, "Ubah", textX, top + 88f, 11f, kit.blue, true)
     val editW = kit.measure("Ubah", 11f, true)
-    kit.text(c, "·", textX + editW + 6f, top + 82f, 11f, kit.muted)
-    kit.text(c, "Hapus", textX + editW + 14f, top + 82f, 11f, kit.danger, true)
+    kit.text(c, "·", textX + editW + 6f, top + 88f, 11f, kit.muted)
+    kit.text(c, "Hapus", textX + editW + 14f, top + 88f, 11f, kit.danger, true)
 
     // Toggle switch kanan
-    sellerSwitch(c, product.available, 370f, top + 44f)
+    sellerSwitch(c, product.available, 370f, top + 50f)
 
     // Register hitbox: row body -> edit dulu, lalu delete & toggle di atasnya (dispatch terbalik)
     bounds.putVisible(
@@ -236,13 +251,13 @@ private fun JajaninView.drawSellerMenuItemRow(
     )
     bounds.putVisible(
         "productDelete:${product.id}",
-        RectF(textX + editW + 8f, top + 66f, textX + editW + 72f, top + height),
+        RectF(textX + editW + 8f, top + 72f, textX + editW + 72f, top + height),
         topLimit = HEADER_H,
         bottomLimit = bottomLimit,
     )
     bounds.putVisible(
         "productToggle:${product.id}",
-        RectF(314f, top + 20f, 370f, top + 68f),
+        RectF(314f, top + 24f, 370f, top + 76f),
         topLimit = HEADER_H,
         bottomLimit = bottomLimit,
     )

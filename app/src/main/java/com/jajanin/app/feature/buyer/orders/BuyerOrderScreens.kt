@@ -43,15 +43,18 @@ private val dashedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
 internal fun JajaninView.drawReady(c: Canvas, w: Float, h: Float) {
     c.drawColor(kit.bg)
 
-    val matchedOrder = selectedBuyerOrderId?.let { id -> myOrders.firstOrNull { it.id == id } }
-        ?: lastOrderId?.let { id -> myOrders.firstOrNull { it.id == id } }
-        ?: myOrders.firstOrNull()
+    val explicitOrderId = selectedBuyerOrderId ?: lastOrderId
+    val matchedOrder = if (explicitOrderId != null) {
+        myOrders.firstOrNull { it.id == explicitOrderId }
+    } else {
+        myOrders.firstOrNull()
+    }
 
     val pickupCode = matchedOrder?.pickupCode ?: lastOrderPickup ?: "—"
     val status = matchedOrder?.status ?: lastOrderStatus
     val totalIdr = matchedOrder?.totalIdr ?: lastOrderTotal
     val method = matchedOrder?.paymentMethod ?: lastOrderMethod
-    val payStatus = matchedOrder?.paymentStatus ?: if (method == "cash") "unpaid" else "waiting_verification"
+    val payStatus = matchedOrder?.paymentStatus ?: "unpaid"
     val timeText = matchedOrder?.timeLabel?.takeIf { it.isNotBlank() } ?: "Baru saja"
 
     // Resolve Seller Contact
@@ -404,9 +407,8 @@ internal fun JajaninView.drawReady(c: Canvas, w: Float, h: Float) {
     kit.line(c, 20f, HEADER_H, 370f, HEADER_H, kit.divider)
     bounds["headerBack"] = RectF(12f, 10f, 64f, HEADER_H)
 
-    // Bottom Action CTA (Pre-Order & pesanan yang sudah bayar / unggah bukti QRIS dikunci — tidak bisa dibatalkan)
-    val canBuyerCancel = matchedOrder?.let { com.jajanin.app.data.repository.buyerCanCancelOrder(it) }
-        ?: (status.equals(STATUS_PENDING, ignoreCase = true) && payStatus == "unpaid" && !targetOrderId.isNullOrBlank())
+    // Bottom Action CTA (Pre-Order & pesanan yang sudah bayar dikunci — hanya izinkan saat detail order sudah terkonfirmasi)
+    val canBuyerCancel = matchedOrder?.let { com.jajanin.app.data.repository.buyerCanCancelOrder(it) } ?: false
     if (canBuyerCancel && targetOrderId != null) {
         val cancelBtn = RectF(20f, h - 62f, 134f, h - 14f)
         kit.rounded(c, cancelBtn, kit.card, 8f, kit.dangerBorder)

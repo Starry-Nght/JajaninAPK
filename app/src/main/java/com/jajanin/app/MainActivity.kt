@@ -79,6 +79,8 @@ import io.github.jan.supabase.postgrest.query.Columns
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 
@@ -87,7 +89,7 @@ class MainActivity : Activity() {
 
     /** Akses tema gelap untuk helper dialog bertema. */
     internal fun isDarkMode(): Boolean = ui.darkMode
-    internal val authScope = CoroutineScope(Dispatchers.Main)
+    internal val authScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     internal var inlineSearch: InlineSearchOverlay? = null
     internal lateinit var loginOverlay: NativeLoginOverlay
     internal lateinit var productFormOverlay: NativeProductFormOverlay
@@ -103,6 +105,12 @@ class MainActivity : Activity() {
     internal var adminStatusBusy = false
     internal var productObserver: OrderObserver? = null
     internal var productRefreshJob: Job? = null
+    internal var maintenanceObserver: OrderObserver? = null
+    private var maintenanceOverlay: FrameLayout? = null
+    private var maintenanceTitleTv: android.widget.TextView? = null
+    private var maintenanceMsgTv: android.widget.TextView? = null
+    private var maintenanceDevBtn: android.widget.TextView? = null
+    internal var maintenanceDevLoginBypass: Boolean = false
     internal val REQUEST_PRODUCT_IMAGE = 8301
     internal val REQUEST_QRIS_IMAGE = 8302
     internal val REQUEST_OTA_APK = 8303
@@ -116,8 +124,18 @@ class MainActivity : Activity() {
     internal var pendingOtaRelease: OtaRelease? = null
     internal var pendingOtaPublishDraft: OtaPublishDraft? = null
     internal var otaPromptedVersion: Int = -1
+    internal var otaCheckJob: Job? = null
     internal var otaDownloadJob: Job? = null
     internal var autoRefreshJob: Job? = null
+    internal var activeSnapDialog: com.jajanin.app.feature.buyer.cart.MidtransSnapDialog? = null
+    internal var createPaymentJob: Job? = null
+    internal var loggingOut: Boolean = false
+    internal val inFlightOrderIds = HashSet<String>()
+    internal var productImageUploadJob: Job? = null
+    internal var productFormSessionId: Long = 0L
+    internal val togglingProductIds = HashSet<String>()
+    internal var storeOpenToggling: Boolean = false
+    internal var setNewPasswordDialog: android.app.AlertDialog? = null
     internal var buyerOrdersSeeded = false
     internal val knownBuyerOrderStatuses = HashMap<String, String>()
     internal val knownBuyerPaymentStatuses = HashMap<String, String>()
@@ -285,7 +303,23 @@ class MainActivity : Activity() {
     internal fun detectAndNotifySellerOrderChanges(orders: List<AdminOrder>) {
         val uid = SupabaseRepository.currentUid().orEmpty()
         val prefs = notifStatePrefs()
+        val wasSeeded = sellerOrdersSeeded || (uid.isNotBlank() && prefs.getBoolean("seller_seeded:$uid", false))
         val editor = prefs.edit()
+        if (!wasSeeded) {
+            orders.forEach { order ->
+                knownSellerOrderIds.add(order.id)
+                val newPay = order.paymentStatus.lowercase()
+                knownSellerPaymentStatuses[order.id] = newPay
+                if (uid.isNotBlank()) {
+                    editor.putBoolean("seller_notified:$uid:${order.id}", true)
+                    editor.putString("seller_pay:$uid:${order.id}", newPay)
+                }
+            }
+            if (uid.isNotBlank()) editor.putBoolean("seller_seeded:$uid", true)
+            editor.apply()
+            sellerOrdersSeeded = true
+            return
+        }
         orders.forEach { order ->
             val notifKey = "seller_notified:$uid:${order.id}"
             val alreadyNotified = knownSellerOrderIds.contains(order.id) ||
@@ -321,6 +355,7 @@ class MainActivity : Activity() {
                 )
             }
         }
+        if (uid.isNotBlank()) editor.putBoolean("seller_seeded:$uid", true)
         editor.apply()
         sellerOrdersSeeded = true
     }
@@ -329,12 +364,13 @@ class MainActivity : Activity() {
         autoRefreshJob?.cancel()
         autoRefreshJob = authScope.launch {
             while (true) {
-                kotlinx.coroutines.delay(400L)
-                if (!SupabaseRepository.isConfigured()) continue
-                if (ui.myRole == "seller" && SupabaseRepository.hasSession()) {
+                kotlinx.coroutines.delay(3_000L)
+                if (!SupabaseRepository.isConfigured() || loggingOut) continue
+                if (!SupabaseRepository.hasSession() || ui.myRole == null) continue
+                if (ui.myRole == "seller") {
                     silentRefreshSellerTick()
                     silentRefreshChatTick()
-                } else if (ui.myRole == "buyer" || ui.myRole == null) {
+                } else if (ui.myRole == "buyer") {
                     silentRefreshBuyerTick()
                     silentRefreshChatTick()
                 }
@@ -539,6 +575,8 @@ class MainActivity : Activity() {
         handleAuthLink(intent)
         restoreSessionIfNeeded()
         handleOrderNotification(intent)
+        refreshMaintenanceStatus()
+        startMaintenanceObserver()
     }
 
     /** Menyesuaikan padding safe-area & lebar kanvas adaptif untuk ponsel, tablet, dan landscape. */
@@ -626,7 +664,21 @@ class MainActivity : Activity() {
     }
 
     internal suspend fun routeSignedInUser() {
-        val prof = SupabaseRepository.fetchMyAccountProfile()
+        val lookup = SupabaseRepository.fetchMyAccountProfileResult()
+        if (lookup is SupabaseRepository.AccountProfileLookup.NetworkError) {
+            Toast.makeText(
+                this,
+                "Koneksi lambat/offline. Memuat dengan sesi tersimpan...",
+                Toast.LENGTH_SHORT,
+            ).show()
+            if (ui.myRole == null) {
+                ui.myRole = "buyer"
+                ui.showHome()
+            }
+            loadFavorites()
+            return
+        }
+        val prof = (lookup as? SupabaseRepository.AccountProfileLookup.Found)?.profile
         val role = prof?.role?.takeIf { it.isNotBlank() } ?: SupabaseRepository.currentRole()
         if (prof == null && role == null) {
             // Sesi lokal menunjuk ke akun yang sudah dihapus di server -> bersihkan dan kembali ke Login NIS.
@@ -636,6 +688,7 @@ class MainActivity : Activity() {
             return
         }
         refreshMyStatus()
+        loadFavorites()
         ui.myIsSellerVerified = prof?.isSellerVerified == true || role == "seller"
         ui.mySellerVerifiedEmail = prof?.sellerVerifiedEmail.orEmpty()
         prof?.stallId?.takeIf { it.isNotBlank() }?.let { ui.myStallId = it }
@@ -655,6 +708,8 @@ class MainActivity : Activity() {
             if (!developerUnlocked) {
                 ui.myRole = "buyer"
                 ui.showHome()
+                startProductUpdates()
+                startMyOrdersUpdates()
                 refreshProducts()
                 refreshMyOrders()
                 refreshOrderingStatus()
@@ -665,6 +720,8 @@ class MainActivity : Activity() {
                 return
             }
             ui.myRole = "developer"
+            maintenanceDevLoginBypass = false
+            syncMaintenanceOverlay()
             ui.showDev()
             startDeveloper()
             refreshInbox()
@@ -674,8 +731,12 @@ class MainActivity : Activity() {
         // Semua akun non-developer default masuk sebagai Pembeli (Mode Buyer);
         // penjual terverifikasi bisa bebas switch Mode Pembeli <-> Mode Penjual dari Profil.
         ui.myRole = "buyer"
+        maintenanceDevLoginBypass = false
+        syncMaintenanceOverlay()
         ui.isSellerProfile = false
         ui.showHome()
+        startProductUpdates()
+        startMyOrdersUpdates()
         refreshProducts()
         refreshMyOrders()
         refreshInbox()
@@ -689,8 +750,8 @@ class MainActivity : Activity() {
 
     /** Status akun sendiri (mis. suspended) untuk banner + blokir client-side. */
     internal suspend fun refreshMyStatus() {
-        ui.myAccountStatus = SupabaseRepository.myAccountStatus() ?: "active"
-        ui.myPhone = runCatching { PhoneRepository.myPhone() }.getOrNull().orEmpty()
+        SupabaseRepository.myAccountStatus()?.let { ui.myAccountStatus = it }
+        runCatching { PhoneRepository.myPhone() }.getOrNull()?.let { ui.myPhone = it }
         ui.invalidate()
     }
 
@@ -704,6 +765,7 @@ class MainActivity : Activity() {
                 registerMyDevice()
             }
         }
+        refreshMaintenanceStatus()
         if (ui.myRole == "buyer") {
             refreshProducts()
             startProductUpdates()
@@ -907,17 +969,27 @@ class MainActivity : Activity() {
         NotificationHelper.isAppInForeground = false
         NotificationHelper.detachActivity(this)
         autoRefreshJob?.cancel()
+        otaCheckJob?.cancel()
         otaDownloadJob?.cancel()
+        createPaymentJob?.cancel()
+        productImageUploadJob?.cancel()
         chatListJob?.cancel()
-        activeChatDialog?.dismiss()
+        runCatching { activeSnapDialog?.dismiss() }
+        activeSnapDialog = null
+        runCatching { activeChatDialog?.dismiss() }
         activeChatDialog = null
+        runCatching { setNewPasswordDialog?.dismiss() }
+        setNewPasswordDialog = null
         stopChatObserver()
         stopOnlinePresence()
         adminObserver?.close()
         productObserver?.close()
         ui.myObserver?.close()
         devObserver?.close()
+        maintenanceObserver?.close()
+        maintenanceObserver = null
         inboxObserverClose()
+        authScope.cancel()
         super.onDestroy()
     }
 
@@ -1011,7 +1083,8 @@ class MainActivity : Activity() {
             .setTitle("Lupa Kata Sandi")
             .setView(root)
             .setPositiveButton("Kirim Email Reset", null)
-            .setNegativeButton("Batal", null)
+            .setNegativeButton("Batal") { _, _ -> pendingPasswordRecovery = false }
+            .setOnCancelListener { pendingPasswordRecovery = false }
             .show()
 
         fun applyOtpMode(enable: Boolean) {
@@ -1104,6 +1177,8 @@ class MainActivity : Activity() {
 
     /** Dialog setelah user membuka link Reset Password dari email (`jajanin://auth-callback`). */
     internal fun showSetNewPasswordDialog() {
+        if (isFinishing || isDestroyed) return
+        if (setNewPasswordDialog?.isShowing == true) return
         val self = this
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1129,8 +1204,20 @@ class MainActivity : Activity() {
             .setMessage("Masukkan kata sandi baru untuk akunmu.")
             .setView(container)
             .setPositiveButton("Simpan Sandi", null)
-            .setNegativeButton("Batal") { _, _ -> pendingPasswordRecovery = false }
+            .setNegativeButton("Batal") { _, _ ->
+                pendingPasswordRecovery = false
+                setNewPasswordDialog = null
+                if (ui.currentScreen == Screen.SPLASH) {
+                    if (SupabaseRepository.hasSession()) {
+                        authScope.launch { routeSignedInUser() }
+                    } else {
+                        ui.showLogin()
+                    }
+                }
+            }
             .show()
+        setNewPasswordDialog = dialog
+        dialog.setOnDismissListener { if (setNewPasswordDialog === dialog) setNewPasswordDialog = null }
         dialog.setCancelable(false)
         dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
             val p1 = newPass.text.toString()
@@ -1307,26 +1394,42 @@ class MainActivity : Activity() {
     }
 
     internal fun doLogout() {
+        if (loggingOut) return
+        loggingOut = true
         authScope.launch {
             try {
-                // Lepas kehadiran live, observer chat & token FCM sebelum sesi logout dihapus.
-                activeChatDialog?.dismiss()
+                // Hentikan loop & job aktif sebelum membersihkan sesi agar tidak menulis balik data akun lama.
+                autoRefreshJob?.cancel()
+                createPaymentJob?.cancel()
+                productImageUploadJob?.cancel()
+                adminRefreshJob?.cancel()
+                productRefreshJob?.cancel()
+                chatListJob?.cancel()
+                inFlightOrderIds.clear()
+                togglingProductIds.clear()
+                storeOpenToggling = false
+
+                runCatching { activeSnapDialog?.dismiss() }
+                activeSnapDialog = null
+                runCatching { activeChatDialog?.dismiss() }
                 activeChatDialog = null
                 stopChatObserver()
-                ChatDraftStore.clearAll()
                 stopOnlinePresence()
-                ui.onlineUserIds = emptySet()
-                ui.chatConversations = emptyList()
-                ui.unreadChatTotal = 0
-                ui.unreadChatByOrder = emptyMap()
+
                 runCatching {
-                    val uid = SupabaseRepository.currentUid()
+                    val (_, uid) = SupabaseRepository.requireFreshSessionAuth()
                     val token = NotificationHelper.currentFcmToken(this@MainActivity)
-                    if (uid != null && token != null) OrderRepository.removeDevice(uid, token)
+                    if (token != null) OrderRepository.removeDevice(uid, token)
                 }
                 SupabaseRepository.logout()
+            } catch (e: Throwable) {
+                Toast.makeText(this@MainActivity, SupabaseRepository.errorMessage(e), Toast.LENGTH_LONG).show()
+            } finally {
+                ChatDraftStore.clearAll()
                 adminObserver?.close()
                 adminObserver = null
+                ui.myObserver?.close()
+                ui.myObserver = null
                 devObserver?.close()
                 devObserver = null
                 inboxObserverClose()
@@ -1336,67 +1439,169 @@ class MainActivity : Activity() {
                 pendingPushTargetRole = null
                 pendingPushTargetScreen = null
                 pendingPushStallId = null
-                ui.adminNotifOpen = false
-                ui.isSellerProfile = false
-                ui.myRole = null
-                ui.myDisplayName = ""
-                ui.myNis = ""
-                ui.myClass = ""
-                ui.myIsSellerVerified = false
-                ui.mySellerVerifiedEmail = ""
-                ui.myStallId = null
-                ui.myStallName = ""
-                ui.myStallLogoUrl = ""
-                ui.myStallBannerUrl = ""
-                ui.myStallBio = ""
-                ui.myStallCategory = "Makanan & Minuman"
-                ui.myStallIsOpen = true
-                ui.myStallIsVerified = false
-                ui.myStallCompletedOrders = 0
-                ui.storeDirectoryById = emptyMap()
-                ui.storeSearchQuery = ""
-                ui.storeSearchCategory = "All"
-                ui.storeSearchResults = emptyList()
-                ui.selectedStoreId = null
-                ui.storeProfileDetail = null
-                ui.storeProfileProducts = emptyList()
-                ui.selectedRole = "buyer"
-                ui.myOrders = emptyList()
-                ui.myOrdersError = null
-                ui.devUsers = emptyList()
-                ui.devOrders = emptyList()
-                ui.devWarnings = emptyList()
-                ui.devAnnouncements = emptyList()
-                ui.devSelectedUserId = null
-                ui.myWarnings = emptyList()
-                ui.myAnnouncements = emptyList()
-                ui.myInvites = emptyList()
-                ui.devInvites = emptyList()
-                ui.myPhone = ""
-                ui.myExp = 0
-                ui.lastExpBalance = -1
-                ui.lastExpLevel = 0
-                ui.expHistory = emptyList()
-                ui.expHistoryError = null
-                ui.expHistoryLimit = 20
-                ui.expHistoryEnd = false
-                ui.stallActiveOrders = -1
-                ui.stallFull = false
+                appPrefs().edit()
+                    .remove(PREF_ACCESS_SELLER)
+                    .remove(PREF_ACCESS_DEVELOPER)
+                    .remove("muted_conversations")
+                    .apply()
+                runCatching {
+                    (getSystemService(NOTIFICATION_SERVICE) as? android.app.NotificationManager)?.cancelAll()
+                }
+                loginOverlay.resetFields()
+                ui.resetUserState()
+                maintenanceDevLoginBypass = false
                 ui.showLogin()
+                syncMaintenanceOverlay()
+                loggingOut = false
                 Toast.makeText(this@MainActivity, "Berhasil keluar", Toast.LENGTH_SHORT).show()
-            } catch (e: Throwable) {
-                Toast.makeText(this@MainActivity, SupabaseRepository.errorMessage(e), Toast.LENGTH_LONG).show()
             }
         }
     }
 
+    internal fun refreshMaintenanceStatus() {
+        if (!SupabaseRepository.isConfigured()) return
+        authScope.launch {
+            val state = DeveloperRepository.fetchAppMaintenance()
+            ui.appMaintenance = state
+            ui.invalidate()
+            syncMaintenanceOverlay()
+        }
+    }
+
+    internal fun startMaintenanceObserver() {
+        maintenanceObserver?.close()
+        maintenanceObserver = null
+        if (!SupabaseRepository.isConfigured()) return
+        runCatching {
+            maintenanceObserver = DeveloperRepository.observeMaintenance(authScope) {
+                refreshMaintenanceStatus()
+            }
+        }
+    }
+
+    internal fun syncMaintenanceOverlay() {
+        val state = ui.appMaintenance
+        val shouldBlock = state.isActive && ui.myRole != "developer" && !maintenanceDevLoginBypass
+        if (!shouldBlock) {
+            maintenanceOverlay?.visibility = View.GONE
+            return
+        }
+        val parent = rootFrame ?: return
+        if (maintenanceOverlay == null) {
+            val d = resources.displayMetrics.density
+            fun dp(v: Int): Int = (v * d).toInt()
+            val bg = FrameLayout(this).apply {
+                layoutParams = FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                )
+                isClickable = true
+                isFocusable = true
+                setBackgroundColor(android.graphics.Color.rgb(15, 23, 42))
+            }
+            val box = android.widget.LinearLayout(this).apply {
+                orientation = android.widget.LinearLayout.VERTICAL
+                gravity = android.view.Gravity.CENTER_HORIZONTAL
+                setPadding(dp(28), dp(32), dp(28), dp(32))
+                layoutParams = FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    android.view.Gravity.CENTER,
+                )
+            }
+            val badge = android.widget.TextView(this).apply {
+                text = "MAINTENANCE"
+                textSize = 11f
+                setTextColor(android.graphics.Color.rgb(254, 202, 202))
+                setTypeface(null, android.graphics.Typeface.BOLD)
+                setPadding(dp(14), dp(6), dp(14), dp(6))
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                    cornerRadius = 20f * d
+                    setColor(android.graphics.Color.argb(60, 239, 68, 68))
+                    setStroke(dp(1), android.graphics.Color.rgb(239, 68, 68))
+                }
+            }
+            val titleTv = android.widget.TextView(this).apply {
+                textSize = 22f
+                setTextColor(android.graphics.Color.WHITE)
+                setTypeface(null, android.graphics.Typeface.BOLD)
+                gravity = android.view.Gravity.CENTER
+                setPadding(0, dp(18), 0, dp(10))
+            }
+            val msgTv = android.widget.TextView(this).apply {
+                textSize = 14.5f
+                setTextColor(android.graphics.Color.rgb(203, 213, 225))
+                gravity = android.view.Gravity.CENTER
+                setLineSpacing(dp(4).toFloat(), 1f)
+                setPadding(dp(8), 0, dp(8), dp(26))
+            }
+            val retryBtn = android.widget.TextView(this).apply {
+                text = "Cek Ulang Status Server"
+                textSize = 14f
+                setTextColor(android.graphics.Color.WHITE)
+                setTypeface(null, android.graphics.Typeface.BOLD)
+                gravity = android.view.Gravity.CENTER
+                setPadding(dp(22), dp(13), dp(22), dp(13))
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                    cornerRadius = 12f * d
+                    setColor(android.graphics.Color.rgb(37, 99, 235))
+                }
+                setOnClickListener {
+                    Toast.makeText(this@MainActivity, "Memeriksa status server...", Toast.LENGTH_SHORT).show()
+                    refreshMaintenanceStatus()
+                }
+            }
+            val devBtn = android.widget.TextView(this).apply {
+                textSize = 12.5f
+                setTextColor(android.graphics.Color.rgb(148, 163, 184))
+                gravity = android.view.Gravity.CENTER
+                setPadding(dp(16), dp(16), dp(16), dp(8))
+                setOnClickListener {
+                    if (SupabaseRepository.hasSession()) {
+                        doLogout()
+                    } else {
+                        maintenanceDevLoginBypass = true
+                        syncMaintenanceOverlay()
+                        ui.showLogin()
+                    }
+                }
+            }
+            box.addView(badge)
+            box.addView(titleTv)
+            box.addView(msgTv)
+            box.addView(retryBtn)
+            box.addView(devBtn)
+            bg.addView(box)
+            parent.addView(bg)
+            maintenanceOverlay = bg
+            maintenanceTitleTv = titleTv
+            maintenanceMsgTv = msgTv
+            maintenanceDevBtn = devBtn
+        }
+        maintenanceTitleTv?.text = state.title.ifBlank { "Aplikasi Sedang Pemeliharaan" }
+        maintenanceMsgTv?.text = state.message.ifBlank { "Maaf, aplikasi sedang dalam pemeliharaan. Silakan coba lagi beberapa saat lagi." }
+        maintenanceDevBtn?.text = if (SupabaseRepository.hasSession()) "Keluar Akun" else "Masuk sebagai Developer"
+        maintenanceOverlay?.visibility = View.VISIBLE
+        maintenanceOverlay?.bringToFront()
+    }
+
     override fun onBackPressed() {
+        if (maintenanceOverlay?.visibility == View.VISIBLE) {
+            return
+        }
         if (inlineSearch?.isActive() == true) {
             inlineSearch?.dismiss()
             return
         }
         if (ui.currentScreen == Screen.LOGIN && loginOverlay.handleBack()) return
         if (ui.currentScreen == Screen.PRODUCT_FORM && productFormOverlay.handleBack()) return
+        if (ui.currentScreen == Screen.ADMIN && ui.adminNotifOpen) {
+            ui.adminNotifOpen = false
+            ui.invalidate()
+            return
+        }
         if (ui.currentScreen == Screen.DETAIL && ui.detailSheetMode != null) {
             ui.detailSheetMode = null
             ui.detailSheetScroll = 0f

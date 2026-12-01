@@ -34,6 +34,8 @@ internal data class UnreadChatSnapshot(
 internal class ChatRoomSession internal constructor(
     val conversationId: String,
     private val scope: CoroutineScope,
+    private val cleanupScope: CoroutineScope = scope,
+    private val topicKey: String = "chat-room-$conversationId",
 ) {
     internal var channel: RealtimeChannel? = null
     internal var job: Job? = null
@@ -113,17 +115,20 @@ internal class ChatRoomSession internal constructor(
         job?.cancel()
         val ch = channel
         channel = null
-        return scope.launch {
+        val cleanupJob = cleanupScope.launch {
             if (ch != null) {
                 runCatching { SupabaseRepository.client.realtime.removeChannel(ch) }
             }
         }
+        OrderRepository.registerChannelCleanup(topicKey, cleanupJob)
+        return cleanupJob
     }
 }
 
 internal object ChatRepository {
 
     private val client get() = SupabaseRepository.client
+    private val channelSeq = java.util.concurrent.atomic.AtomicLong(0L)
 
     /** Ambil atau buat percakapan berbasis pesanan (`conversation_type = 'order'`). */
     suspend fun getOrCreateOrderConversation(orderId: String): ConversationSummary {
@@ -300,6 +305,7 @@ internal object ChatRepository {
         conversationId: String,
         currentUserId: String,
         previousCleanup: Job? = null,
+        cleanupScope: CoroutineScope = scope,
         onMessageInserted: (ChatMessage) -> Unit,
         onMessageUpdated: (ChatMessage) -> Unit,
         onPartnerReadAll: (String) -> Unit = {},
@@ -307,9 +313,10 @@ internal object ChatRepository {
         onConnectionStatusChanged: (RealtimeChannel.Status) -> Unit = {},
     ): ChatRoomSession {
         val topic = "chat-room-$conversationId"
-        val session = ChatRoomSession(conversationId, scope)
+        val session = ChatRoomSession(conversationId, scope, cleanupScope = cleanupScope, topicKey = topic)
         session.job = scope.launch {
             runCatching { previousCleanup?.join() }
+            OrderRepository.awaitChannelCleanup(topic)
             client.realtime.subscriptions.values
                 .filter { it.topic.endsWith(topic) }
                 .toList()
@@ -407,7 +414,8 @@ internal object ChatRepository {
         userId: String,
         onChanged: () -> Unit,
     ): OrderObserver {
-        val topic = "chat-list-${userId.take(12)}"
+        val baseKey = "chat-list-${userId.take(12)}"
+        val topic = "$baseKey-${channelSeq.incrementAndGet()}"
         val channel = client.realtime.channel(topic)
         val convoFlow = channel.postgresChangeFlow<PostgresAction>("public") {
             table = "conversations"
@@ -416,8 +424,9 @@ internal object ChatRepository {
             table = "chat_messages"
         }
         val job = scope.launch {
+            OrderRepository.awaitChannelCleanup(baseKey)
             client.realtime.subscriptions.values
-                .filter { it !== channel && it.topic.endsWith(topic) }
+                .filter { it !== channel && it.topic.contains(baseKey) }
                 .toList()
                 .forEach { old -> runCatching { client.realtime.removeChannel(old) } }
             launch { runCatching { convoFlow.collect { onChanged() } } }
@@ -425,7 +434,7 @@ internal object ChatRepository {
             runCatching { client.realtime.connect() }
             runCatching { channel.subscribe(blockUntilSubscribed = false) }
         }
-        return OrderObserver(channel, job, scope)
+        return OrderObserver(channel, job, scope, topicKey = baseKey)
     }
 
     private fun parseChatError(t: Throwable): String {

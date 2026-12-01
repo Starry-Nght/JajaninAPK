@@ -51,6 +51,9 @@ internal object ResponsiveLayout {
      * - Tablets & landscape viewports: caps width and enforces a minimum virtual viewport
      *   height (`MIN_VIRTUAL_HEIGHT`) so typography and controls never blow up giant or clip.
      */
+    internal fun safeDensity(density: Float): Float =
+        if (density.isFinite() && density > 0f) density.coerceIn(0.75f, 8f) else 1f
+
     fun computeAdaptiveViewport(
         safeWidthPx: Int,
         safeHeightPx: Int,
@@ -58,7 +61,7 @@ internal object ResponsiveLayout {
     ): AdaptiveViewport {
         val safeW = safeWidthPx.coerceAtLeast(1)
         val safeH = safeHeightPx.coerceAtLeast(1)
-        val d = density.coerceAtLeast(0.75f)
+        val d = safeDensity(density)
         val safeWidthDp = safeW / d
         val safeHeightDp = safeH / d
 
@@ -155,9 +158,11 @@ internal object ResponsiveLayout {
         fraction: Float = 0.92f,
         maxWidthDp: Float = 460f,
     ): Int {
-        val d = density.coerceAtLeast(0.75f)
-        val byFraction = (screenWidthPx * fraction).roundToInt()
-        val byMaxDp = (maxWidthDp * d).roundToInt()
+        val d = safeDensity(density)
+        val safeFrac = if (fraction.isFinite() && fraction > 0f) fraction.coerceIn(0.1f, 1f) else 0.92f
+        val safeMaxDp = if (maxWidthDp.isFinite() && maxWidthDp > 0f) maxWidthDp else 460f
+        val byFraction = (screenWidthPx.coerceAtLeast(0) * safeFrac).roundToInt()
+        val byMaxDp = (safeMaxDp * d).roundToInt()
         val minSafe = (screenWidthPx - (24f * d).roundToInt()).coerceAtLeast(240)
         return minOf(byFraction, byMaxDp, minSafe).coerceAtLeast(240)
     }
@@ -340,8 +345,9 @@ internal fun adaptiveHorizontalPaddingPx(
     basePadDp: Float,
     maxContentWidthDp: Float,
 ): Int {
-    val basePx = (basePadDp * density).roundToInt()
-    val maxPx = (maxContentWidthDp * density).roundToInt()
+    val d = ResponsiveLayout.safeDensity(density)
+    val basePx = (basePadDp.coerceAtLeast(0f) * d).roundToInt()
+    val maxPx = (maxContentWidthDp.coerceAtLeast(0f) * d).roundToInt()
     if (availableWidthPx <= maxPx + basePx * 2) return basePx
     return ((availableWidthPx - maxPx) / 2).coerceAtLeast(basePx)
 }

@@ -11,6 +11,7 @@ import com.jajanin.app.core.ui.drawBottomNav
 import com.jajanin.app.core.ui.drawIcon
 import com.jajanin.app.core.ui.drawProductImage
 import com.jajanin.app.core.ui.press
+import com.jajanin.app.core.ui.putVisible
 import com.jajanin.app.core.util.formatRupiah
 import com.jajanin.app.feature.buyer.home.normalizeCategory
 
@@ -45,6 +46,8 @@ internal fun JajaninView.drawExplore(c: Canvas, w: Float, h: Float) {
     c.restore()
 
     val off = -scroll
+    val bodySave = c.save()
+    c.clipRect(0f, 76f, w, h - 82f)
 
     // Cari langsung di dalam kotak input + pintasan Cari Warung (tanpa popup dialog).
     val searchBox = RectF(20f, 88f + off, 264f, 128f + off)
@@ -99,8 +102,12 @@ internal fun JajaninView.drawExplore(c: Canvas, w: Float, h: Float) {
     }
 
     val matches = products.filter { product ->
-        (activeCategory == "All" || normalizeCategory(product.category) == activeCategory) &&
-            (query.isBlank() || product.name.contains(query.trim(), ignoreCase = true))
+        val catOk = when (activeCategory) {
+            "All" -> true
+            "Favorites" -> favoriteIds.contains(product.id)
+            else -> normalizeCategory(product.category) == activeCategory
+        }
+        catOk && (query.isBlank() || product.name.contains(query.trim(), ignoreCase = true))
     }
     kit.text(c, if (matches.isEmpty()) "Nggak ketemu" else "${matches.size} menu", 20f, 198f + off, 12f, kit.muted, true)
     when {
@@ -121,13 +128,21 @@ internal fun JajaninView.drawExplore(c: Canvas, w: Float, h: Float) {
         val top = gridTop + row * (tileH + 14f) + off
         if (top > h - 82f || top + tileH < 96f) return@forEachIndexed
         drawProductImage(c, product, RectF(left, top, left + tileW, top + photoH), 12f)
-        val available = product.available && (product.stock == null || product.stock > 0)
+        val storeInfo = product.stallId?.let { storeDirectoryById[it] }
+        val storeOpen = storeInfo?.isOpen != false
+        val expInv = catalogInventory[product.id]
+        val unavailBadge = product.buyerUnavailableBadge(expInv, storeOpen)
+        val available = unavailBadge == null
+        val liveStock = product.effectiveAvailableStock(expInv)
         if (!available) {
-            kit.rounded(c, RectF(left + 8f, top + 8f, left + 62f, top + 30f), Color.argb(200, 20, 25, 40), 8f)
-            kit.centerText(c, "Habis", RectF(left + 8f, top + 8f, left + 62f, top + 30f), 10f, Color.WHITE, true)
-        } else if (product.stock != null && product.stock <= 3) {
+            val badgeLabel = unavailBadge ?: "HABIS"
+            val bw = (kit.measure(badgeLabel, 9.5f, true) + 16f).coerceAtMost(tileW - 16f)
+            val tagRect = RectF(left + 8f, top + 8f, left + 8f + bw, top + 30f)
+            kit.rounded(c, tagRect, Color.argb(220, 220, 38, 38), 8f)
+            kit.centerText(c, badgeLabel, tagRect, 9.5f, Color.WHITE, true)
+        } else if (liveStock != null && liveStock <= 3) {
             kit.rounded(c, RectF(left + 8f, top + 8f, left + 96f, top + 30f), Color.argb(200, 20, 25, 40), 8f)
-            kit.centerText(c, "Sisa ${product.stock}", RectF(left + 8f, top + 8f, left + 96f, top + 30f), 10f, Color.WHITE, true)
+            kit.centerText(c, "Sisa $liveStock", RectF(left + 8f, top + 8f, left + 96f, top + 30f), 10f, Color.WHITE, true)
         }
         val schedShort = product.scheduleBadgeLabel
         val schedW = (kit.measure(schedShort, 9f, true) + 14f).coerceAtMost(tileW - 14f)
@@ -136,7 +151,6 @@ internal fun JajaninView.drawExplore(c: Canvas, w: Float, h: Float) {
         kit.rounded(c, schedRect, schedBg, 5f)
         kit.centerText(c, schedShort, schedRect, 9f, Color.WHITE, true)
         kit.textEllipsized(c, product.name, left + 2f, top + photoH + 20f, tileW - 4f, 13f, kit.ink, true)
-        val storeInfo = product.stallId?.let { storeDirectoryById[it] }
         if (storeInfo != null) {
             StoreVerifiedBadge.drawInlineWithStoreName(
                 view = this,
@@ -149,11 +163,12 @@ internal fun JajaninView.drawExplore(c: Canvas, w: Float, h: Float) {
                 textSize = 10.5f,
                 textColor = kit.muted,
                 bold = false,
+                stallId = storeInfo.id,
             )
         }
         val priceY = if (storeInfo != null) top + photoH + 60f else top + photoH + 45f
         kit.text(c, formatRupiah(product.priceIdr), left + 2f, priceY, 13f, kit.ink, true)
-        bounds["item:${product.id}"] = RectF(left, top.coerceAtLeast(96f), left + tileW, (top + tileH).coerceAtMost(h - 82f))
+        bounds.putVisible("item:${product.id}", RectF(left, top, left + tileW, top + tileH), topLimit = 76f, bottomLimit = h - 82f)
         if (available) {
             val inCartQty = com.jajanin.app.data.model.totalQtyForProductInCart(cart, product.id)
             val addLabel = when {
@@ -167,9 +182,10 @@ internal fun JajaninView.drawExplore(c: Canvas, w: Float, h: Float) {
             val add = RectF(left + tileW - addW, addTop, left + tileW, addTop + 26f)
             kit.rounded(c, add, kit.tint, 13f)
             kit.centerText(c, addLabel, add, 10.5f, kit.blue, true)
-            bounds["add:${product.id}"] = add
+            bounds.putVisible("add:${product.id}", add, topLimit = 76f, bottomLimit = h - 82f)
         }
     }
+    c.restoreToCount(bodySave)
     contentHeight = gridTop + (matches.size + 1) / 2 * (tileH + 14f) + 40f
     drawBottomNav(c, w, h, "Explore")
 }

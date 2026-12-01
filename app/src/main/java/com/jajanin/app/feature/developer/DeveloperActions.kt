@@ -9,13 +9,16 @@ import com.jajanin.app.feature.inbox.*
 import android.app.Activity
 import android.app.Dialog
 import android.content.ClipData
+import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.os.Bundle
+import android.os.PersistableBundle
 import android.text.InputFilter
 import android.text.InputType
 import android.util.TypedValue
@@ -138,6 +141,7 @@ internal fun MainActivity.refreshDeveloper() {
             ui.devWarnings = DeveloperRepository.fetchWarningHistory()
             ui.devAnnouncements = DeveloperRepository.fetchAnnouncements()
             ui.devReports = com.jajanin.app.data.repository.FeedbackRepository.fetchAllReportsForDev()
+            ui.appMaintenance = DeveloperRepository.fetchAppMaintenance()
             ui.devInvites = emptyList()
             ui.devError = null
         } catch (ce: kotlinx.coroutines.CancellationException) {
@@ -224,22 +228,24 @@ internal fun MainActivity.showWarningForm(targetUserId: String) {
 
 /** Pilih target dulu bila tombol + di tab Warn ditekan tanpa user terpilih. */
 internal fun MainActivity.showWarnPicker() {
-    val selected = ui.devUsers.firstOrNull { it.id == ui.devSelectedUserId }
+    val selected = ui.devUsers.firstOrNull { it.id == ui.devSelectedUserId && it.role != "developer" }
     if (selected != null) {
         showWarningForm(selected.id)
         return
     }
-    val names = ui.devUsers.take(30).map { "${it.displayName} (${it.email})" }.toTypedArray()
-    if (names.isEmpty()) {
+    val candidates = ui.devUsers.filter { it.role != "developer" }.take(30)
+    if (candidates.isEmpty()) {
         Toast.makeText(this, "Muat pengguna dulu.", Toast.LENGTH_SHORT).show()
         return
     }
+    val names = candidates.map { "${it.displayName} (${it.email})" }.toTypedArray()
     android.app.AlertDialog.Builder(this).setTitle("Pilih pengguna")
         .setItems(names) { _, which ->
-            ui.devSelectedUserId = ui.devUsers[which].id
+            val picked = candidates.getOrNull(which) ?: return@setItems
+            ui.devSelectedUserId = picked.id
             ui.devTab = "Users"
             ui.invalidate()
-            showWarningForm(ui.devUsers[which].id)
+            showWarningForm(picked.id)
         }.show()
 }
 
@@ -288,6 +294,11 @@ internal fun MainActivity.showAnnouncementForm() {
 /** Aksi pembatasan akun: active / warned / suspended. Tidak pernah menghapus user. */
 internal fun MainActivity.setDevUserStatus(userId: String, status: String) {
     val self = this
+    val target = ui.devUsers.firstOrNull { it.id == userId }
+    if (status == "suspended" && (userId == SupabaseRepository.currentUid() || target?.role == "developer")) {
+        Toast.makeText(this, "Akun developer tidak dapat ditangguhkan.", Toast.LENGTH_LONG).show()
+        return
+    }
     val label = if (status == "suspended") "Tangguhkan akun ini?" else "Aktifkan kembali akun ini?"
     android.app.AlertDialog.Builder(this).setTitle(label)
         .setMessage(if (status == "suspended") "User tidak bisa membuat order/produk baru. Data lama tetap utuh." else "User bisa bertransaksi lagi.")
@@ -514,8 +525,8 @@ internal fun MainActivity.updateDevSellerReportStatus(reportId: String, nextStat
 internal fun MainActivity.showDevResetPasswordDialog(targetUserId: String? = null) {
     val self = this
     val targetUser = targetUserId?.let { id -> ui.devUsers.firstOrNull { it.id == id } }
-    if (targetUser != null && targetUser.role == "developer") {
-        Toast.makeText(this, "Akun developer tidak dapat direset lewat menu ini.", Toast.LENGTH_LONG).show()
+    if (targetUser != null && targetUser.role != "buyer") {
+        Toast.makeText(this, "Hanya akun siswa yang dapat direset lewat menu ini.", Toast.LENGTH_LONG).show()
         return
     }
 
@@ -937,7 +948,13 @@ private fun MainActivity.showDevResetPasswordSuccessDialog(
         setOnClickListener {
             runCatching {
                 val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                cm?.setPrimaryClip(ClipData.newPlainText("Info Login Jajanin", copyText))
+                val clip = ClipData.newPlainText("Info Login Jajanin", copyText)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    clip.description.extras = PersistableBundle().apply {
+                        putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+                    }
+                }
+                cm?.setPrimaryClip(clip)
                 Toast.makeText(this@showDevResetPasswordSuccessDialog, "Info login disalin ke clipboard.", Toast.LENGTH_SHORT).show()
             }
         }
@@ -963,6 +980,241 @@ private fun MainActivity.showDevResetPasswordSuccessDialog(
         adaptiveDialogWidthPx(0.90f),
         ViewGroup.LayoutParams.WRAP_CONTENT,
     )
+    dialog.show()
+}
+
+/**
+ * Dialog kontrol Shutdown Server / Mode Pemeliharaan untuk developer.
+ * Memungkinkan developer mengetik pesan peringatan kustom (mis. "Sorry, the app is under maintenance")
+ * dan mematikan/mengaktifkan akses aplikasi untuk semua pembeli & penjual secara real-time.
+ */
+internal fun MainActivity.showDevMaintenanceDialog() {
+    val self = this
+    val current = ui.appMaintenance
+    val d = resources.displayMetrics.density
+    fun dp(v: Int): Int = (v * d).toInt()
+    val dark = ui.darkMode
+    val surfaceBg = if (dark) Color.rgb(22, 28, 44) else Color.WHITE
+    val fieldBg = if (dark) Color.rgb(15, 20, 34) else Color.rgb(244, 246, 250)
+    val ink = ui.kit.ink
+    val muted = ui.kit.muted
+    val blue = ui.kit.blue
+    val border = ui.kit.border
+    val danger = ui.kit.danger
+    val success = ui.kit.success
+
+    fun roundedBg(fill: Int, radiusDp: Float, stroke: Int? = null): GradientDrawable =
+        GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = radiusDp * d
+            setColor(fill)
+            if (stroke != null) setStroke(dp(1).coerceAtLeast(1), stroke)
+        }
+
+    val dialog = Dialog(this)
+    dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+    dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+
+    val card = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        background = roundedBg(surfaceBg, 20f, border)
+        setPadding(dp(20), dp(20), dp(20), dp(16))
+    }
+
+    card.addView(TextView(this).apply {
+        text = if (current.isActive) "Server Sedang Shutdown" else "Shutdown Server (Maintenance)"
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+        setTextColor(if (current.isActive) danger else ink)
+        typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+    })
+
+    card.addView(TextView(this).apply {
+        text = if (current.isActive) {
+            "Pembeli dan penjual saat ini melihat layar pemeliharaan dan tidak bisa memesan. Kamu dapat memperbarui pesan atau mengaktifkan server kembali."
+        } else {
+            "Aktifkan mode pemeliharaan untuk menghentikan sementara akses pembeli & penjual serta menampilkan pesan peringatan kustom."
+        }
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+        setTextColor(muted)
+        layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+        ).apply { topMargin = dp(6) }
+    })
+
+    fun labelTv(txt: String) = TextView(this).apply {
+        text = txt
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+        setTextColor(muted)
+        typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+        layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+        ).apply {
+            topMargin = dp(14)
+            bottomMargin = dp(5)
+        }
+    }
+
+    val titleInput = EditText(this).apply {
+        hint = "Contoh: Aplikasi Sedang Pemeliharaan"
+        setText(current.title)
+        setTextColor(ink)
+        setHintTextColor(muted)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+        background = roundedBg(fieldBg, 12f, border)
+        setPadding(dp(14), dp(12), dp(14), dp(12))
+        isSingleLine = true
+        filters = arrayOf(InputFilter.LengthFilter(80))
+    }
+
+    val msgInput = EditText(this).apply {
+        hint = "Contoh: Sorry, the app is under maintenance. Please check back soon."
+        setText(current.message)
+        setTextColor(ink)
+        setHintTextColor(muted)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+        background = roundedBg(fieldBg, 12f, border)
+        setPadding(dp(14), dp(12), dp(14), dp(12))
+        minLines = 3
+        maxLines = 5
+        gravity = Gravity.TOP or Gravity.START
+        filters = arrayOf(InputFilter.LengthFilter(400))
+    }
+
+    card.addView(labelTv("Judul Peringatan"))
+    card.addView(titleInput)
+    card.addView(labelTv("Pesan Peringatan / Caution"))
+    card.addView(msgInput)
+
+    val errorTv = TextView(this).apply {
+        visibility = View.GONE
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+        setTextColor(danger)
+        layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+        ).apply { topMargin = dp(10) }
+    }
+    card.addView(errorTv)
+
+    var busy = false
+    val primaryBtn = TextView(this).apply {
+        text = if (current.isActive) "Aktifkan Server Kembali (Online)" else "Shutdown Server Sekarang"
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+        setTextColor(Color.WHITE)
+        typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+        gravity = Gravity.CENTER
+        minHeight = dp(46)
+        background = roundedBg(if (current.isActive) success else danger, 12f)
+        setPadding(dp(16), dp(10), dp(16), dp(10))
+        layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+        ).apply { topMargin = dp(16) }
+    }
+
+    val updateMsgBtn = TextView(this).apply {
+        visibility = if (current.isActive) View.VISIBLE else View.GONE
+        text = "Perbarui Pesan Maintenance"
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+        setTextColor(blue)
+        typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+        gravity = Gravity.CENTER
+        minHeight = dp(44)
+        background = roundedBg(ui.kit.tint, 12f, blue)
+        setPadding(dp(14), dp(10), dp(14), dp(10))
+        layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+        ).apply { topMargin = dp(8) }
+    }
+
+    val cancelBtn = TextView(this).apply {
+        text = "Batal"
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+        setTextColor(muted)
+        typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+        gravity = Gravity.CENTER
+        minHeight = dp(42)
+        setPadding(dp(14), dp(8), dp(14), dp(4))
+        layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+        ).apply { topMargin = dp(6) }
+        setOnClickListener { if (!busy) dialog.dismiss() }
+    }
+
+    fun submitMaintenance(targetActive: Boolean) {
+        if (busy) return
+        val titleVal = titleInput.text?.toString()?.trim().orEmpty()
+            .ifBlank { "Aplikasi Sedang Pemeliharaan" }
+        val msgVal = msgInput.text?.toString()?.trim().orEmpty()
+        if (targetActive && msgVal.length < 4) {
+            errorTv.text = "Tulis pesan peringatan/caution minimal 4 karakter."
+            errorTv.visibility = View.VISIBLE
+            return
+        }
+        errorTv.visibility = View.GONE
+        busy = true
+        ui.maintenanceToggling = true
+        primaryBtn.isEnabled = false
+        updateMsgBtn.isEnabled = false
+        cancelBtn.isEnabled = false
+        dialog.setCancelable(false)
+        primaryBtn.text = "Memproses..."
+
+        authScope.launch {
+            try {
+                val updated = DeveloperRepository.setAppMaintenance(
+                    isActive = targetActive,
+                    title = titleVal,
+                    message = msgVal.ifBlank { current.message },
+                )
+                ui.appMaintenance = updated
+                ui.invalidate()
+                syncMaintenanceOverlay()
+                dialog.dismiss()
+                val toastMsg = when {
+                    targetActive && !current.isActive -> "Server dimatikan. Mode pemeliharaan aktif."
+                    targetActive -> "Pesan pemeliharaan diperbarui."
+                    else -> "Server kembali online untuk semua pengguna."
+                }
+                Toast.makeText(self, toastMsg, Toast.LENGTH_LONG).show()
+            } catch (error: Throwable) {
+                busy = false
+                primaryBtn.isEnabled = true
+                updateMsgBtn.isEnabled = true
+                cancelBtn.isEnabled = true
+                dialog.setCancelable(true)
+                primaryBtn.text = if (current.isActive) "Aktifkan Server Kembali (Online)" else "Shutdown Server Sekarang"
+                errorTv.text = SupabaseRepository.errorMessage(error)
+                errorTv.visibility = View.VISIBLE
+            } finally {
+                ui.maintenanceToggling = false
+                ui.invalidate()
+            }
+        }
+    }
+
+    primaryBtn.setOnClickListener { submitMaintenance(!current.isActive) }
+    updateMsgBtn.setOnClickListener { submitMaintenance(true) }
+
+    card.addView(primaryBtn)
+    card.addView(updateMsgBtn)
+    card.addView(cancelBtn)
+
+    val scroll = ScrollView(this).apply {
+        isFillViewport = false
+        addView(card)
+    }
+    dialog.setContentView(scroll)
+    dialog.window?.setLayout(
+        adaptiveDialogWidthPx(0.92f),
+        ViewGroup.LayoutParams.WRAP_CONTENT,
+    )
+    @Suppress("DEPRECATION")
+    dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
     dialog.show()
 }
 

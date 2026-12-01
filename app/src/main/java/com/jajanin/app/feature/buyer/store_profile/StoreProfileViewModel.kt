@@ -50,15 +50,16 @@ internal object StoreProfileViewModel {
         ui.storeProfileError = null
         ui.invalidate()
 
-        profileJob = activity.authScope.launch {
+        var thisJob: Job? = null
+        thisJob = activity.authScope.launch {
             try {
                 val payload = StoreDiscoveryRepository.fetchPublicStoreProfile(cleanId)
+                if (profileJob !== thisJob || ui.selectedStoreId != cleanId) return@launch
                 ui.storeProfileDetail = payload.stall
                 ui.storeProfileProducts = payload.products
                 ui.storeProfileRatings = payload.recentRatings
                 ui.storeProfileError = null
 
-                // Keep directory cache synchronized with fresh store metadata & verified status
                 val summary = PublicStoreSummary(
                     id = payload.stall.id,
                     name = payload.stall.name,
@@ -83,12 +84,17 @@ internal object StoreProfileViewModel {
             } catch (ce: CancellationException) {
                 throw ce
             } catch (error: Throwable) {
-                ui.storeProfileError = SupabaseRepository.errorMessage(error)
+                if (profileJob === thisJob) {
+                    ui.storeProfileError = SupabaseRepository.errorMessage(error)
+                }
             } finally {
-                ui.storeProfileLoading = false
-                ui.invalidate()
+                if (profileJob === thisJob) {
+                    ui.storeProfileLoading = false
+                    ui.invalidate()
+                }
             }
         }
+        profileJob = thisJob
     }
 
     fun selectCategoryFilter(activity: MainActivity, category: String) {

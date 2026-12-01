@@ -35,8 +35,8 @@ internal fun JajaninView.drawChatList(c: Canvas, w: Float, h: Float) {
 
     var y = 72f + off
 
-    // 1. Deduplikasi 1 user = 1 percakapan & Filter Chips ("Semua", "Belum Dibaca", "Pesanan")
-    val unifiedConversations = chatConversations.distinctBy { it.counterpartyId.ifBlank { it.id } }
+    // 1. Deduplikasi berdasarkan id percakapan & Filter Chips ("Semua", "Belum Dibaca", "Pesanan")
+    val unifiedConversations = chatConversations.distinctBy { it.id }
     val filters = listOf("Semua", "Belum Dibaca", "Pesanan")
     val activeFilter = if (chatListFilter in filters) chatListFilter else "Semua"
 
@@ -179,6 +179,7 @@ private fun JajaninView.drawConversationItem(
     val card = RectF(20f, top, 370f, top + cardH)
     val hasUnread = convo.unreadCount > 0
     val isOnline = convo.counterpartyId.isNotBlank() && convo.counterpartyId in onlineUserIds
+    val isSellerInConvo = if (myUid.isNotBlank() && convo.sellerId.isNotBlank()) convo.sellerId == myUid else viewerIsSeller
 
     if (visible(card.top, card.bottom)) {
         kit.rounded(
@@ -195,7 +196,7 @@ private fun JajaninView.drawConversationItem(
         // Avatar + Online Dot
         val av = RectF(32f, top + 16f, 74f, top + 58f)
         kit.rounded(c, av, kit.tint, 11f)
-        val title = convo.displayTitle(viewerIsSeller)
+        val title = convo.displayTitle(isSellerInConvo)
         val initial = title.trim().firstOrNull { it.isLetterOrDigit() }?.uppercaseChar()?.toString() ?: "J"
         kit.centerText(c, initial, av, 16f, kit.blue, true)
         if (isOnline) {
@@ -212,12 +213,13 @@ private fun JajaninView.drawConversationItem(
         val timeText = convo.timeLabel
         val timeW = kit.measure(timeText, 10f, hasUnread)
         val titleMaxW = (356f - 86f - timeW - 10f).coerceAtLeast(110f)
-        val peerStoreVerified = !convo.stallId.isNullOrBlank() && storeDirectoryById[convo.stallId]?.isVerified == true
+        val peerStallId = if (!isSellerInConvo) convo.stallId.orEmpty() else ""
+        val peerStoreVerified = peerStallId.isNotBlank() && storeDirectoryById[peerStallId]?.isVerified == true
         val peerIsDev = StoreVerifiedBadge.isDevIdentity(
             view = this,
             name = title,
             ownerId = convo.counterpartyId,
-            stallId = convo.stallId.orEmpty(),
+            stallId = peerStallId,
         )
         StoreVerifiedBadge.drawInlineWithStoreName(
             view = this,
@@ -232,7 +234,7 @@ private fun JajaninView.drawConversationItem(
             bold = true,
             isDev = peerIsDev,
             ownerId = convo.counterpartyId,
-            stallId = convo.stallId.orEmpty(),
+            stallId = peerStallId,
         )
         kit.textRight(
             c,
@@ -265,7 +267,7 @@ private fun JajaninView.drawConversationItem(
                 val bg = if (prodCtx.deleted || !prodCtx.available) kit.dangerBorder else kit.tint
                 Triple("$statusPrefix${prodCtx.name}$priceSuffix", bg, fg)
             }
-            else -> Triple(convo.displaySubtitle(viewerIsSeller), kit.tint, kit.muted)
+            else -> Triple(convo.displaySubtitle(isSellerInConvo), kit.tint, kit.muted)
         }
         val pillMaxW = 262f
         val clippedCtx = ctxLabel.take(44)

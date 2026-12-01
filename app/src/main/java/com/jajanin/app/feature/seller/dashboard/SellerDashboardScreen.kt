@@ -29,6 +29,7 @@ import com.jajanin.app.core.ui.putVisible
 import com.jajanin.app.core.ui.statusLabel
 import com.jajanin.app.core.ui.statusNextAction
 import com.jajanin.app.core.util.formatRupiah
+import com.jajanin.app.core.util.formatRupiahLong
 import com.jajanin.app.core.util.statusSortOrder
 import com.jajanin.app.data.repository.AdminOrder
 import com.jajanin.app.data.repository.OrderRepository
@@ -100,11 +101,13 @@ internal fun JajaninView.drawAdminDashboard(c: Canvas, w: Float, h: Float) {
         it.status.equals(STATUS_COMPLETED, true) &&
             (it.pickupDate.isBlank() || it.pickupDate == todayStrRevenue)
     }
+    val nonCancelledCount = today.count { !it.status.equals(STATUS_CANCELLED, true) }
     val active = pending + confirmed + preparing + ready
     val revenue = today.filter {
         it.status.equals(STATUS_COMPLETED, true) &&
+            it.paymentStatus.equals("paid", true) &&
             (it.pickupDate.isBlank() || it.pickupDate == todayStrRevenue)
-    }.sumOf { it.totalIdr }
+    }.sumOf { it.totalIdr.toLong() }
 
     val off = -scroll
     val bottomLimit = h - NAV_CLEAR
@@ -118,8 +121,8 @@ internal fun JajaninView.drawAdminDashboard(c: Canvas, w: Float, h: Float) {
     // 1. Open Editorial Revenue & Queue Capacity Section (No heavy outer box)
     if (visible(y, y + 76f)) {
         kit.text(c, "OMZET HARI INI", 20f, y + 12f, 10f, kit.muted, true)
-        kit.textFitted(c, formatRupiah(revenue), 20f, y + 44f, 220f, 28f, 18f, kit.ink, true)
-        kit.text(c, "$completed selesai  ·  ${today.size} total pesanan", 20f, y + 64f, 11f, kit.muted)
+        kit.textFitted(c, formatRupiahLong(revenue), 20f, y + 44f, 220f, 28f, 18f, kit.ink, true)
+        kit.text(c, "$completed selesai  ·  $nonCancelledCount total pesanan", 20f, y + 64f, 11f, kit.muted)
 
         // Vertical divider + Active Orders & Pre-Order Breakdown (tanpa batas 10 maks)
         val todayStr = OrderRepository.todayWibDateString()
@@ -236,7 +239,7 @@ internal fun JajaninView.drawAdminDashboard(c: Canvas, w: Float, h: Float) {
         }
         y += 108f
     } else {
-        val productRowH = 84f
+        val productRowH = 104f
         if (visible(y, y + 4f)) {
             kit.line(c, 20f, y, 370f, y, kit.divider)
         }
@@ -245,13 +248,8 @@ internal fun JajaninView.drawAdminDashboard(c: Canvas, w: Float, h: Float) {
             if (visible(rowTop, rowTop + productRowH)) {
                 drawCleanSellerProductRow(
                     c = c,
-                    id = product.id,
-                    name = product.name,
-                    priceIdr = product.priceIdr,
-                    stock = product.stock,
-                    available = product.available,
-                    scheduleLabel = product.scheduleBadgeLabel,
-                    imageUrl = product.imageUrl,
+                    product = product,
+                    inv = sellerInventory[product.id],
                     top = rowTop,
                     height = productRowH,
                     bottomLimit = bottomLimit,
@@ -394,7 +392,7 @@ private fun JajaninView.drawSellerOrdersBoard(c: Canvas, w: Float, h: Float) {
     // 1c. Rekap Produksi PO per Tanggal & Sesi (tampil di tab Pre-Order)
     if (adminScheduleFilter == "Pre-Order" || adminScheduleFilter == "PO Besok") {
         val upcomingPo = today.filter {
-            it.isPreOrder && !isTerminalStatus(it.status) && (it.pickupDate.isBlank() || it.pickupDate >= todayStr)
+            it.isPreOrder && !isTerminalStatus(it.status) && (it.pickupDate.isBlank() || it.pickupDate > todayStr)
         }
         if (upcomingPo.isNotEmpty()) {
             val grouped = upcomingPo
@@ -553,64 +551,112 @@ private fun JajaninView.drawCompactOrderRow(
 
 private fun JajaninView.drawCleanSellerProductRow(
     c: Canvas,
-    id: String,
-    name: String,
-    priceIdr: Int,
-    stock: Int?,
-    available: Boolean,
-    scheduleLabel: String,
-    imageUrl: String?,
+    product: com.jajanin.app.data.model.ProductRow,
+    inv: com.jajanin.app.data.model.ProductInventoryInfo?,
     top: Float,
     height: Float,
     bottomLimit: Float,
     last: Boolean,
 ) {
-    val thumbnail = RectF(20f, top + 12f, 80f, top + 72f)
-    drawProductImageUrl(c, imageUrl, thumbnail)
+    val id = product.id
+    val thumbnail = RectF(20f, top + 14f, 80f, top + 74f)
+    drawProductImageUrl(c, product.imageUrl, thumbnail)
+
+    val statusText = product.sellerStatusLabel(inv)
+    val isOut = statusText == "HABIS" || statusText == "KUOTA PO HABIS"
+    val isPo = statusText == "PO"
+    val isOff = statusText == "Nonaktif"
+
+    if (isOut) {
+        val overlay = RectF(thumbnail.left, thumbnail.bottom - 18f, thumbnail.right, thumbnail.bottom)
+        kit.rounded(c, overlay, Color.argb(215, 220, 38, 38), 5f)
+        kit.centerText(c, if (statusText == "HABIS") "HABIS" else "PO HABIS", overlay, 8.5f, Color.WHITE, true)
+    }
 
     val textX = 92f
-    val textWidth = 210f
-    kit.textEllipsized(c, name, textX, top + 28f, textWidth, 14f, kit.ink, true)
-    val stockLabel = when {
-        stock == null -> "Stok wajib diisi"
-        stock <= 0 -> "Stok habis (0)"
-        else -> "Stok $stock"
+    val pillColor = when {
+        isOut -> kit.danger
+        isOff -> kit.muted
+        isPo -> Color.rgb(183, 116, 0)
+        else -> kit.success
     }
-    val statusText = if (available) stockLabel else "Nonaktif"
-    val rowSubColor = if (available && (stock ?: 0) > 0) kit.muted else kit.danger
+    val pillBg = when {
+        isOut -> kit.dangerBorder
+        isOff -> kit.divider
+        isPo -> kit.warnBox
+        else -> kit.successSoft
+    }
+    val pillW = (kit.measure(statusText, 8.5f, true) + 12f).coerceAtMost(84f)
+    val nameMaxW = (306f - textX - pillW - 6f).coerceAtLeast(110f)
+    kit.textEllipsized(c, product.name, textX, top + 24f, nameMaxW, 13.5f, kit.ink, true)
+    val stPill = RectF(textX + minOf(kit.measure(product.name, 13.5f, true), nameMaxW) + 6f, top + 11f, 306f, top + 27f)
+    val pillRect = RectF(stPill.left, stPill.top, minOf(stPill.left + pillW, 306f), stPill.bottom)
+    kit.rounded(c, pillRect, pillBg, 4f)
+    kit.centerText(c, statusText, pillRect, 8.5f, pillColor, true)
+
+    // Real-time inventory metrics directly from DB (Total · Tersedia · Reservasi · Terjual)
+    val avail = inv?.availableStock ?: product.stock ?: 0
+    val reserved = inv?.reservedStock ?: 0
+    val sold = inv?.soldStock ?: 0
+    val total = inv?.totalStock ?: (avail + reserved + sold)
+    val invLine = "Total $total · Tersedia $avail · Reservasi $reserved · Terjual $sold"
     kit.textEllipsized(
         c,
-        "${formatRupiah(priceIdr)} · $statusText · $scheduleLabel",
+        invLine,
         textX,
-        top + 47f,
-        textWidth,
-        11f,
-        rowSubColor,
-        !available || (stock ?: 0) <= 0
+        top + 43f,
+        214f,
+        10.2f,
+        if (isOut) kit.danger else kit.muted,
+        isOut,
+    )
+
+    // Price + Schedule + Live PO Quota remaining
+    val poSuffix = if (product.allowsNextDay) {
+        val rem = inv?.poRemaining
+        val quota = inv?.poQuota ?: product.poDailyQuota
+        when {
+            rem != null && rem <= 0 -> " · KUOTA PO HABIS"
+            rem != null && quota != null -> " · Sisa PO $rem/$quota"
+            rem != null -> " · Sisa PO $rem"
+            quota != null -> " · Kuota PO $quota"
+            else -> ""
+        }
+    } else ""
+    val metaColor = if (poSuffix.contains("HABIS")) kit.danger else if (product.allowsNextDay) Color.rgb(183, 116, 0) else kit.muted
+    kit.textEllipsized(
+        c,
+        "${formatRupiah(product.priceIdr)} · ${product.scheduleBadgeLabel}$poSuffix",
+        textX,
+        top + 61f,
+        214f,
+        10.5f,
+        metaColor,
+        poSuffix.contains("HABIS"),
     )
 
     // Quick inline Edit & Delete links
-    kit.text(c, "Ubah", textX, top + 68f, 11f, kit.blue, true)
+    kit.text(c, "Ubah", textX, top + 84f, 11f, kit.blue, true)
     val editW = kit.measure("Ubah", 11f, true)
-    kit.text(c, "·", textX + editW + 6f, top + 68f, 11f, kit.muted)
-    kit.text(c, "Hapus", textX + editW + 14f, top + 68f, 11f, kit.danger, true)
+    kit.text(c, "·", textX + editW + 6f, top + 84f, 11f, kit.muted)
+    kit.text(c, "Hapus", textX + editW + 14f, top + 84f, 11f, kit.danger, true)
 
     bounds.putVisible(
         "productEdit:$id",
-        RectF(textX - 4f, top + 52f, textX + editW + 8f, top + height),
+        RectF(textX - 4f, top + 68f, textX + editW + 8f, top + height),
         topLimit = HEADER_H,
         bottomLimit = bottomLimit,
     )
     bounds.putVisible(
         "productDelete:$id",
-        RectF(textX + editW + 10f, top + 52f, textX + editW + 66f, top + height),
+        RectF(textX + editW + 10f, top + 68f, textX + editW + 66f, top + height),
         topLimit = HEADER_H,
         bottomLimit = bottomLimit,
     )
 
     // Right side: Availability Toggle Switch
-    val toggle = RectF(316f, top + 24f, 370f, top + 60f)
-    sellerSwitch(c, available, 370f, top + 42f)
+    val toggle = RectF(316f, top + 34f, 370f, top + 70f)
+    sellerSwitch(c, product.available, 370f, top + 52f)
     bounds.putVisible(
         "productToggle:$id",
         toggle,
@@ -621,7 +667,7 @@ private fun JajaninView.drawCleanSellerProductRow(
     // Tapping row body opens edit form
     bounds.putVisible(
         "productEdit:$id",
-        RectF(20f, top, 280f, top + 52f),
+        RectF(20f, top, 306f, top + 68f),
         topLimit = HEADER_H,
         bottomLimit = bottomLimit,
     )
@@ -741,12 +787,14 @@ private fun JajaninView.drawOrderCard(
         if (lockReason != null) {
             val needsQris = order.paymentMethod.equals("qris", ignoreCase = true) &&
                 !order.paymentStatus.equals("paid", ignoreCase = true)
-            val lockedLabel = if (needsQris) {
-                "Tunggu Bayar Midtrans"
-            } else if (order.pickupDate.isNotBlank() && order.pickupDate > OrderRepository.todayWibDateString()) {
-                "Hari-H: ${formatShortIdDate(order.pickupDate)}"
-            } else {
-                "Tunggu Bayar Midtrans"
+            val needsCashPaid = nextAction.second.equals(STATUS_COMPLETED, ignoreCase = true) &&
+                !order.paymentStatus.equals("paid", ignoreCase = true)
+            val lockedLabel = when {
+                needsQris -> "Tunggu Bayar Midtrans"
+                needsCashPaid -> "Tandai Lunas Dulu"
+                order.pickupDate.isNotBlank() && order.pickupDate > OrderRepository.todayWibDateString() ->
+                    "Hari-H: ${formatShortIdDate(order.pickupDate)}"
+                else -> "Terkunci"
             }
             kit.rounded(c, action, kit.warnBox, 6f, Color.rgb(183, 116, 0))
             kit.centerText(c, lockedLabel, action, 10f, Color.rgb(183, 116, 0), true)

@@ -22,7 +22,7 @@ internal object StoreVerifiedBadge {
         "ba9cd33f-4496-4fe6-b32e-9b559601210e",
     )
 
-    val devBadgeColor: Int = Color.rgb(245, 158, 11)
+    const val devBadgeColor: Int = 0xFFF59E0B.toInt()
 
     fun isDevIdentity(
         view: JajaninView? = null,
@@ -37,25 +37,6 @@ internal object StoreVerifiedBadge {
         if (cleanOwner.isNotEmpty() && cleanOwner in DEV_USER_IDS) return true
         val cleanStall = stallId.trim()
         if (cleanStall.equals(DEV_STALL_ID, ignoreCase = true)) return true
-
-        val cleanName = name.trim()
-        if (cleanName.isNotEmpty()) {
-            if (cleanName.contains(DEV_NIS)) return true
-            if (cleanName.equals("warung dev", ignoreCase = true)) return true
-            if (cleanName.contains("ATHALA MAHOGRA", ignoreCase = true)) return true
-            if (cleanName.equals("Athala Jati", ignoreCase = true)) return true
-            val matchedStore = view?.storeDirectoryById?.values?.firstOrNull {
-                it.name.trim().equals(cleanName, ignoreCase = true)
-            }
-            if (matchedStore != null) {
-                if (matchedStore.id.equals(DEV_STALL_ID, ignoreCase = true)) return true
-                if (matchedStore.sellerName.contains("ATHALA MAHOGRA", ignoreCase = true) ||
-                    matchedStore.sellerName.contains(DEV_NIS)
-                ) {
-                    return true
-                }
-            }
-        }
         return false
     }
 

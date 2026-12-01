@@ -43,7 +43,7 @@ internal object NotificationHelper {
     private const val CHANNEL_CHAT_NAME = "Chat"
     private const val CHANNEL_STORE_NAME = "Aktivitas Toko"
 
-    private const val PREFS_THEME = "jajanin_theme"
+    private const val PREFS_THEME = "jajanin_prefs"
     private const val PREF_MUTED_CONVOS = "muted_conversations"
     private const val PREFS_FCM = "jajanin_fcm_state"
     private const val PREF_CACHED_TOKEN = "cached_fcm_token"
@@ -188,6 +188,14 @@ internal object NotificationHelper {
         )
     }
 
+    private fun isOnUnauthenticatedScreen(act: MainActivity?): Boolean {
+        val scr = act?.ui?.currentScreen ?: return false
+        return scr == com.jajanin.app.core.navigation.Screen.SPLASH ||
+            scr == com.jajanin.app.core.navigation.Screen.ONBOARD ||
+            scr == com.jajanin.app.core.navigation.Screen.WELCOME ||
+            scr == com.jajanin.app.core.navigation.Screen.LOGIN
+    }
+
     fun showOrderUpdate(
         context: Context,
         notificationKey: String,
@@ -204,6 +212,7 @@ internal object NotificationHelper {
         val inForeground = isAppInForeground && act != null
 
         if (inForeground) {
+            if (isOnUnauthenticatedScreen(act) || !SupabaseRepository.hasSession()) return
             // Foreground: gunakan sistem in-app notification yang sudah ada (Toast + refresh UI/badge),
             // tanpa duplikasi tray banner Android.
             showInAppToast(act!!, "$title\n$body")
@@ -282,6 +291,7 @@ internal object NotificationHelper {
         val act = (context as? MainActivity) ?: activeActivityOrNull()
         val inForeground = isAppInForeground && act != null
         if (inForeground) {
+            if (isOnUnauthenticatedScreen(act) || !SupabaseRepository.hasSession()) return
             showInAppToast(act!!, "$cleanTitle\n$cleanBody")
             if (fromPush) {
                 act.runOnUiThread {
@@ -328,6 +338,7 @@ internal object NotificationHelper {
         val act = (context as? MainActivity) ?: activeActivityOrNull()
         val inForeground = isAppInForeground && act != null
         if (inForeground) {
+            if (isOnUnauthenticatedScreen(act) || !SupabaseRepository.hasSession()) return
             showInAppToast(act!!, "$title\n$body")
             if (fromPush) {
                 act.runOnUiThread {

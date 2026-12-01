@@ -27,12 +27,16 @@ Deno.serve(async (req) => {
     return json({ error: "Server belum dikonfigurasi." }, 500);
   }
 
-  let body: { nis?: string; password?: string; phone?: string };
+  let parsed: unknown;
   try {
-    body = await req.json();
+    parsed = await req.json();
   } catch {
     return json({ error: "Format permintaan tidak valid." }, 400);
   }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return json({ error: "Format permintaan tidak valid." }, 400);
+  }
+  const body = parsed as { nis?: string; password?: string; phone?: string };
 
   const cleanNis = String(body.nis ?? "").replace(/[^0-9]/g, "").trim();
   const password = String(body.password ?? "");
@@ -41,8 +45,14 @@ Deno.serve(async (req) => {
   if (cleanNis.length < 3 || cleanNis.length > 20) {
     return json({ error: "NIS tidak valid." }, 400);
   }
-  if (password.length < 6) {
+  if (password.trim().length < 6) {
     return json({ error: "Kata sandi minimal 6 karakter." }, 400);
+  }
+  if (password !== password.trim()) {
+    return json({ error: "Kata sandi tidak boleh diawali atau diakhiri spasi." }, 400);
+  }
+  if (password.length > 72) {
+    return json({ error: "Kata sandi maksimal 72 karakter." }, 400);
   }
 
   let normalizedPhone = "";
@@ -57,7 +67,6 @@ Deno.serve(async (req) => {
     auth: { autoRefreshToken: false, persistSession: false },
   });
 
-  // 1. Validasi NIS di tabel master public.students
   const { data: student, error: stuErr } = await db
     .from("students")
     .select("nis, full_name, class_name, is_active")
@@ -66,19 +75,23 @@ Deno.serve(async (req) => {
     .maybeSingle();
 
   if (stuErr) {
+    console.error("register-nis students lookup failed:", stuErr.message);
     return json({ error: "Gagal memeriksa database siswa." }, 500);
   }
   if (!student) {
     return json({ error: "NIS tidak terdaftar di database siswa SMKN 8 Semarang." }, 404);
   }
 
-  // 2. Pastikan 1 NIS = 1 akun
-  const { data: existingProfile } = await db
+  const { data: existingProfile, error: existingErr } = await db
     .from("profiles")
     .select("id")
     .eq("nis", cleanNis)
     .maybeSingle();
 
+  if (existingErr) {
+    console.error("register-nis existing profile lookup failed:", existingErr.message);
+    return json({ error: "Gagal memeriksa status pendaftaran NIS." }, 500);
+  }
   if (existingProfile) {
     return json({ error: "NIS ini sudah memiliki akun. Silakan langsung masuk dengan kata sandi." }, 409);
   }
@@ -86,12 +99,12 @@ Deno.serve(async (req) => {
   const authEmail = `nis.${student.nis}@siswa.jajanin.app`;
   const packedDisplayName = `${student.full_name.trim()} [NIS:${student.nis}] [Kelas:${student.class_name.trim()}]`;
 
-  // 3. Buat user Auth terkonfirmasi (tanpa butuh klik link email sintetis)
   const { data: created, error: createErr } = await db.auth.admin.createUser({
     email: authEmail,
     password,
     email_confirm: true,
     user_metadata: {
+      name: packedDisplayName,
       display_name: packedDisplayName,
       nis: student.nis,
       class_name: student.class_name,
@@ -99,17 +112,17 @@ Deno.serve(async (req) => {
   });
 
   if (createErr || !created.user) {
-    const msg = createErr?.message ?? "Gagal membuat akun NIS.";
+    const msg = createErr?.message ?? "";
     if (msg.toLowerCase().includes("already") || msg.toLowerCase().includes("registered")) {
       return json({ error: "NIS ini sudah terdaftar. Silakan masuk dengan kata sandi." }, 409);
     }
-    return json({ error: msg }, 400);
+    console.error("register-nis createUser failed:", msg);
+    return json({ error: "Gagal membuat akun NIS. Coba lagi." }, 400);
   }
 
   const userId = created.user.id;
 
-  // 4. Pastikan baris profiles memiliki nis + display_name resmi dari database siswa
-  await db
+  const { error: profErr } = await db
     .from("profiles")
     .upsert(
       {
@@ -122,9 +135,16 @@ Deno.serve(async (req) => {
       { onConflict: "id" },
     );
 
-  // 5. Simpan nomor HP awal jika diisi
+  if (profErr) {
+    console.error("register-nis profile upsert failed, rolling back auth user:", profErr.message);
+    await db.auth.admin.deleteUser(userId).catch((delErr) => {
+      console.error("register-nis rollback deleteUser failed:", delErr);
+    });
+    return json({ error: "Gagal menyimpan profil siswa. Coba lagi." }, 500);
+  }
+
   if (normalizedPhone) {
-    await db
+    const { error: phoneErr } = await db
       .from("profile_phones")
       .upsert(
         {
@@ -134,6 +154,9 @@ Deno.serve(async (req) => {
         },
         { onConflict: "user_id" },
       );
+    if (phoneErr) {
+      console.warn("register-nis phone upsert failed:", phoneErr.message);
+    }
   }
 
   return json({

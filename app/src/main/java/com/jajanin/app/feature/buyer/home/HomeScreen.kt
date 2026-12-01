@@ -146,6 +146,15 @@ internal fun JajaninView.drawHome(c: Canvas, w: Float, h: Float) {
                 val imgRect = RectF(left, y, left + tileW, y + imgH)
                 drawProductImage(c, product, imgRect, 8f)
 
+                val trendInv = catalogInventory[product.id]
+                val trendStoreOpen = product.stallId?.let { storeDirectoryById[it]?.isOpen } ?: true
+                val trendBadge = product.buyerUnavailableBadge(trendInv, trendStoreOpen)
+                if (trendBadge != null) {
+                    val bRect = RectF(imgRect.left, imgRect.bottom - 18f, imgRect.right, imgRect.bottom)
+                    kit.rounded(c, bRect, Color.argb(215, 220, 38, 38), 6f)
+                    kit.centerText(c, trendBadge, bRect, 8.5f, Color.WHITE, true)
+                }
+
                 // Crisp architectural rank tag (#1, #2, #3)
                 val rankRect = RectF(left + 5f, y + 5f, left + 27f, y + 21f)
                 kit.rounded(c, rankRect, kit.blue, 4f)
@@ -284,6 +293,17 @@ internal fun JajaninView.drawHome(c: Canvas, w: Float, h: Float) {
                     val imgRect = RectF(20f, rowTop + 16f, 98f, rowTop + 94f)
                     drawProductImage(c, product, imgRect, 8f)
 
+                    val rowInv = catalogInventory[product.id]
+                    val storeSummary = product.stallId?.let { storeDirectoryById[it] }
+                    val storeOpen = storeSummary?.isOpen != false
+                    val unavailBadge = product.buyerUnavailableBadge(rowInv, storeOpen)
+                    val available = unavailBadge == null
+                    if (unavailBadge != null) {
+                        val bRect = RectF(imgRect.left, imgRect.bottom - 20f, imgRect.right, imgRect.bottom)
+                        kit.rounded(c, bRect, Color.argb(215, 220, 38, 38), 6f)
+                        kit.centerText(c, if (unavailBadge == "KUOTA PO HABIS") "PO HABIS" else unavailBadge, bRect, 8.5f, Color.WHITE, true)
+                    }
+
                     // Dish Name + Heart icon inline on the right
                     val isFav = favoriteIds.contains(product.id)
                     kit.textEllipsized(c, product.name, 110f, rowTop + 25f, 224f, 14.5f, kit.ink, true)
@@ -300,7 +320,6 @@ internal fun JajaninView.drawHome(c: Canvas, w: Float, h: Float) {
                     bounds.putVisible("fav:${product.id}", favHit, topLimit = HEADER_H, bottomLimit = bottomClip)
 
                     // Store Name + Verified Badge (display-only inside menu row so tapping row opens Detail Produk)
-                    val storeSummary = product.stallId?.let { storeDirectoryById[it] }
                     if (storeSummary != null) {
                         StoreVerifiedBadge.drawInlineWithStoreName(
                             view = this,
@@ -316,12 +335,12 @@ internal fun JajaninView.drawHome(c: Canvas, w: Float, h: Float) {
                         )
                     }
 
-                    // Subtle subtitle (description or category + stock)
-                    val available = product.available && (product.stock == null || product.stock > 0)
+                    // Subtle subtitle (description or category + live stock)
                     val catName = if (normalizeCategory(product.category) == "Food") "Makanan" else "Minuman"
+                    val liveStock = product.effectiveAvailableStock(rowInv)
                     val stockInfo = when {
-                        !available -> "Habis"
-                        product.stock != null -> "Stok ${product.stock}"
+                        unavailBadge != null -> unavailBadge
+                        liveStock != null -> "Stok $liveStock"
                         else -> "Tersedia"
                     }
                     val descLine = product.description.takeIf { it.isNotBlank() } ?: "$catName · $stockInfo"
@@ -383,7 +402,11 @@ internal fun JajaninView.drawHome(c: Canvas, w: Float, h: Float) {
                             bounds.putVisible("add:${product.id}", addBtn, topLimit = HEADER_H, bottomLimit = bottomClip)
                         }
                     } else {
-                        kit.textRight(c, "Habis", 370f, rowTop + 99f, 64f, 11.5f, kit.danger, true)
+                        val badgeTxt = unavailBadge ?: "HABIS"
+                        val bw = (kit.measure(badgeTxt, 9.5f, true) + 16f).coerceIn(58f, 116f)
+                        val badgePill = RectF(370f - bw, rowTop + 82f, 370f, rowTop + 106f)
+                        kit.rounded(c, badgePill, kit.dangerBorder, 6f)
+                        kit.centerText(c, badgeTxt, badgePill, 9.5f, kit.danger, true)
                     }
 
                     // Hairline divider between rows

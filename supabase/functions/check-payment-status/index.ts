@@ -25,6 +25,11 @@ function midtransCoreBaseUrl(env: string): string {
     : "https://api.sandbox.midtrans.com";
 }
 
+function redactPayload(raw: Record<string, unknown>): Record<string, unknown> {
+  const { signature_key: _sig, ...safe } = raw;
+  return safe;
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method !== "POST") {
     return json({ error: "Method not allowed" }, 405);
@@ -49,24 +54,32 @@ Deno.serve(async (req: Request) => {
   }
   const userId = userData.user.id;
 
-  let body: { order_id?: string; simulate_pay?: boolean };
+  let parsed: unknown;
   try {
-    body = await req.json();
+    parsed = await req.json();
   } catch {
     return json({ error: "Format permintaan tidak valid." }, 400);
   }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return json({ error: "Format permintaan tidak valid." }, 400);
+  }
+  const body = parsed as { order_id?: string; simulate_pay?: boolean };
 
   const orderId = String(body.order_id ?? "").trim();
   if (!orderId) {
     return json({ error: "order_id wajib diisi." }, 400);
   }
 
-  const { data: order } = await db
+  const { data: order, error: orderErr } = await db
     .from("orders")
-    .select("id, user_id, stall_id, status, payment_status, total_idr")
+    .select("id, user_id, stall_id, status, payment_method, payment_status, payment_expires_at, total_idr")
     .eq("id", orderId)
     .maybeSingle();
 
+  if (orderErr) {
+    console.error("check-payment-status order lookup failed:", orderErr.message);
+    return json({ error: "Gagal memeriksa pesanan." }, 500);
+  }
   if (!order) {
     return json({ error: "Pesanan tidak ditemukan." }, 404);
   }
@@ -93,12 +106,16 @@ Deno.serve(async (req: Request) => {
     });
   }
 
-  const { data: tx } = await db
+  const { data: tx, error: txErr } = await db
     .from("payment_transactions")
-    .select("*")
+    .select("id, order_id, environment, gateway_order_id, gateway_transaction_id, payment_channel, gross_amount, status, qr_url, redirect_url, expires_at")
     .eq("order_id", order.id)
     .maybeSingle();
 
+  if (txErr) {
+    console.error("check-payment-status tx lookup failed:", txErr.message);
+    return json({ error: "Gagal memeriksa transaksi." }, 500);
+  }
   if (!tx) {
     return json({
       order_id: order.id,
@@ -111,18 +128,56 @@ Deno.serve(async (req: Request) => {
   const serverKey = (Deno.env.get("MIDTRANS_SERVER_KEY") ?? "").trim() ||
     await edgeConfig(db, "midtrans_server_key");
   if (!serverKey) {
-    return json({ error: "midtrans_server_key belum tersedia di server." }, 500);
+    return json({ error: "Konfigurasi gateway belum tersedia di server." }, 500);
   }
 
-  const env = (tx.environment ?? "sandbox").toLowerCase() === "production"
+  const env = String(tx.environment ?? "sandbox").toLowerCase() === "production"
     ? "production"
     : "sandbox";
+  const keyEnv = serverKey.startsWith("SB-") ? "sandbox" : "production";
+  const serverEnv = ((Deno.env.get("MIDTRANS_ENV") ?? "").trim() ||
+    await edgeConfig(db, "midtrans_env") ||
+    keyEnv).toLowerCase();
 
-  // In Sandbox mode, allow 1-click simulation settlement directly inside the app
-  // so buyers do not have to copy-paste VA/QR codes into an external simulator browser tab.
-  if (env === "sandbox" && body.simulate_pay === true) {
+  if (keyEnv !== env) {
+    console.error(`Midtrans env/key mismatch for order=${order.id}: txEnv=${env}, keyEnv=${keyEnv}`);
+    return json({ error: "Konfigurasi environment gateway tidak cocok." }, 500);
+  }
+
+  if (body.simulate_pay === true) {
+    const allowSim = (Deno.env.get("ALLOW_SANDBOX_SIMULATION") ?? "").trim().toLowerCase() === "true";
+    if (!allowSim || env !== "sandbox" || serverEnv !== "sandbox" || !serverKey.startsWith("SB-")) {
+      return json({ error: "Simulasi pembayaran tidak diaktifkan di server ini." }, 403);
+    }
+    if (order.user_id !== userId) {
+      return json({ error: "Hanya pembeli pemilik pesanan yang dapat melakukan simulasi pembayaran." }, 403);
+    }
+    const { data: callerProfile } = await db
+      .from("profiles")
+      .select("account_status")
+      .eq("id", userId)
+      .maybeSingle();
+    if (callerProfile?.account_status === "suspended") {
+      return json({ error: "Akun ditangguhkan." }, 403);
+    }
+    if (
+      order.status !== "pending" ||
+      String(order.payment_method ?? "").toLowerCase() !== "qris" ||
+      tx.status !== "pending"
+    ) {
+      return json({ error: "Pesanan sudah tidak aktif atau kedaluwarsa." }, 400);
+    }
+    const expMs = Math.min(
+      tx.expires_at ? Date.parse(tx.expires_at) : Number.POSITIVE_INFINITY,
+      order.payment_expires_at ? Date.parse(order.payment_expires_at) : Number.POSITIVE_INFINITY,
+    );
+    if (Number.isFinite(expMs) && expMs <= Date.now()) {
+      await db.rpc("expire_unpaid_qris_orders");
+      return json({ error: "Batas waktu pembayaran Midtrans telah habis." }, 400);
+    }
+
     const simTxId = tx.gateway_transaction_id || `SANDBOX-${Date.now()}`;
-    const { error } = await db.rpc("finalize_gateway_payment", {
+    const { data: rpcData, error } = await db.rpc("finalize_gateway_payment", {
       p_gateway_order_id: tx.gateway_order_id,
       p_gateway_tx_id: simTxId,
       p_raw_notification: {
@@ -132,8 +187,9 @@ Deno.serve(async (req: Request) => {
         settled_at: new Date().toISOString(),
       },
     });
-    if (error) {
-      return json({ error: error.message }, 500);
+    if (error || !(rpcData as Record<string, unknown> | null)?.ok) {
+      console.error("simulate finalize_gateway_payment failed:", error?.message ?? JSON.stringify(rpcData));
+      return json({ error: "Gagal menyelesaikan simulasi pembayaran." }, 500);
     }
     return json({
       order_id: order.id,
@@ -144,30 +200,76 @@ Deno.serve(async (req: Request) => {
     });
   }
 
-  const statusRes = await fetch(
-    `${midtransCoreBaseUrl(env)}/v2/${encodeURIComponent(tx.gateway_order_id)}/status`,
-    {
-      method: "GET",
-      headers: {
-        Accept: "application/json",
-        Authorization: "Basic " + btoa(`${serverKey}:`),
+  let statusRes: Response;
+  let statusJson: Record<string, unknown>;
+  try {
+    statusRes = await fetch(
+      `${midtransCoreBaseUrl(env)}/v2/${encodeURIComponent(tx.gateway_order_id)}/status`,
+      {
+        method: "GET",
+        headers: {
+          Accept: "application/json",
+          Authorization: "Basic " + btoa(`${serverKey}:`),
+        },
+        signal: AbortSignal.timeout(10_000),
       },
-    },
-  );
-  const statusJson = await statusRes.json().catch(() => ({} as Record<string, unknown>));
+    );
+    const rawJson = await statusRes.json().catch(() => ({}));
+    statusJson = (rawJson && typeof rawJson === "object" && !Array.isArray(rawJson))
+      ? redactPayload(rawJson as Record<string, unknown>)
+      : {};
+  } catch (err) {
+    console.error("Midtrans status fetch failed:", err);
+    return json({ error: "Gagal menghubungi server Midtrans." }, 502);
+  }
+
+  const statusCode = String(statusJson.status_code ?? "").trim();
+  if (statusRes.status === 404 || statusCode === "404") {
+    return json({
+      order_id: order.id,
+      gateway_order_id: tx.gateway_order_id,
+      status: "pending",
+      payment_status: order.payment_status,
+      qr_url: tx.qr_url,
+      redirect_url: tx.redirect_url,
+      expires_at: tx.expires_at,
+      message: "Menunggu pembayaran diselesaikan di Midtrans.",
+    });
+  }
+  if (!statusRes.ok) {
+    console.error(`Midtrans status HTTP ${statusRes.status} for ${tx.gateway_order_id}`);
+    return json({ error: "Server Midtrans sedang mengalami gangguan." }, 502);
+  }
 
   const txStatus = String(statusJson.transaction_status ?? "").trim().toLowerCase();
   const fraudStatus = String(statusJson.fraud_status ?? "").trim().toLowerCase();
   const gatewayTxId = String(statusJson.transaction_id ?? tx.gateway_transaction_id ?? "").trim();
+  const respOrderId = String(statusJson.order_id ?? "").trim();
+  const respCurrency = String(statusJson.currency ?? "IDR").trim().toUpperCase();
+  const respAmount = Math.round(Number(statusJson.gross_amount ?? NaN));
 
-  if (txStatus === "settlement" || (txStatus === "capture" && (!fraudStatus || fraudStatus === "accept"))) {
-    const { error } = await db.rpc("finalize_gateway_payment", {
+  if (
+    statusCode === "200" &&
+    (txStatus === "settlement" || (txStatus === "capture" && (!fraudStatus || fraudStatus === "accept")))
+  ) {
+    if (
+      respOrderId !== tx.gateway_order_id ||
+      respCurrency !== "IDR" ||
+      !Number.isFinite(respAmount) ||
+      respAmount !== Number(tx.gross_amount)
+    ) {
+      console.error(`Midtrans status amount/id mismatch for ${tx.gateway_order_id}`);
+      return json({ error: "Data transaksi Midtrans tidak sesuai." }, 502);
+    }
+
+    const { data: rpcData, error } = await db.rpc("finalize_gateway_payment", {
       p_gateway_order_id: tx.gateway_order_id,
       p_gateway_tx_id: gatewayTxId,
       p_raw_notification: statusJson,
     });
-    if (error) {
-      return json({ error: error.message }, 500);
+    if (error || !(rpcData as Record<string, unknown> | null)?.ok) {
+      console.error("finalize_gateway_payment failed:", error?.message ?? JSON.stringify(rpcData));
+      return json({ error: "Gagal mengonfirmasi pembayaran." }, 500);
     }
     return json({
       order_id: order.id,
@@ -178,16 +280,50 @@ Deno.serve(async (req: Request) => {
     });
   }
 
-  if (txStatus === "expire" || txStatus === "cancel" || txStatus === "deny" || txStatus === "failure") {
-    await db.rpc("expire_gateway_payment", {
+  if (
+    txStatus === "refund" ||
+    txStatus === "partial_refund" ||
+    txStatus === "chargeback" ||
+    txStatus === "partial_chargeback"
+  ) {
+    const { data: rpcData, error } = await db.rpc("reverse_gateway_payment", {
       p_gateway_order_id: tx.gateway_order_id,
       p_gateway_status: txStatus,
       p_raw_notification: statusJson,
     });
+    if (error || !(rpcData as Record<string, unknown> | null)?.ok) {
+      console.error("reverse_gateway_payment failed:", error?.message ?? JSON.stringify(rpcData));
+      return json({ error: "Gagal memproses status pengembalian dana." }, 500);
+    }
     return json({
       order_id: order.id,
       gateway_order_id: tx.gateway_order_id,
       status: txStatus,
+      payment_status: "unpaid",
+      message: "Pembayaran dikembalikan atau dibatalkan oleh gateway.",
+    });
+  }
+
+  if (
+    txStatus === "expire" ||
+    txStatus === "cancel" ||
+    txStatus === "deny" ||
+    txStatus === "failure" ||
+    (txStatus === "capture" && fraudStatus === "deny")
+  ) {
+    const { data: rpcData, error } = await db.rpc("expire_gateway_payment", {
+      p_gateway_order_id: tx.gateway_order_id,
+      p_gateway_status: txStatus === "capture" ? "deny" : txStatus,
+      p_raw_notification: statusJson,
+    });
+    if (error || !(rpcData as Record<string, unknown> | null)?.ok) {
+      console.error("expire_gateway_payment failed:", error?.message ?? JSON.stringify(rpcData));
+      return json({ error: "Gagal memperbarui status kedaluwarsa." }, 500);
+    }
+    return json({
+      order_id: order.id,
+      gateway_order_id: tx.gateway_order_id,
+      status: txStatus === "capture" ? "deny" : txStatus,
       payment_status: "unpaid",
       message: "Pembayaran telah kedaluwarsa atau dibatalkan.",
     });

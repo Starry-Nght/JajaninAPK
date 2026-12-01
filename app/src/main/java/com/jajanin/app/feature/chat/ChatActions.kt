@@ -34,16 +34,21 @@ internal fun MainActivity.refreshChatList(silent: Boolean = false) {
     chatListJob = authScope.launch {
         try {
             val list = ChatRepository.listMyConversations(limit = CHAT_PAGE_SIZE, beforeIso = null)
+            val hasMore = list.size >= CHAT_PAGE_SIZE
             ui.chatConversations = list
-            ui.chatHasMore = list.size >= CHAT_PAGE_SIZE
+            ui.chatHasMore = hasMore
             ui.chatListError = null
-            val unreadTotal = list.sumOf { it.unreadCount }
-            val byOrder = list.mapNotNull { c ->
-                val oid = c.orderId
-                if (!oid.isNullOrBlank() && c.unreadCount > 0) oid to c.unreadCount else null
-            }.toMap()
-            ui.unreadChatTotal = unreadTotal
-            ui.unreadChatByOrder = byOrder
+            if (!hasMore) {
+                val unreadTotal = list.sumOf { it.unreadCount }
+                val byOrder = list.mapNotNull { c ->
+                    val oid = c.orderId
+                    if (!oid.isNullOrBlank() && c.unreadCount > 0) oid to c.unreadCount else null
+                }.toMap()
+                ui.unreadChatTotal = unreadTotal
+                ui.unreadChatByOrder = byOrder
+            } else {
+                refreshUnreadChats()
+            }
         } catch (ce: CancellationException) {
             throw ce
         } catch (t: Throwable) {
@@ -87,17 +92,37 @@ internal suspend fun MainActivity.silentRefreshChatTick() {
     if (!SupabaseRepository.isConfigured() || !SupabaseRepository.hasSession()) return
     if (ui.currentScreen == Screen.CHAT_LIST && !ui.chatListLoading && !ui.chatLoadingMore) {
         runCatching {
-            val list = ChatRepository.listMyConversations(limit = CHAT_PAGE_SIZE, beforeIso = null)
-            val unreadTotal = list.sumOf { it.unreadCount }
-            val byOrder = list.mapNotNull { c ->
-                val oid = c.orderId
-                if (!oid.isNullOrBlank() && c.unreadCount > 0) oid to c.unreadCount else null
-            }.toMap()
-            if (list != ui.chatConversations || unreadTotal != ui.unreadChatTotal || byOrder != ui.unreadChatByOrder) {
-                ui.chatConversations = list
-                ui.unreadChatTotal = unreadTotal
-                ui.unreadChatByOrder = byOrder
-                ui.invalidate()
+            val page1 = ChatRepository.listMyConversations(limit = CHAT_PAGE_SIZE, beforeIso = null)
+            val merged = if (ui.chatConversations.size > CHAT_PAGE_SIZE) {
+                val byId = LinkedHashMap<String, ConversationSummary>()
+                page1.forEach { byId[it.id] = it }
+                ui.chatConversations.forEach { old -> if (old.id !in byId) byId[old.id] = old }
+                byId.values.toList()
+            } else {
+                page1
+            }
+            val listChanged = merged != ui.chatConversations
+            if (listChanged) {
+                ui.chatConversations = merged
+            }
+            if (!ui.chatHasMore && page1.size < CHAT_PAGE_SIZE) {
+                val unreadTotal = merged.sumOf { it.unreadCount }
+                val byOrder = merged.mapNotNull { c ->
+                    val oid = c.orderId
+                    if (!oid.isNullOrBlank() && c.unreadCount > 0) oid to c.unreadCount else null
+                }.toMap()
+                if (listChanged || unreadTotal != ui.unreadChatTotal || byOrder != ui.unreadChatByOrder) {
+                    ui.unreadChatTotal = unreadTotal
+                    ui.unreadChatByOrder = byOrder
+                    ui.invalidate()
+                }
+            } else {
+                val snap = ChatRepository.fetchUnreadSnapshot()
+                if (listChanged || ui.unreadChatTotal != snap.totalUnread || ui.unreadChatByOrder != snap.byOrder) {
+                    ui.unreadChatTotal = snap.totalUnread
+                    ui.unreadChatByOrder = snap.byOrder
+                    ui.invalidate()
+                }
             }
         }
     } else {
@@ -248,10 +273,7 @@ internal fun MainActivity.showChatRoomDialog(summary: ConversationSummary) {
 
 private fun MainActivity.upsertLocalConversationSummary(summary: ConversationSummary) {
     val list = ui.chatConversations.toMutableList()
-    list.removeAll { existing ->
-        existing.id == summary.id ||
-            (summary.counterpartyId.isNotBlank() && existing.counterpartyId == summary.counterpartyId)
-    }
+    list.removeAll { existing -> existing.id == summary.id }
     list.add(0, summary)
     ui.chatConversations = list
     ui.invalidate()

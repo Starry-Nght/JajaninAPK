@@ -43,6 +43,8 @@ import com.jajanin.app.data.model.MessageDeliveryState
 import com.jajanin.app.data.model.OrderCardPayload
 import com.jajanin.app.data.model.ProductCardPayload
 import com.jajanin.app.data.model.formatChatBubbleTime
+import com.jajanin.app.data.model.formatChatPreviewBody
+import com.jajanin.app.data.model.parseIsoUtcMillis
 import com.jajanin.app.data.model.parseOrderCardPayload
 import com.jajanin.app.data.model.parseProductCardPayload
 import com.jajanin.app.data.repository.ChatRepository
@@ -52,8 +54,11 @@ import com.jajanin.app.feature.buyer.resolveKnownProduct
 import com.jajanin.app.feature.seller.openOrderDetail
 import com.jajanin.app.notifications.NotificationHelper
 import io.github.jan.supabase.realtime.RealtimeChannel
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -93,8 +98,13 @@ internal class ChatRoomDialog(
     private var summary: ConversationSummary = initialSummary
     private val conversationId: String = initialSummary.id
     private val myUid: String = SupabaseRepository.currentUid().orEmpty()
-    private val viewerIsSeller: Boolean = activity.ui.myRole == "seller"
+    private val viewerIsSeller: Boolean = if (myUid.isNotBlank() && initialSummary.sellerId.isNotBlank()) {
+        initialSummary.sellerId == myUid
+    } else {
+        activity.ui.myRole == "seller"
+    }
 
+    private val roomScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val dialog = Dialog(activity, android.R.style.Theme_DeviceDefault_NoActionBar)
     private val messagesById = LinkedHashMap<String, ChatMessage>()
     private val inFlightImages = HashSet<String>()
@@ -103,6 +113,8 @@ internal class ChatRoomDialog(
     private var loadJob: Job? = null
     private var fastSyncJob: Job? = null
     private var typingExpiryJob: Job? = null
+    private var markReadInFlight = false
+    private var lastQuickChatMs = 0L
 
     private var isLoadingInitial = true
     private var isLoadingOlder = false
@@ -188,11 +200,14 @@ internal class ChatRoomDialog(
         loadJob?.cancel()
         previousRoomCleanup = roomSession?.close()
         roomSession = null
+        roomScope.cancel()
         if (activity.activeChatDialog === this) {
             activity.activeChatDialog = null
         }
-        activity.refreshChatList(silent = true)
-        activity.refreshUnreadChats()
+        if (!activity.loggingOut && SupabaseRepository.hasSession()) {
+            activity.refreshChatList(silent = true)
+            activity.refreshUnreadChats()
+        }
     }
 
     private fun buildContentView(): View {
@@ -287,14 +302,15 @@ internal class ChatRoomDialog(
         }
         nameRow.addView(nameView)
 
+        val peerStallId = if (!viewerIsSeller) summary.stallId.orEmpty() else ""
         val peerIsDev = StoreVerifiedBadge.isDevIdentity(
             view = activity.ui,
             name = title,
             ownerId = summary.counterpartyId,
-            stallId = summary.stallId.orEmpty(),
+            stallId = peerStallId,
         )
         val peerVerified = peerIsDev ||
-            (!summary.stallId.isNullOrBlank() && activity.ui.storeDirectoryById[summary.stallId]?.isVerified == true)
+            (peerStallId.isNotBlank() && activity.ui.storeDirectoryById[peerStallId]?.isVerified == true)
         if (peerVerified) {
             val verifiedIcon = ImageView(activity).apply {
                 setImageDrawable(AppIcon.drawable(activity, "verified", 16f, kit.blue))
@@ -564,6 +580,9 @@ internal class ChatRoomDialog(
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(4), dp(8), dp(4), dp(8))
                 setOnClickListener {
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    if (now - lastQuickChatMs < 1_200L) return@setOnClickListener
+                    lastQuickChatMs = now
                     setQuickChatExpanded(false)
                     sendDirectTextMessage(tpl.message)
                 }
@@ -692,7 +711,7 @@ internal class ChatRoomDialog(
     private fun ensureChatImageLoaded(url: String?) {
         val clean = url?.takeIf { it.startsWith("https://") } ?: return
         if (ProductImageCache.images.containsKey(clean) || !inFlightImages.add(clean)) return
-        activity.authScope.launch(Dispatchers.IO) {
+        roomScope.launch(Dispatchers.IO) {
             val bitmap = runCatching {
                 val conn = java.net.URL(clean).openConnection().apply {
                     connectTimeout = 6000
@@ -1046,7 +1065,7 @@ internal class ChatRoomDialog(
         loadError = null
         renderMessageList(scrollToBottom = false)
 
-        loadJob = activity.authScope.launch {
+        loadJob = roomScope.launch {
             try {
                 runCatching {
                     summary = ChatRepository.fetchConversation(conversationId)
@@ -1067,6 +1086,8 @@ internal class ChatRoomDialog(
                 renderMessageList(scrollToBottom = true)
 
                 markIncomingAsReadIfNeeded()
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
             } catch (t: Throwable) {
                 isLoadingInitial = false
                 loadError = t.message ?: "Gagal memuat pesan."
@@ -1077,11 +1098,14 @@ internal class ChatRoomDialog(
 
     private fun loadOlderMessages() {
         if (isLoadingOlder || !hasMoreHistory) return
-        val oldest = messagesById.values.firstOrNull { it.createdAt.isNotBlank() } ?: return
+        val oldest = messagesById.values
+            .filter { it.createdAt.isNotBlank() && it.deliveryState == MessageDeliveryState.SENT }
+            .minByOrNull { parseIsoUtcMillis(it.createdAt) ?: Long.MAX_VALUE }
+            ?: return
         isLoadingOlder = true
         loadOlderBtn.text = "Memuat..."
 
-        activity.authScope.launch {
+        roomScope.launch {
             try {
                 val pageSize = 45
                 val older = ChatRepository.fetchMessages(
@@ -1097,11 +1121,13 @@ internal class ChatRoomDialog(
                     messagesById.clear()
                     messagesById.putAll(combined)
                 }
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
             } catch (t: Throwable) {
                 Toast.makeText(activity, t.message ?: "Gagal memuat riwayat pesan.", Toast.LENGTH_SHORT).show()
             } finally {
                 isLoadingOlder = false
-                renderMessageList(scrollToBottom = false)
+                if (dialog.isShowing) renderMessageList(scrollToBottom = false)
             }
         }
     }
@@ -1109,10 +1135,11 @@ internal class ChatRoomDialog(
     private fun startRoomRealtime() {
         previousRoomCleanup = roomSession?.close()
         roomSession = ChatRepository.observeConversationRoom(
-            scope = activity.authScope,
+            scope = roomScope,
             conversationId = conversationId,
             currentUserId = myUid,
             previousCleanup = previousRoomCleanup,
+            cleanupScope = activity.authScope,
             onMessageInserted = { incoming ->
                 onRealtimeMessageInserted(incoming)
             },
@@ -1134,9 +1161,10 @@ internal class ChatRoomDialog(
 
     private fun startFastSyncLoop() {
         fastSyncJob?.cancel()
-        fastSyncJob = activity.authScope.launch {
+        fastSyncJob = roomScope.launch {
             while (dialog.isShowing) {
-                delay(350L)
+                val pollDelayMs = if (realtimeStatus == RealtimeChannel.Status.SUBSCRIBED) 10_000L else 4_000L
+                delay(pollDelayMs)
                 if (!dialog.isShowing || isLoadingInitial || isLoadingOlder) continue
                 runCatching {
                     val latest = ChatRepository.fetchMessages(
@@ -1155,7 +1183,8 @@ internal class ChatRoomDialog(
                         val existing = messagesById[msg.id]
                         if (existing == null) {
                             val tempKey = messagesById.entries.firstOrNull { (_, cur) ->
-                                cur.deliveryState == MessageDeliveryState.SENDING &&
+                                (cur.deliveryState == MessageDeliveryState.SENDING ||
+                                    cur.deliveryState == MessageDeliveryState.FAILED) &&
                                     cur.senderId == msg.senderId &&
                                     cur.body == msg.body
                             }?.key
@@ -1164,9 +1193,13 @@ internal class ChatRoomDialog(
                             }
                             messagesById[msg.id] = msg
                             hasNewMessage = true
-                        } else if (existing.isRead != msg.isRead || existing.readAt != msg.readAt) {
-                            messagesById[msg.id] = msg
-                            hasReadUpdate = true
+                        } else {
+                            val mergedRead = existing.isRead || msg.isRead
+                            val mergedReadAt = msg.readAt ?: existing.readAt
+                            if (existing.isRead != mergedRead || existing.readAt != mergedReadAt || existing.body != msg.body) {
+                                messagesById[msg.id] = msg.copy(isRead = mergedRead, readAt = mergedReadAt)
+                                hasReadUpdate = true
+                            }
                         }
                     }
 
@@ -1205,15 +1238,24 @@ internal class ChatRoomDialog(
     private fun onRealtimeMessageInserted(incoming: ChatMessage) {
         if (!dialog.isShowing) return
         val tempMatchKey = messagesById.entries.firstOrNull { (_, existing) ->
-            existing.deliveryState == MessageDeliveryState.SENDING &&
+            (existing.deliveryState == MessageDeliveryState.SENDING ||
+                existing.deliveryState == MessageDeliveryState.FAILED) &&
                 existing.senderId == incoming.senderId &&
                 existing.body == incoming.body
         }?.key
         if (tempMatchKey != null && tempMatchKey != incoming.id) {
             messagesById.remove(tempMatchKey)
         }
-        val isNew = !messagesById.containsKey(incoming.id)
-        messagesById[incoming.id] = incoming
+        val existing = messagesById[incoming.id]
+        val isNew = existing == null
+        messagesById[incoming.id] = if (existing != null) {
+            incoming.copy(
+                isRead = existing.isRead || incoming.isRead,
+                readAt = incoming.readAt ?: existing.readAt,
+            )
+        } else {
+            incoming
+        }
         if (incoming.senderId != myUid) {
             partnerTyping = false
             typingExpiryJob?.cancel()
@@ -1228,8 +1270,10 @@ internal class ChatRoomDialog(
     private fun onRealtimeMessageUpdated(updated: ChatMessage) {
         if (!dialog.isShowing) return
         val existing = messagesById[updated.id] ?: return
-        if (existing.isRead != updated.isRead || existing.readAt != updated.readAt || existing.body != updated.body) {
-            messagesById[updated.id] = updated
+        val mergedRead = existing.isRead || updated.isRead
+        val mergedReadAt = updated.readAt ?: existing.readAt
+        if (existing.isRead != mergedRead || existing.readAt != mergedReadAt || existing.body != updated.body) {
+            messagesById[updated.id] = updated.copy(isRead = mergedRead, readAt = mergedReadAt)
             renderMessageList(scrollToBottom = false)
         }
     }
@@ -1240,7 +1284,7 @@ internal class ChatRoomDialog(
         updateHeaderStatusText()
         typingExpiryJob?.cancel()
         if (isTyping) {
-            typingExpiryJob = activity.authScope.launch {
+            typingExpiryJob = roomScope.launch {
                 delay(3_500L)
                 partnerTyping = false
                 updateHeaderStatusText()
@@ -1249,17 +1293,31 @@ internal class ChatRoomDialog(
     }
 
     private fun markIncomingAsReadIfNeeded() {
+        if (markReadInFlight) return
         val hasUnreadIncoming = messagesById.values.any { it.senderId != myUid && !it.isRead }
         if (!hasUnreadIncoming && summary.unreadCount <= 0) return
-        activity.authScope.launch {
-            val marked = ChatRepository.markConversationRead(conversationId)
-            if (marked > 0) {
+        markReadInFlight = true
+        roomScope.launch {
+            try {
+                val marked = ChatRepository.markConversationRead(conversationId)
                 val nowIso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
                     timeZone = TimeZone.getTimeZone("UTC")
                 }.format(Date())
-                roomSession?.broadcastReadReceipt(myUid, nowIso)
-                activity.refreshUnreadChats()
-                activity.refreshChatList(silent = true)
+                messagesById.entries.toList().forEach { (id, msg) ->
+                    if (msg.senderId != myUid && !msg.isRead) {
+                        messagesById[id] = msg.copy(isRead = true, readAt = msg.readAt ?: nowIso)
+                    }
+                }
+                summary = summary.copy(unreadCount = 0)
+                if (marked > 0) {
+                    roomSession?.broadcastReadReceipt(myUid, nowIso)
+                    if (!activity.loggingOut && SupabaseRepository.hasSession()) {
+                        activity.refreshUnreadChats()
+                        activity.refreshChatList(silent = true)
+                    }
+                }
+            } finally {
+                markReadInFlight = false
             }
         }
     }
@@ -1304,7 +1362,7 @@ internal class ChatRoomDialog(
 
     private fun sendOptimisticMessage(optimistic: ChatMessage) {
         val key = optimistic.localTempId ?: optimistic.id
-        activity.authScope.launch {
+        roomScope.launch {
             try {
                 val confirmed = ChatRepository.sendMessage(
                     conversationId = conversationId,
@@ -1312,11 +1370,20 @@ internal class ChatRoomDialog(
                     localTempId = key,
                 )
                 messagesById.remove(key)
-                val sentMsg = confirmed.copy(deliveryState = MessageDeliveryState.SENT)
+                val existing = messagesById[confirmed.id]
+                val sentMsg = confirmed.copy(
+                    deliveryState = MessageDeliveryState.SENT,
+                    isRead = (existing?.isRead == true) || confirmed.isRead,
+                    readAt = confirmed.readAt ?: existing?.readAt,
+                )
                 messagesById[confirmed.id] = sentMsg
                 roomSession?.broadcastNewMessage(sentMsg)
                 renderMessageList(scrollToBottom = true)
-                activity.refreshChatList(silent = true)
+                if (!activity.loggingOut && SupabaseRepository.hasSession()) {
+                    activity.refreshChatList(silent = true)
+                }
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
             } catch (t: Throwable) {
                 val current = messagesById[key]
                 if (current != null) {
@@ -1334,7 +1401,9 @@ internal class ChatRoomDialog(
 
     private fun retryFailedMessage(failed: ChatMessage) {
         val key = failed.localTempId ?: failed.id
-        val retrying = failed.copy(deliveryState = MessageDeliveryState.SENDING)
+        val current = messagesById[key] ?: return
+        if (current.deliveryState != MessageDeliveryState.FAILED) return
+        val retrying = current.copy(deliveryState = MessageDeliveryState.SENDING)
         messagesById[key] = retrying
         renderMessageList(scrollToBottom = false)
         sendOptimisticMessage(retrying)
@@ -1774,7 +1843,13 @@ internal class ChatRoomDialog(
             return
         }
 
-        val sortedMessages = messagesById.values.toList()
+        val sortedMessages = messagesById.values.sortedWith(
+            compareBy<ChatMessage>(
+                { parseIsoUtcMillis(it.createdAt) ?: Long.MAX_VALUE },
+                { it.createdAt },
+                { it.id },
+            )
+        )
         sortedMessages.forEach { msg ->
             val isMine = msg.senderId == myUid
 
@@ -1848,7 +1923,11 @@ internal class ChatRoomDialog(
             }
 
             val bodyTv = TextView(activity).apply {
-                text = msg.body
+                text = if (msg.messageType == "order_card" || msg.messageType == "product_card") {
+                    formatChatPreviewBody(msg.body, msg.messageType)
+                } else {
+                    msg.body
+                }
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                 setTextColor(bubbleTextColor)
                 val maxBubbleW = minOf(

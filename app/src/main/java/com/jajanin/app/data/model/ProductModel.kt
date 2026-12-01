@@ -61,6 +61,8 @@ internal data class ProductRow(
     @SerialName("po_daily_quota") val poDailyQuota: Int? = null,
     @SerialName("po_require_qris") val poRequireQris: Boolean = false,
     @SerialName("po_allow_weekend") val poAllowWeekend: Boolean = false,
+    @SerialName("po_start_date") val poStartDate: String? = null,
+    @SerialName("po_end_date") val poEndDate: String? = null,
     @SerialName("variant_sections") val variantSections: List<ProductVariantSection> = emptyList(),
 ) {
     /** Semua URL foto produk (maks 5, fallback ke imageUrl tunggal untuk data lama). */
@@ -156,7 +158,76 @@ internal data class ProductRow(
             .map { it.trim() }
             .filter { it.isNotEmpty() }
             .ifEmpty { DEFAULT_PICKUP_SESSIONS }
+
+    fun effectiveAvailableStock(inv: ProductInventoryInfo? = null): Int? =
+        inv?.availableStock ?: stock
+
+    fun isSoldOut(inv: ProductInventoryInfo? = null): Boolean {
+        if (!available) return true
+        if (inv != null) {
+            if (inv.inventoryStatus.equals("HABIS", ignoreCase = true)) return true
+            if (stock != null && inv.availableStock <= 0) return true
+        }
+        return stock != null && stock <= 0
+    }
+
+    fun isPoQuotaExhausted(inv: ProductInventoryInfo? = null): Boolean {
+        if (!allowsNextDay) return false
+        if (inv == null) return false
+        if (inv.inventoryStatus.equals("KUOTA_PO_HABIS", ignoreCase = true)) return true
+        return inv.poRemaining != null && inv.poRemaining <= 0
+    }
+
+    fun isPurchasable(inv: ProductInventoryInfo? = null, storeOpen: Boolean = true): Boolean {
+        if (!storeOpen || isSoldOut(inv)) return false
+        if (orderSchedule == "next_day" && isPoQuotaExhausted(inv)) return false
+        return true
+    }
+
+    /** Badge otomatis pembeli: TUTUP / HABIS / KUOTA PO HABIS, atau null bila masih bisa dibeli. */
+    fun buyerUnavailableBadge(inv: ProductInventoryInfo? = null, storeOpen: Boolean = true): String? = when {
+        !storeOpen -> "TUTUP"
+        isSoldOut(inv) -> "HABIS"
+        orderSchedule == "next_day" && isPoQuotaExhausted(inv) -> "KUOTA PO HABIS"
+        else -> null
+    }
+
+    /** Status ringkas produk untuk dashboard & etalase seller (Tersedia / PO / Habis / Kuota PO Habis / Nonaktif). */
+    fun sellerStatusLabel(inv: ProductInventoryInfo? = null): String = when {
+        !available || inv?.inventoryStatus.equals("NONAKTIF", ignoreCase = true) -> "Nonaktif"
+        isSoldOut(inv) -> "HABIS"
+        orderSchedule == "next_day" && isPoQuotaExhausted(inv) -> "KUOTA PO HABIS"
+        orderSchedule == "next_day" || inv?.inventoryStatus.equals("PO", ignoreCase = true) -> "PO"
+        else -> "Tersedia"
+    }
+
+    fun effectiveMaxOrderQty(inv: ProductInventoryInfo? = null, orderMode: String = "same_day"): Int {
+        val stockCap = effectiveAvailableStock(inv)?.coerceIn(0, 99) ?: 99
+        if (orderMode.equals("pre_order", ignoreCase = true)) {
+            val poCap = inv?.poRemaining?.coerceIn(0, 99)
+            if (poCap != null) return minOf(stockCap, poCap)
+        }
+        return stockCap
+    }
 }
+
+/** Ringkasan inventory aktual per produk dari database (`available_stock = total_stock - reserved_stock - sold_stock`). */
+@Serializable
+internal data class ProductInventoryInfo(
+    @SerialName("menu_item_id") val menuItemId: String,
+    @SerialName("total_stock") val totalStock: Int = 0,
+    @SerialName("available_stock") val availableStock: Int = 0,
+    @SerialName("reserved_stock") val reservedStock: Int = 0,
+    @SerialName("sold_stock") val soldStock: Int = 0,
+    @SerialName("po_quota") val poQuota: Int? = null,
+    @SerialName("po_sold_qty") val poSoldQty: Int = 0,
+    @SerialName("po_reserved_qty") val poReservedQty: Int = 0,
+    @SerialName("po_remaining") val poRemaining: Int? = null,
+    @SerialName("po_next_date") val poNextDate: String? = null,
+    @SerialName("po_start_date") val poStartDate: String? = null,
+    @SerialName("po_end_date") val poEndDate: String? = null,
+    @SerialName("inventory_status") val inventoryStatus: String = "TERSEDIA",
+)
 
 private val ROOM_TAG_REGEX = Regex("^\\[Ruang:\\s*([^\\]]+)\\]\\s*")
 

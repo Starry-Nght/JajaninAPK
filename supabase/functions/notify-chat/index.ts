@@ -262,11 +262,15 @@ async function claimDelivery(
     return { claimed: false, reason: "already_processing" };
   }
 
-  await db
+  const { data: reclaimed } = await db
     .from("push_notification_deliveries")
     .update({ status: "processing", updated_at: new Date().toISOString() })
-    .eq("event_key", eventKey);
-  return { claimed: true };
+    .eq("event_key", eventKey)
+    .eq("status", existing.status)
+    .eq("updated_at", existing.updated_at)
+    .select("event_key")
+    .maybeSingle();
+  return reclaimed ? { claimed: true } : { claimed: false, reason: "already_processing" };
 }
 
 async function finishDelivery(
@@ -315,12 +319,16 @@ Deno.serve(async (req) => {
     return json({ error: "unauthorized" }, 401);
   }
 
-  let body: Record<string, unknown>;
+  let parsed: unknown;
   try {
-    body = await req.json();
+    parsed = await req.json();
   } catch {
     return json({ error: "invalid json" }, 400);
   }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return json({ error: "invalid json" }, 400);
+  }
+  const body = parsed as Record<string, unknown>;
 
   if (String(body.event_type ?? "").trim().toLowerCase() === "health_check") {
     const { sa, error } = await loadServiceAccount(db);
@@ -334,8 +342,8 @@ Deno.serve(async (req) => {
   }
 
   const messageId = typeof body.message_id === "string" ? body.message_id.trim() : "";
-  if (!messageId) {
-    return json({ error: "message_id required" }, 400);
+  if (!messageId || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(messageId)) {
+    return json({ error: "valid message_id required" }, 400);
   }
 
   const eventKey = `chat:${messageId}`;
@@ -528,6 +536,7 @@ Deno.serve(async (req) => {
     sender_name: displaySender,
     sender_subtitle: subtitle,
     message_preview: preview,
+    recipient_user_id: String(recipientId),
     target_role: targetRole,
     target_screen: "chat",
     title,

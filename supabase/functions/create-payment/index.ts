@@ -23,12 +23,6 @@ function basicAuthHeader(serverKey: string): string {
   return "Basic " + btoa(`${serverKey}:`);
 }
 
-function midtransCoreBaseUrl(env: string): string {
-  return env === "production"
-    ? "https://api.midtrans.com"
-    : "https://api.sandbox.midtrans.com";
-}
-
 function midtransSnapBaseUrl(env: string): string {
   return env === "production"
     ? "https://app.midtrans.com"
@@ -41,21 +35,6 @@ function formatMidtransTimestampWib(date: Date): string {
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${w.getUTCFullYear()}-${pad(w.getUTCMonth() + 1)}-${pad(w.getUTCDate())} ` +
     `${pad(w.getUTCHours())}:${pad(w.getUTCMinutes())}:${pad(w.getUTCSeconds())} +0700`;
-}
-
-function parseExpiryToIso(rawExpiry: string | undefined, fallbackMinutes = 15): string {
-  if (rawExpiry) {
-    // Midtrans format: "2026-11-27 16:35:00" (+0700 WIB)
-    const normalized = rawExpiry.trim().replace(" ", "T");
-    const withOffset = normalized.includes("+") || normalized.endsWith("Z")
-      ? normalized
-      : `${normalized}+07:00`;
-    const parsed = Date.parse(withOffset);
-    if (!Number.isNaN(parsed)) {
-      return new Date(parsed).toISOString();
-    }
-  }
-  return new Date(Date.now() + fallbackMinutes * 60_000).toISOString();
 }
 
 Deno.serve(async (req: Request) => {
@@ -82,12 +61,25 @@ Deno.serve(async (req: Request) => {
   }
   const userId = userData.user.id;
 
-  let body: { order_id?: string; force_snap?: boolean };
+  const { data: callerProfile } = await db
+    .from("profiles")
+    .select("account_status, display_name, email")
+    .eq("id", userId)
+    .maybeSingle();
+  if (callerProfile?.account_status === "suspended") {
+    return json({ error: "Akun ditangguhkan. Hubungi developer Jajanin." }, 403);
+  }
+
+  let parsed: unknown;
   try {
-    body = await req.json();
+    parsed = await req.json();
   } catch {
     return json({ error: "Format permintaan tidak valid." }, 400);
   }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return json({ error: "Format permintaan tidak valid." }, 400);
+  }
+  const body = parsed as { order_id?: string; force_snap?: boolean };
 
   const orderId = String(body.order_id ?? "").trim();
   if (!orderId) {
@@ -100,25 +92,47 @@ Deno.serve(async (req: Request) => {
     .eq("id", orderId)
     .maybeSingle();
 
-  if (orderErr || !order) {
+  if (orderErr) {
+    console.error("create-payment order lookup failed:", orderErr.message);
+    return json({ error: "Gagal memeriksa pesanan." }, 500);
+  }
+  if (!order) {
     return json({ error: "Pesanan tidak ditemukan." }, 404);
   }
   if (order.user_id !== userId) {
     return json({ error: "Kamu tidak memiliki akses ke pesanan ini." }, 403);
   }
-  if (order.status === "cancelled") {
-    return json({ error: "Pesanan sudah dibatalkan." }, 400);
+  if (order.status !== "pending") {
+    return json({ error: "Pesanan ini sudah tidak menunggu pembayaran." }, 400);
   }
   if (String(order.payment_method ?? "").toLowerCase() !== "qris") {
     return json({ error: "Pesanan ini menggunakan metode Tunai, bukan Midtrans." }, 400);
   }
-  if (order.payment_status === "paid") {
+
+  const serverKey = (Deno.env.get("MIDTRANS_SERVER_KEY") ?? "").trim() ||
+    await edgeConfig(db, "midtrans_server_key");
+  if (!serverKey) {
+    return json({ error: "Konfigurasi gateway belum tersedia di server." }, 500);
+  }
+  const keyEnv = serverKey.startsWith("SB-") ? "sandbox" : "production";
+  const envSetting = ((Deno.env.get("MIDTRANS_ENV") ?? "").trim() ||
+    await edgeConfig(db, "midtrans_env") ||
+    keyEnv).toLowerCase();
+  const environment = envSetting === "production" ? "production" : "sandbox";
+
+  const { data: existingTx } = await db
+    .from("payment_transactions")
+    .select("id, gateway_order_id, gateway_transaction_id, payment_channel, environment, status, gross_amount, qr_url, qr_string, redirect_url, expires_at")
+    .eq("order_id", order.id)
+    .maybeSingle();
+
+  if (order.payment_status === "paid" || existingTx?.status === "paid") {
     return json({
       order_id: order.id,
       status: "paid",
       gross_amount: order.total_idr,
-      environment: "sandbox",
-      payment_channel: "midtrans",
+      environment: existingTx?.environment ?? environment,
+      payment_channel: existingTx?.payment_channel ?? "midtrans",
       qr_url: null,
       qr_string: null,
       redirect_url: null,
@@ -126,22 +140,13 @@ Deno.serve(async (req: Request) => {
     });
   }
 
-  const serverKey = (Deno.env.get("MIDTRANS_SERVER_KEY") ?? "").trim() ||
-    await edgeConfig(db, "midtrans_server_key");
-  if (!serverKey) {
-    return json({ error: "Konfigurasi midtrans_server_key belum tersedia di server." }, 500);
+  // Enforce the original order payment window (prevent infinite stock-hold extension)
+  const orderExpMs = order.payment_expires_at ? Date.parse(order.payment_expires_at) : Date.now() + 15 * 60_000;
+  const remainingMs = orderExpMs - Date.now();
+  if (!Number.isFinite(remainingMs) || remainingMs <= 30_000) {
+    await db.rpc("expire_unpaid_qris_orders");
+    return json({ error: "Batas waktu pembayaran Midtrans untuk pesanan ini telah habis." }, 400);
   }
-  const envSetting = ((Deno.env.get("MIDTRANS_ENV") ?? "").trim() ||
-    await edgeConfig(db, "midtrans_env") ||
-    (serverKey.startsWith("SB-") ? "sandbox" : "production")).toLowerCase();
-  const environment = envSetting === "production" ? "production" : "sandbox";
-
-  // Check for existing pending transaction first (idempotency across retries)
-  const { data: existingTx } = await db
-    .from("payment_transactions")
-    .select("*")
-    .eq("order_id", order.id)
-    .maybeSingle();
 
   const existingExpMs = existingTx?.expires_at ? Date.parse(existingTx.expires_at) : 0;
   if (
@@ -165,18 +170,10 @@ Deno.serve(async (req: Request) => {
     });
   }
 
-  // Load items & customer profile for clean Midtrans receipt details
-  const [{ data: items }, { data: profile }] = await Promise.all([
-    db
-      .from("order_items")
-      .select("menu_item_id, item_name, unit_price_idr, quantity")
-      .eq("order_id", order.id),
-    db
-      .from("profiles")
-      .select("display_name, email")
-      .eq("id", userId)
-      .maybeSingle(),
-  ]);
+  const { data: items } = await db
+    .from("order_items")
+    .select("menu_item_id, item_name, unit_price_idr, quantity")
+    .eq("order_id", order.id);
 
   const itemDetails: Array<{ id: string; price: number; quantity: number; name: string }> = [];
   let itemsSum = 0;
@@ -211,24 +208,14 @@ Deno.serve(async (req: Request) => {
     });
   }
 
-  const rawDisplay = String(profile?.display_name ?? "").replace(/\[[^\]]+\]/g, "").trim() || "Pembeli Jajanin";
-  const buyerEmail = String(profile?.email ?? userData.user.email ?? "buyer@jajanin.app").trim();
-  const suffix = Math.random().toString(36).slice(2, 7).toUpperCase();
-  const gatewayOrderId = `JJN-${String(order.pickup_code ?? "000").slice(0, 6)}-${order.id.slice(0, 8)}-${suffix}`;
+  const rawDisplay = String(callerProfile?.display_name ?? "").replace(/\[[^\]]+\]/g, "").trim() || "Pembeli Jajanin";
+  const buyerEmail = String(callerProfile?.email ?? userData.user.email ?? "buyer@jajanin.app").trim();
+  const suffix = crypto.randomUUID().replace(/-/g, "").slice(0, 6).toUpperCase();
+  const snapOrderId = `JJN-${String(order.pickup_code ?? "000").slice(0, 6)}-${order.id.slice(0, 8)}-${suffix}`;
 
-  let qrUrl: string | null = null;
-  let qrString: string | null = null;
-  let redirectUrl: string | null = null;
-  let gatewayTxId: string | null = null;
-  let paymentChannel = "qris";
-  let expiresAtIso = parseExpiryToIso(undefined, 15);
-  let rawChargeResp: Record<string, unknown> | null = null;
+  const durationMinutes = Math.max(1, Math.min(15, Math.floor(remainingMs / 60_000)));
+  const expiresAtIso = new Date(Math.min(orderExpMs, Date.now() + durationMinutes * 60_000)).toISOString();
 
-  const authValue = basicAuthHeader(serverKey);
-
-  // Standard Midtrans Snap Checkout (supports QRIS, GoPay, ShopeePay, DANA, Virtual Account BCA/BNI/BRI/Mandiri, dll.)
-  paymentChannel = "snap";
-  const snapOrderId = gatewayOrderId;
   const snapPayload = {
     transaction_details: {
       order_id: snapOrderId,
@@ -242,66 +229,129 @@ Deno.serve(async (req: Request) => {
     expiry: {
       start_time: formatMidtransTimestampWib(new Date()),
       unit: "minutes",
-      duration: 15,
+      duration: durationMinutes,
     },
   };
 
-  const snapRes = await fetch(`${midtransSnapBaseUrl(environment)}/snap/v1/transactions`, {
-    method: "POST",
-    headers: {
-      Accept: "application/json",
-      "Content-Type": "application/json",
-      Authorization: authValue,
-    },
-    body: JSON.stringify(snapPayload),
-  });
-  const snapJson = await snapRes.json().catch(() => ({} as Record<string, unknown>));
-  rawChargeResp = snapJson;
+  let snapRes: Response;
+  let snapJson: Record<string, unknown>;
+  try {
+    snapRes = await fetch(`${midtransSnapBaseUrl(environment)}/snap/v1/transactions`, {
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+        Authorization: basicAuthHeader(serverKey),
+      },
+      body: JSON.stringify(snapPayload),
+      signal: AbortSignal.timeout(10_000),
+    });
+    const raw = await snapRes.json().catch(() => ({}));
+    snapJson = (raw && typeof raw === "object" && !Array.isArray(raw))
+      ? (raw as Record<string, unknown>)
+      : {};
+  } catch (err) {
+    console.error("Midtrans Snap request failed:", err);
+    return json({ error: "Gagal menghubungi server Midtrans." }, 502);
+  }
 
   if (!snapRes.ok || !snapJson.redirect_url) {
-    const errMsgs = Array.isArray(snapJson.error_messages)
-      ? snapJson.error_messages.join(", ")
-      : String(snapJson.status_message ?? "Gagal membuat transaksi Midtrans Snap.");
-    return json({ error: `Midtrans error: ${errMsgs}` }, 502);
+    console.error("Midtrans Snap error:", JSON.stringify(snapJson));
+    return json({ error: "Gagal membuat sesi pembayaran Midtrans. Coba lagi." }, 502);
   }
-  redirectUrl = String(snapJson.redirect_url);
-  gatewayTxId = snapJson.token ? String(snapJson.token) : null;
 
+  const redirectUrl = String(snapJson.redirect_url);
+  const gatewayTxId = snapJson.token ? String(snapJson.token) : null;
   const feeIdr = Math.min(1000, Number(order.total_idr));
   const netSeller = Math.max(0, Number(order.total_idr) - feeIdr);
+  const nowIso = new Date().toISOString();
 
-  const { error: upsertErr } = await db
-    .from("payment_transactions")
-    .upsert(
-      {
+  // Never overwrite an already-paid transaction or an active pending transaction created by a concurrent request
+  const txRecord = {
+    order_id: order.id,
+    provider: "midtrans",
+    environment,
+    gateway_order_id: snapOrderId,
+    gateway_transaction_id: gatewayTxId,
+    payment_channel: "snap",
+    gross_amount: Number(order.total_idr),
+    fee_idr: feeIdr,
+    net_seller_amount: netSeller,
+    status: "pending",
+    qr_url: null,
+    qr_string: null,
+    redirect_url: redirectUrl,
+    expires_at: expiresAtIso,
+    raw_notification: snapJson,
+    updated_at: nowIso,
+  };
+
+  if (existingTx) {
+    const { data: updated, error: updErr } = await db
+      .from("payment_transactions")
+      .update(txRecord)
+      .eq("id", existingTx.id)
+      .neq("status", "paid")
+      .select("gateway_order_id, gateway_transaction_id, payment_channel, environment, status, gross_amount, qr_url, qr_string, redirect_url, expires_at")
+      .maybeSingle();
+
+    if (updErr) {
+      console.error("payment_transactions update failed:", updErr.message);
+      return json({ error: "Gagal menyimpan sesi pembayaran." }, 500);
+    }
+    if (!updated) {
+      return json({
         order_id: order.id,
-        provider: "midtrans",
+        status: "paid",
+        gross_amount: order.total_idr,
         environment,
-        gateway_order_id: snapOrderId,
-        gateway_transaction_id: gatewayTxId,
-        payment_channel: "snap",
-        gross_amount: Number(order.total_idr),
-        fee_idr: feeIdr,
-        net_seller_amount: netSeller,
-        status: "pending",
-        qr_url: qrUrl,
-        qr_string: qrString,
-        redirect_url: redirectUrl,
-        expires_at: expiresAtIso,
-        raw_notification: rawChargeResp,
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: "order_id" },
-    );
+        payment_channel: "midtrans",
+        qr_url: null,
+        qr_string: null,
+        redirect_url: null,
+        expires_at: null,
+      });
+    }
+  } else {
+    const { error: insErr } = await db
+      .from("payment_transactions")
+      .insert(txRecord);
 
-  if (upsertErr) {
-    return json({ error: `Gagal menyimpan transaksi: ${upsertErr.message}` }, 500);
+    if (insErr) {
+      // Unique conflict on order_id means a concurrent create-payment won the race; return the winner
+      const { data: winner } = await db
+        .from("payment_transactions")
+        .select("gateway_order_id, gateway_transaction_id, payment_channel, environment, status, gross_amount, qr_url, qr_string, redirect_url, expires_at")
+        .eq("order_id", order.id)
+        .maybeSingle();
+      if (winner) {
+        return json({
+          order_id: order.id,
+          gateway_order_id: winner.gateway_order_id,
+          gateway_transaction_id: winner.gateway_transaction_id,
+          payment_channel: winner.payment_channel,
+          environment: winner.environment,
+          status: winner.status,
+          gross_amount: winner.gross_amount,
+          qr_url: winner.qr_url,
+          qr_string: winner.qr_string,
+          redirect_url: winner.redirect_url,
+          expires_at: winner.expires_at,
+        });
+      }
+      console.error("payment_transactions insert failed:", insErr.message);
+      return json({ error: "Gagal menyimpan sesi pembayaran." }, 500);
+    }
   }
 
-  await db
-    .from("orders")
-    .update({ payment_expires_at: expiresAtIso })
-    .eq("id", order.id);
+  if (!order.payment_expires_at) {
+    await db
+      .from("orders")
+      .update({ payment_expires_at: expiresAtIso })
+      .eq("id", order.id)
+      .eq("status", "pending")
+      .neq("payment_status", "paid");
+  }
 
   return json({
     order_id: order.id,
@@ -311,8 +361,8 @@ Deno.serve(async (req: Request) => {
     environment,
     status: "pending",
     gross_amount: Number(order.total_idr),
-    qr_url: qrUrl,
-    qr_string: qrString,
+    qr_url: null,
+    qr_string: null,
     redirect_url: redirectUrl,
     expires_at: expiresAtIso,
   });

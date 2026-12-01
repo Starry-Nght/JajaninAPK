@@ -38,14 +38,12 @@ Deno.serve(async (req) => {
     auth: { autoRefreshToken: false, persistSession: false },
   });
 
-  // 1. Verifikasi JWT pemanggil secara ketat
   const { data: callerAuth, error: authErr } = await db.auth.getUser(token);
   if (authErr || !callerAuth?.user) {
     return json({ error: "Sesi tidak valid atau sudah berakhir. Silakan masuk ulang." }, 401);
   }
   const actorId = callerAuth.user.id;
 
-  // 2. Pastikan pemanggil ber-role developer di database (bukan dari user_metadata)
   const { data: actorProf, error: actorProfErr } = await db
     .from("profiles")
     .select("id, role, account_status")
@@ -62,18 +60,21 @@ Deno.serve(async (req) => {
     return json({ error: "Akun developer sedang ditangguhkan." }, 403);
   }
 
-  // 3. Parse & validasi payload
-  let body: {
+  let parsed: unknown;
+  try {
+    parsed = await req.json();
+  } catch {
+    return json({ error: "Format permintaan tidak valid." }, 400);
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return json({ error: "Format permintaan tidak valid." }, 400);
+  }
+  const body = parsed as {
     target_user_id?: string;
     target_nis?: string;
     new_password?: string;
     reason?: string;
   };
-  try {
-    body = await req.json();
-  } catch {
-    return json({ error: "Format permintaan tidak valid." }, 400);
-  }
 
   const rawTargetUserId = String(body.target_user_id ?? "").trim();
   const cleanTargetNis = String(body.target_nis ?? "").replace(/[^0-9]/g, "").trim();
@@ -92,11 +93,13 @@ Deno.serve(async (req) => {
   if (newPassword.trim().length < 6) {
     return json({ error: "Kata sandi baru minimal 6 karakter." }, 400);
   }
+  if (newPassword !== newPassword.trim()) {
+    return json({ error: "Kata sandi baru tidak boleh diawali atau diakhiri spasi." }, 400);
+  }
   if (newPassword.length > 72) {
     return json({ error: "Kata sandi baru maksimal 72 karakter." }, 400);
   }
 
-  // 4. Cari profil akun siswa target berdasarkan user_id atau NIS
   let targetProfile: {
     id: string;
     display_name: string | null;
@@ -140,10 +143,10 @@ Deno.serve(async (req) => {
     );
   }
 
-  // 5. Proteksi ketat: developer tidak boleh mereset akun developer / diri sendiri
-  if (targetProfile.id === actorId || targetProfile.role === "developer") {
+  // Strictly student accounts (role === 'buyer'), never developer or standalone seller accounts
+  if (targetProfile.id === actorId || targetProfile.role !== "buyer") {
     return json(
-      { error: "Akun developer tidak dapat direset melalui fitur reset sandi siswa." },
+      { error: "Hanya akun siswa yang dapat direset melalui fitur reset sandi siswa." },
       403,
     );
   }
@@ -151,20 +154,25 @@ Deno.serve(async (req) => {
   const resolvedNis =
     (targetProfile.nis ?? "").trim() || extractNisFromDisplayName(targetProfile.display_name);
 
-  // 6. Perbarui kata sandi langsung via Supabase Auth Admin API
+  if (rawTargetUserId && cleanTargetNis && resolvedNis && resolvedNis !== cleanTargetNis) {
+    return json(
+      { error: "ID akun target dan NIS siswa tidak cocok." },
+      400,
+    );
+  }
+
   const { error: updateErr } = await db.auth.admin.updateUserById(targetProfile.id, {
     password: newPassword,
   });
 
   if (updateErr) {
-    console.error("auth.admin.updateUserById failed:", updateErr);
+    console.error("auth.admin.updateUserById failed:", updateErr.message);
     return json(
-      { error: `Gagal mereset kata sandi: ${updateErr.message}` },
+      { error: "Gagal mereset kata sandi akun siswa. Coba lagi." },
       500,
     );
   }
 
-  // 7. Catat audit log (tanpa pernah menyimpan kata sandi)
   const { error: auditErr } = await db.from("password_reset_audit_logs").insert({
     target_user_id: targetProfile.id,
     target_nis: resolvedNis,
@@ -172,7 +180,7 @@ Deno.serve(async (req) => {
     reason: reason || "Reset sandi siswa oleh developer",
   });
   if (auditErr) {
-    console.error("password_reset_audit_logs insert warning:", auditErr);
+    console.error("password_reset_audit_logs insert failed:", auditErr.message);
   }
 
   return json({
@@ -181,6 +189,7 @@ Deno.serve(async (req) => {
     nis: resolvedNis,
     display_name: targetProfile.display_name ?? "",
     email: targetProfile.email ?? "",
+    audit_logged: !auditErr,
     message: "Kata sandi akun siswa berhasil direset.",
   });
 });

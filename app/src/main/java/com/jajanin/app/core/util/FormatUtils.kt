@@ -31,5 +31,14 @@ internal fun statusSortOrder(status: String): Int = when (status.lowercase()) {
     else -> 6
 }
 
-internal fun formatRupiah(amount: Int): String =
-    "Rp " + amount.toString().reversed().chunked(3).joinToString(".").reversed()
+internal fun formatRupiah(amount: Int): String {
+    val sign = if (amount < 0) "-" else ""
+    val digits = kotlin.math.abs(amount.toLong()).toString()
+    return "${sign}Rp " + digits.reversed().chunked(3).joinToString(".").reversed()
+}
+
+internal fun formatRupiahLong(amount: Long): String {
+    val sign = if (amount < 0L) "-" else ""
+    val digits = kotlin.math.abs(amount).toString()
+    return "${sign}Rp " + digits.reversed().chunked(3).joinToString(".").reversed()
+}

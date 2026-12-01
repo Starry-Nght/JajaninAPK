@@ -297,11 +297,15 @@ async function claimDelivery(
     return { claimed: false, reason: "already_processing" };
   }
 
-  await db
+  const { data: reclaimed } = await db
     .from("push_notification_deliveries")
     .update({ status: "processing", updated_at: new Date().toISOString() })
-    .eq("event_key", eventKey);
-  return { claimed: true };
+    .eq("event_key", eventKey)
+    .eq("status", existing.status)
+    .eq("updated_at", existing.updated_at)
+    .select("event_key")
+    .maybeSingle();
+  return reclaimed ? { claimed: true } : { claimed: false, reason: "already_processing" };
 }
 
 async function finishDelivery(
@@ -350,24 +354,31 @@ async function executePushJob(
     return { event_key: job.eventKey, status: "skipped", reason: claim.reason ?? "duplicate" };
   }
 
-  const { data: devices, error: devErr } = await db
-    .from("admin_devices")
-    .select("id, user_id, fcm_token")
-    .in("user_id", recipients);
+  const deviceList: DeviceRow[] = [];
+  for (let i = 0; i < recipients.length; i += 100) {
+    const chunk = recipients.slice(i, i + 100);
+    const { data: chunkDevices, error: devErr } = await db
+      .from("admin_devices")
+      .select("id, user_id, fcm_token")
+      .in("user_id", chunk);
 
-  if (devErr) {
-    await finishDelivery(db, job.eventKey, {
-      recipientCount: recipients.length,
-      sentCount: 0,
-      failedCount: 1,
-      removedTokens: 0,
-      status: "failed",
-      detail: `devices_query_failed: ${devErr.message}`,
-    });
-    return { event_key: job.eventKey, status: "failed", error: devErr.message };
+    if (devErr) {
+      console.error(`devices_query_failed (${job.eventKey}): ${devErr.message}`);
+      await finishDelivery(db, job.eventKey, {
+        recipientCount: recipients.length,
+        sentCount: 0,
+        failedCount: 1,
+        removedTokens: 0,
+        status: "failed",
+        detail: "devices_query_failed",
+      });
+      return { event_key: job.eventKey, status: "failed", error: "devices_query_failed" };
+    }
+    if (chunkDevices) {
+      deviceList.push(...(chunkDevices as DeviceRow[]));
+    }
   }
 
-  const deviceList = (devices ?? []) as DeviceRow[];
   if (deviceList.length === 0) {
     await finishDelivery(db, job.eventKey, {
       recipientCount: recipients.length,
@@ -405,38 +416,47 @@ async function executePushJob(
   let sent = 0;
   let removed = 0;
   let failed = 0;
+  const uniqueDevices: DeviceRow[] = [];
   const seenTokens = new Set<string>();
-
   for (const device of deviceList) {
     const token = String(device.fcm_token ?? "").trim();
     if (!token || seenTokens.has(token)) continue;
     seenTokens.add(token);
+    uniqueDevices.push({ ...device, fcm_token: token });
+  }
 
-    const result = await sendToDeviceWithRetry(
-      auth.accessToken,
-      auth.sa.project_id,
-      token,
-      job.channelId,
-      job.title,
-      job.body,
-      job.tag,
-      job.data,
+  const CONCURRENCY = 15;
+  for (let i = 0; i < uniqueDevices.length; i += CONCURRENCY) {
+    const batch = uniqueDevices.slice(i, i + CONCURRENCY);
+    await Promise.all(
+      batch.map(async (device) => {
+        const result = await sendToDeviceWithRetry(
+          auth.accessToken!,
+          auth.sa!.project_id,
+          device.fcm_token,
+          job.channelId,
+          job.title,
+          job.body,
+          job.tag,
+          { ...job.data, recipient_user_id: String(device.user_id) },
+        );
+
+        if (result === "sent") {
+          sent++;
+        } else if (result === "removed") {
+          const { error: delErr } = await db
+            .from("admin_devices")
+            .delete()
+            .eq("id", device.id);
+          if (delErr) {
+            console.error(`Failed cleaning invalid FCM token ${device.id}: ${delErr.message}`);
+          }
+          removed++;
+        } else {
+          failed++;
+        }
+      }),
     );
-
-    if (result === "sent") {
-      sent++;
-    } else if (result === "removed") {
-      const { error: delErr } = await db
-        .from("admin_devices")
-        .delete()
-        .eq("id", device.id);
-      if (delErr) {
-        console.error(`Failed cleaning invalid FCM token ${device.id}: ${delErr.message}`);
-      }
-      removed++;
-    } else {
-      failed++;
-    }
   }
 
   const finalStatus: "sent" | "skipped" | "failed" =
@@ -1001,7 +1021,7 @@ async function buildOrderJobs(
       const { data: buyers } = await db
         .from("profiles")
         .select("id")
-        .neq("role", "developer");
+        .eq("role", "buyer");
       recipientIds = (buyers ?? []).map((r) => String(r.id));
     } else {
       const { data: allProfiles } = await db
@@ -1135,12 +1155,16 @@ Deno.serve(async (req) => {
     return json({ error: "unauthorized" }, 401);
   }
 
-  let body: Record<string, unknown>;
+  let parsed: unknown;
   try {
-    body = await req.json();
+    parsed = await req.json();
   } catch {
     return json({ error: "invalid json" }, 400);
   }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return json({ error: "invalid json" }, 400);
+  }
+  const body = parsed as Record<string, unknown>;
 
   if (String(body.event_type ?? "").trim().toLowerCase() === "health_check") {
     const [{ sa, error }, { count }] = await Promise.all([

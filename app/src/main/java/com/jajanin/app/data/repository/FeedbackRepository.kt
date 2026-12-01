@@ -237,27 +237,40 @@ internal object FeedbackRepository {
         }.getOrDefault(emptyList())
         if (rows.isEmpty()) return emptyList()
 
-        val profileIds = (rows.map { it.reporterId } + rows.mapNotNull { it.sellerId }).distinct()
         val stallIds = rows.map { it.stallId }.distinct()
         val orderIds = rows.mapNotNull { it.orderId }.distinct()
 
-        val profilesById = runCatching {
-            client.postgrest.from("profiles")
-                .select(Columns.list("id", "display_name", "nis")) {
-                    filter { isIn("id", profileIds) }
-                }
-                .decodeList<ReportProfileLite>()
-                .associateBy { it.id }
-        }.getOrDefault(emptyMap())
+        val stallsById = if (stallIds.isEmpty()) {
+            emptyMap()
+        } else {
+            runCatching {
+                client.postgrest.from("stalls")
+                    .select(Columns.list("id", "name", "owner_id")) {
+                        filter { isIn("id", stallIds) }
+                    }
+                    .decodeList<ReportStallLite>()
+                    .associateBy { it.id }
+            }.getOrDefault(emptyMap())
+        }
 
-        val stallsById = runCatching {
-            client.postgrest.from("stalls")
-                .select(Columns.list("id", "name", "owner_id")) {
-                    filter { isIn("id", stallIds) }
-                }
-                .decodeList<ReportStallLite>()
-                .associateBy { it.id }
-        }.getOrDefault(emptyMap())
+        val profileIds = (
+            rows.map { it.reporterId } +
+                rows.mapNotNull { it.sellerId } +
+                stallsById.values.mapNotNull { it.ownerId }
+            ).filter { it.isNotBlank() }.distinct()
+
+        val profilesById = if (profileIds.isEmpty()) {
+            emptyMap()
+        } else {
+            runCatching {
+                client.postgrest.from("profiles")
+                    .select(Columns.list("id", "display_name", "nis")) {
+                        filter { isIn("id", profileIds) }
+                    }
+                    .decodeList<ReportProfileLite>()
+                    .associateBy { it.id }
+            }.getOrDefault(emptyMap())
+        }
 
         val ordersById = if (orderIds.isEmpty()) {
             emptyMap()

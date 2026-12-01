@@ -1135,6 +1135,27 @@ internal class NativeLoginOverlay(
         updateCtaState()
     }
 
+    internal fun resetFields() {
+        searchJob?.cancel()
+        searchJob = null
+        suppressNisWatcher = true
+        nisInput.setText("")
+        suppressNisWatcher = false
+        emailInput.setText("")
+        passwordInput.setText("")
+        phoneInput.setText("")
+        selectedStudent = null
+        lastMatches = emptyList()
+        dropdownExpanded = false
+        passVisible = false
+        passwordInput.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        showPassBtn.text = "Lihat"
+        useEmailMode = false
+        applyModeUi()
+        clearError()
+        renderDropdownAndIdentity()
+    }
+
     private fun submit() {
         if (busy) return
         clearError()
@@ -1159,10 +1180,11 @@ internal class NativeLoginOverlay(
             activity.authScope.launch {
                 try {
                     SupabaseRepository.login(emailVal, passVal)
-                    setBusy(false)
+                    resetFields()
                     activity.routeSignedInUser()
                 } catch (e: Throwable) {
                     showError(SupabaseRepository.errorMessage(e))
+                } finally {
                     setBusy(false)
                 }
             }
@@ -1198,7 +1220,6 @@ internal class NativeLoginOverlay(
                 if (!info.found) {
                     showNotFoundState(digits)
                     showError("NIS $digits tidak ditemukan di database siswa.")
-                    setBusy(false)
                     return@launch
                 }
 
@@ -1208,16 +1229,15 @@ internal class NativeLoginOverlay(
                     val phoneVal = phoneInput.text.toString().trim()
                     if (phoneVal.isNotBlank() && PhoneRepository.normalizePhone(phoneVal) == null) {
                         showError("Nomor WhatsApp tidak valid (gunakan format 08... atau +62...).")
-                        setBusy(false)
                         return@launch
                     }
                     SupabaseRepository.registerWithNis(info.nis, passVal, phoneVal)
                 }
-                passwordInput.setText("")
-                setBusy(false)
+                resetFields()
                 activity.routeSignedInUser()
             } catch (e: Throwable) {
                 showError(SupabaseRepository.errorMessage(e))
+            } finally {
                 setBusy(false)
             }
         }

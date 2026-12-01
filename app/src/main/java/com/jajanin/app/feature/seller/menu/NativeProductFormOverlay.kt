@@ -629,7 +629,7 @@ internal class NativeProductFormOverlay(
         priceLabel = makeFieldLabel("Harga (Rp)", topMarginDp = 0)
         priceInput = makeInput(
             hint = "cth. 12000",
-            maxLen = 9,
+            maxLen = 8,
             multiline = false,
             numeric = true,
             imeAction = EditorInfo.IME_ACTION_NEXT,
@@ -852,7 +852,9 @@ internal class NativeProductFormOverlay(
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48))
             setOnClickListener {
-                flushPendingVariantInputs()
+                if (flushPendingVariantInputs()) {
+                    rebuildVariantCards(focusSectionIndex = null)
+                }
                 hideKeyboard()
                 activity.saveProductForm()
             }
@@ -1386,14 +1388,18 @@ internal class NativeProductFormOverlay(
         return added
     }
 
-    private fun flushPendingVariantInputs() {
+    private fun flushPendingVariantInputs(): Boolean {
+        var flushed = false
         pendingOptInputs.forEach { (secIdx, et) ->
             val txt = et.text?.toString().orEmpty()
             if (txt.isNotBlank()) {
-                commitOptionsToSection(secIdx, txt)
+                if (commitOptionsToSection(secIdx, txt) > 0) {
+                    flushed = true
+                }
                 et.setText("")
             }
         }
+        return flushed
     }
 
     // --- Quick Room Chips ---
@@ -1655,8 +1661,10 @@ internal class NativeProductFormOverlay(
                 background = rounded(tintColor, 10f, if (idx == 0) blueColor else borderColor, if (idx == 0) 1.5f else 1f)
                 clipToOutline = true
                 setOnClickListener {
-                    if (idx > 0 && idx in ui.productImageUrls.indices) {
-                        val picked = ui.productImageUrls.removeAt(idx)
+                    if (ui.productImageUploading) return@setOnClickListener
+                    val realIdx = ui.productImageUrls.indexOf(url)
+                    if (realIdx > 0) {
+                        val picked = ui.productImageUrls.removeAt(realIdx)
                         ui.productImageUrls.add(0, picked)
                         ui.productImageUrl = picked
                         Toast.makeText(activity, "Dijadikan foto utama.", Toast.LENGTH_SHORT).show()
@@ -1719,8 +1727,10 @@ internal class NativeProductFormOverlay(
                     rightMargin = dp(4)
                 }
                 setOnClickListener {
-                    if (!ui.productImageUploading && idx in ui.productImageUrls.indices) {
-                        ui.productImageUrls.removeAt(idx)
+                    if (ui.productImageUploading) return@setOnClickListener
+                    val realIdx = ui.productImageUrls.indexOf(url)
+                    if (realIdx >= 0) {
+                        ui.productImageUrls.removeAt(realIdx)
                         ui.productImageUrl = ui.productImageUrls.firstOrNull().orEmpty()
                         refreshPhotoUi()
                     }

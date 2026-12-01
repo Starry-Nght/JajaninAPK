@@ -126,4 +126,46 @@ class ResponsiveLayoutTest {
         // Far outside any 48dp expanded target returns null
         assertNull(ResponsiveLayout.resolveAccessibleHit(50f, 50f, boxes))
     }
+
+    @Test
+    fun edgeInputsNeverProduceNegativeNaNOrOversizedHosts() {
+        val edgeCases = listOf(
+            Triple(0, 0, 0f),
+            Triple(0, 1, 2.0f),
+            Triple(1, 0, 2.0f),
+            Triple(1, 1, 0.1f),
+            Triple(1, 1, 6.0f),
+            Triple(320, 480, 0.1f),
+            Triple(3840, 2160, 6.0f),
+            Triple(1080, 2400, Float.NaN),
+            Triple(1080, 2400, Float.POSITIVE_INFINITY),
+            Triple(1080, 2400, Float.NEGATIVE_INFINITY),
+            Triple(1080, 2400, -2.0f),
+        )
+        for ((w, h, d) in edgeCases) {
+            val vp = ResponsiveLayout.computeAdaptiveViewport(w, h, d)
+            assertTrue("hostWidthPx positive for ($w,$h,$d)", vp.hostWidthPx >= 1)
+            assertTrue("hostHeightPx positive for ($w,$h,$d)", vp.hostHeightPx >= 1)
+            assertTrue("canvasScale finite & positive", vp.canvasScale.isFinite() && vp.canvasScale > 0f)
+            assertTrue("virtualHeight finite & positive", vp.virtualHeight.isFinite() && vp.virtualHeight > 0f)
+            if (w >= 1) {
+                assertTrue("hostWidthPx (${vp.hostWidthPx}) <= safeWidthPx ($w)", vp.hostWidthPx <= w)
+            }
+            if (h >= 1) {
+                assertTrue("hostHeightPx (${vp.hostHeightPx}) <= safeHeightPx ($h)", vp.hostHeightPx <= h)
+            }
+
+            val dlgW = ResponsiveLayout.computeDialogWidthPx(w, d)
+            assertTrue("computeDialogWidthPx >= 240", dlgW >= 240)
+            val pad = adaptiveHorizontalPaddingPx(w, d, 16f, 500f)
+            assertTrue("adaptiveHorizontalPaddingPx non-negative", pad >= 0)
+        }
+
+        val scaleCases = listOf(0f, -1f, Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY, 0.2f, 5.0f)
+        for (fs in scaleCases) {
+            val s = ResponsiveLayout.adaptiveTextScale(fs)
+            assertTrue("adaptiveTextScale finite for $fs", s.isFinite())
+            assertTrue("adaptiveTextScale clamped in [0.88, 1.18] for $fs (was $s)", s in 0.88f..1.18f)
+        }
+    }
 }

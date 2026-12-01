@@ -22,6 +22,7 @@ import com.jajanin.app.core.ui.putVisible
 import com.jajanin.app.core.ui.statusLabel
 import com.jajanin.app.core.ui.statusNextAction
 import com.jajanin.app.core.util.formatRupiah
+import com.jajanin.app.core.util.formatRupiahLong
 import com.jajanin.app.feature.seller.loadProductImage
 import com.jajanin.app.feature.seller.SellerTokens
 import com.jajanin.app.feature.seller.sellerHeader
@@ -253,7 +254,7 @@ internal fun JajaninView.drawAdminDetail(c: Canvas, w: Float, h: Float) {
                 }
 
                 val stockMeta = matchedProd?.stock?.let { "Sisa stok etalase: $it porsi" }
-                    ?: "Subtotal: ${formatRupiah(primaryItem.unitPriceIdr * primaryItem.quantity)}"
+                    ?: "Subtotal: ${formatRupiahLong(primaryItem.unitPriceIdr.toLong() * primaryItem.quantity.toLong())}"
                 kit.textEllipsized(c, stockMeta, 96f, y + metaRelY, 262f, 10.5f, kit.muted)
 
                 y += prodBannerH + 12f
@@ -273,7 +274,7 @@ internal fun JajaninView.drawAdminDetail(c: Canvas, w: Float, h: Float) {
             val titleStep = 16f
             val varStep = 14.5f
             val receiptLayouts = order.items.map { item ->
-                val subtotal = formatRupiah(item.unitPriceIdr * item.quantity)
+                val subtotal = formatRupiahLong(item.unitPriceIdr.toLong() * item.quantity.toLong())
                 val subtotalW = kit.measure(subtotal, 12.5f, true)
                 val textMaxW = (356f - subtotalW - 12f - 76f).coerceAtLeast(150f)
                 val titleLines = kit.wrap("${item.quantity}× ${item.displayBaseName}", textMaxW, 12.5f, maxLines = 3, bold = true)
@@ -430,8 +431,16 @@ internal fun JajaninView.drawAdminDetail(c: Canvas, w: Float, h: Float) {
 
             var endPayY = y + payH
             if (!isCancelled && !com.jajanin.app.core.ui.isTerminalStatus(order.status) && !com.jajanin.app.data.repository.sellerCanCancelOrder(order)) {
+                val lockBannerText = when {
+                    order.paymentStatus.equals("paid", ignoreCase = true) ->
+                        "Pesanan terkunci · pembayaran sudah lunas, penjual tidak bisa membatalkan."
+                    order.status.equals(STATUS_READY, ignoreCase = true) ->
+                        "Pesanan sudah siap diambil dan tidak dapat dibatalkan."
+                    else ->
+                        "Pembayaran Midtrans sedang diproses, penjual tidak dapat membatalkan pesanan."
+                }
                 val lockLines = kit.wrap(
-                    "Pesanan terkunci · pembayaran sudah lunas, penjual tidak bisa membatalkan.",
+                    lockBannerText,
                     326f,
                     10.5f,
                     maxLines = 3,
@@ -471,12 +480,14 @@ internal fun JajaninView.drawAdminDetail(c: Canvas, w: Float, h: Float) {
         if (lockReason != null) {
             val needsQrisFirst = order.paymentMethod.equals("qris", ignoreCase = true) &&
                 !order.paymentStatus.equals("paid", ignoreCase = true)
-            val lockedLabel = if (needsQrisFirst) {
-                "Tunggu Bayar Midtrans"
-            } else if (order.pickupDate.isNotBlank() && order.pickupDate > com.jajanin.app.data.repository.OrderRepository.todayWibDateString()) {
-                "Terkunci s/d ${com.jajanin.app.data.repository.formatShortIdDate(order.pickupDate)}"
-            } else {
-                "Tunggu Bayar Midtrans"
+            val needsCashPaid = next.second.equals(STATUS_COMPLETED, ignoreCase = true) &&
+                !order.paymentStatus.equals("paid", ignoreCase = true)
+            val lockedLabel = when {
+                needsQrisFirst -> "Tunggu Bayar Midtrans"
+                needsCashPaid -> "Tandai Lunas Dulu"
+                order.pickupDate.isNotBlank() && order.pickupDate > com.jajanin.app.data.repository.OrderRepository.todayWibDateString() ->
+                    "Terkunci s/d ${com.jajanin.app.data.repository.formatShortIdDate(order.pickupDate)}"
+                else -> "Terkunci"
             }
             kit.rounded(c, cta, kit.warnBox, 8f, Color.rgb(183, 116, 0))
             kit.centerText(c, lockedLabel, cta, 12.5f, Color.rgb(183, 116, 0), true)

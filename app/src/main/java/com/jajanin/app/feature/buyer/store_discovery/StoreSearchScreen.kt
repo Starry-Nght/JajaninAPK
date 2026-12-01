@@ -174,8 +174,12 @@ internal fun JajaninView.drawStoreSearch(c: Canvas, w: Float, h: Float) {
             // Automatic lazy pagination trigger when scrolled near bottom + explicit button fallback
             if (storeSearchHasMore) {
                 val nearBottom = y <= h + 120f
-                if (nearBottom && !storeSearchLoadingMore) {
-                    activity()?.let { StoreSearchViewModel.loadNextPage(it) }
+                if (nearBottom && !storeSearchLoadingMore && !storeSearchLoadMoreFailed) {
+                    post {
+                        if (storeSearchHasMore && !storeSearchLoadingMore && !storeSearchLoadMoreFailed) {
+                            activity()?.let { StoreSearchViewModel.loadNextPage(it) }
+                        }
+                    }
                 }
                 val moreRect = RectF(20f, y + 4f, 370f, y + 44f)
                 if (moreRect.bottom >= HEADER_TOP_LIMIT && moreRect.top <= bottomLimit) {

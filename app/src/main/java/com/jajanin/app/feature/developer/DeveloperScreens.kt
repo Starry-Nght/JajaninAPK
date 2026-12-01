@@ -21,6 +21,7 @@ import com.jajanin.app.core.ui.navBadge
 import com.jajanin.app.core.ui.press
 import com.jajanin.app.core.ui.putVisible
 import com.jajanin.app.core.util.formatRupiah
+import com.jajanin.app.core.util.formatRupiahLong
 import com.jajanin.app.core.util.statusLabelShort
 import com.jajanin.app.data.repository.SupabaseRepository
 import com.jajanin.app.feature.seller.loadProductImage
@@ -247,7 +248,41 @@ private fun JajaninView.drawDevOverview(c: Canvas, w: Float, h: Float, off: Floa
     }
     y += 76f
 
-    // 3. Minimal Daily Reset Row
+    // 3. Server Shutdown / Maintenance Control Row
+    val maintActive = appMaintenance.isActive
+    val maintH = if (maintActive) 68f else 54f
+    val maintRow = RectF(20f, y, 370f, y + maintH)
+    if (visible(maintRow.top, maintRow.bottom)) {
+        kit.rounded(c, maintRow, kit.card, 8f, if (maintActive) kit.danger else kit.border)
+        if (maintActive) {
+            kit.rect(c, 20f, y + 8f, 24f, y + maintH - 8f, kit.danger)
+        }
+        val statusTitle = if (maintActive) "Server Shutdown (Maintenance)" else "Status Server: Online"
+        kit.text(c, statusTitle, 32f, y + 22f, 13f, if (maintActive) kit.danger else kit.ink, true)
+        val statusSub = if (maintActive) {
+            appMaintenance.message.ifBlank { "Aplikasi ditutup sementara untuk pemeliharaan." }
+        } else {
+            "Matikan server & tampilkan pesan maintenance"
+        }
+        kit.textEllipsized(c, statusSub, 32f, y + 39f, 232f, 10.5f, kit.muted)
+        if (maintActive) {
+            kit.textEllipsized(c, "Hanya developer yang dapat mengakses aplikasi saat ini", 32f, y + 55f, 232f, 9.5f, kit.danger, true)
+        }
+
+        val btn = RectF(274f, y + (maintH - 28f) / 2f, 358f, y + (maintH + 28f) / 2f)
+        kit.rounded(c, btn, if (maintActive) kit.successSoft else kit.dangerBorder, 6f, if (maintActive) kit.success else kit.danger)
+        val btnLabel = when {
+            maintenanceToggling -> "Proses..."
+            maintActive -> "Kelola"
+            else -> "Shutdown"
+        }
+        kit.centerText(c, btnLabel, btn, 10.5f, if (maintActive) kit.success else kit.danger, true)
+        bounds.putVisible("devMaintenance", btn, HEADER_H, navClear)
+        press(c, "devMaintenance", btn, 6f)
+    }
+    y += maintH + 12f
+
+    // 3b. Minimal Daily Reset Row
     val resetRow = RectF(20f, y, 370f, y + 52f)
     if (visible(resetRow.top, resetRow.bottom)) {
         kit.rounded(c, resetRow, kit.card, 8f, kit.border)
@@ -444,16 +479,18 @@ private fun JajaninView.drawDevUsers(
         rows.forEach { u ->
             val isExpanded = u.id == devSelectedUserId
             val isOnline = u.id in onlineUserIds
-            val canResetPwd = u.role != "developer"
+            val canModerate = u.role != "developer"
+            val canResetPwd = u.role == "buyer"
             val hasStallToggle = u.stallId != null
             val hasVerifAction = u.stallId != null && (u.stallVerified || u.stallVerificationRevoked)
             val baseH = 66f
             val expandH = if (isExpanded) {
-                var hAcc = 8f + 32f + 10f
+                var hAcc = 8f + 10f
+                if (canModerate) hAcc += 32f
                 if (canResetPwd) hAcc += 38f
                 if (hasStallToggle) hAcc += 36f
                 if (hasVerifAction) hAcc += 36f
-                hAcc
+                if (hAcc <= 18f) 0f else hAcc
             } else 0f
             val rowH = baseH + expandH
 
@@ -560,27 +597,29 @@ private fun JajaninView.drawDevUsers(
                 press(c, "devUser:${u.id}", rowRect, 6f)
 
                 // Inline Expanded Actions (Calm, compact buttons right inside the row)
-                if (isExpanded) {
+                if (isExpanded && expandH > 0f) {
                     kit.line(c, 28f, y + baseH - 2f, 362f, y + baseH - 2f, kit.divider)
-                    val btnY = y + baseH + 8f
+                    var nextBtnY = y + baseH + 8f
 
-                    // Row 1: Peringatkan & Tangguhkan/Aktifkan
-                    val b1 = RectF(28f, btnY, 190f, btnY + 32f)
-                    val b2 = RectF(198f, btnY, 362f, btnY + 32f)
+                    // Row 1: Peringatkan & Tangguhkan/Aktifkan (tidak berlaku untuk akun developer)
+                    if (canModerate) {
+                        val b1 = RectF(28f, nextBtnY, 190f, nextBtnY + 32f)
+                        val b2 = RectF(198f, nextBtnY, 362f, nextBtnY + 32f)
 
-                    kit.rounded(c, b1, kit.warnBox, 6f)
-                    kit.centerText(c, "Kirim Peringatan", b1, 10.5f, kit.star, true)
-                    bounds.putVisible("devWarn:${u.id}", b1, HEADER_H, navClear)
-                    press(c, "devWarn:${u.id}", b1, 6f)
+                        kit.rounded(c, b1, kit.warnBox, 6f)
+                        kit.centerText(c, "Kirim Peringatan", b1, 10.5f, kit.star, true)
+                        bounds.putVisible("devWarn:${u.id}", b1, HEADER_H, navClear)
+                        press(c, "devWarn:${u.id}", b1, 6f)
 
-                    val b2Bg = if (isSuspended) kit.successSoft else kit.dangerBorder
-                    val b2Fg = if (isSuspended) kit.success else kit.danger
-                    kit.rounded(c, b2, b2Bg, 6f)
-                    kit.centerText(c, if (isSuspended) "Aktifkan Akun" else "Tangguhkan Akun", b2, 10.5f, b2Fg, true)
-                    bounds.putVisible(if (isSuspended) "devActive:${u.id}" else "devSuspend:${u.id}", b2, HEADER_H, navClear)
-                    press(c, if (isSuspended) "devActive:${u.id}" else "devSuspend:${u.id}", b2, 6f)
+                        val b2Bg = if (isSuspended) kit.successSoft else kit.dangerBorder
+                        val b2Fg = if (isSuspended) kit.success else kit.danger
+                        kit.rounded(c, b2, b2Bg, 6f)
+                        kit.centerText(c, if (isSuspended) "Aktifkan Akun" else "Tangguhkan Akun", b2, 10.5f, b2Fg, true)
+                        bounds.putVisible(if (isSuspended) "devActive:${u.id}" else "devSuspend:${u.id}", b2, HEADER_H, navClear)
+                        press(c, if (isSuspended) "devActive:${u.id}" else "devSuspend:${u.id}", b2, 6f)
 
-                    var nextBtnY = btnY + 38f
+                        nextBtnY += 38f
+                    }
 
                     // Row 2: Reset Sandi Siswa (untuk semua akun non-developer)
                     if (canResetPwd) {
@@ -641,9 +680,9 @@ private fun JajaninView.drawDevOrders(c: Canvas, w: Float, h: Float, off: Float,
     if (visible(summary.top, summary.bottom)) {
         kit.rounded(c, summary, kit.card, 8f, kit.border)
         val activeCount = devOrders.count { !it.status.equals("completed", true) && !it.status.equals("cancelled", true) }
-        val totalRev = devOrders.filter { !it.status.equals("cancelled", true) }.sumOf { it.totalIdr }
+        val totalRev = devOrders.filter { !it.status.equals("cancelled", true) }.sumOf { it.totalIdr.toLong() }
         kit.text(c, "${devOrders.size} Pesanan  ·  $activeCount Aktif", 32f, summary.centerY() + 4f, 12f, kit.ink, true)
-        kit.textRight(c, formatRupiah(totalRev), 358f, summary.centerY() + 4f, 140f, 12.5f, kit.blue, true)
+        kit.textRight(c, formatRupiahLong(totalRev), 358f, summary.centerY() + 4f, 140f, 12.5f, kit.blue, true)
     }
     y += 60f
 
@@ -740,7 +779,7 @@ private fun JajaninView.drawDevOrderRow(
             } else {
                 order.items.forEach { item ->
                     kit.textEllipsized(c, "${item.quantity}×  ${item.itemName}", 24f, itemY, 230f, 11f, kit.ink)
-                    val sub = formatRupiah(item.unitPriceIdr * item.quantity)
+                    val sub = formatRupiahLong(item.unitPriceIdr.toLong() * item.quantity.toLong())
                     kit.textRight(c, sub, 366f, itemY, 100f, 11f, kit.muted, true)
                     itemY += 22f
                 }
@@ -1025,20 +1064,22 @@ private fun JajaninView.drawDevReports(c: Canvas, w: Float, h: Float, off: Float
         "resolved" to "Selesai ($resolvedCount)",
         "dismissed" to "Ditolak",
     )
-    if (visible(y, y + 32f)) {
-        var fx = 20f
-        filters.forEach { (key, lbl) ->
-            val active = devReportFilter == key
-            val fw = kit.measure(lbl, 10f, true) + 16f
-            if (fx + fw <= 372f) {
-                val pill = RectF(fx, y, fx + fw, y + 26f)
-                kit.rounded(c, pill, if (active) kit.tint else kit.card, 7f, if (active) kit.blue else kit.border)
-                kit.centerText(c, lbl, pill, 10f, if (active) kit.blue else kit.muted, active)
-                press(c, "devReportFilter:$key", pill, 7f)
-                bounds.putVisible("devReportFilter:$key", pill, topLimit = HEADER_H, bottomLimit = navClear)
-                fx += fw + 6f
-            }
+    var fx = 20f
+    filters.forEach { (key, lbl) ->
+        val active = devReportFilter == key
+        val fw = kit.measure(lbl, 10f, true) + 16f
+        if (fx > 20f && fx + fw > 370f) {
+            fx = 20f
+            y += 32f
         }
+        val pill = RectF(fx, y, fx + fw, y + 26f)
+        if (visible(pill.top, pill.bottom)) {
+            kit.rounded(c, pill, if (active) kit.tint else kit.card, 7f, if (active) kit.blue else kit.border)
+            kit.centerText(c, lbl, pill, 10f, if (active) kit.blue else kit.muted, active)
+            press(c, "devReportFilter:$key", pill, 7f)
+            bounds.putVisible("devReportFilter:$key", pill, topLimit = HEADER_H, bottomLimit = navClear)
+        }
+        fx += fw + 6f
     }
     y += 38f
 

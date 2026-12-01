@@ -71,6 +71,7 @@ import io.github.jan.supabase.realtime.PostgresAction
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import com.jajanin.app.R
@@ -198,6 +199,14 @@ internal fun MainActivity.showSellerProductPoDatePicker() {
 }
 
 internal fun MainActivity.openProductForm(existing: ProductRow?) {
+    if (ui.myAccountStatus == "suspended") {
+        Toast.makeText(this, "Akun ditangguhkan. Kamu tidak bisa mengelola produk.", Toast.LENGTH_LONG).show()
+        return
+    }
+    productImageUploadJob?.cancel()
+    productImageUploadJob = null
+    productFormSessionId++
+    ui.productImageUploading = false
     val recent = loadRecentSellerRooms()
     val fallbackRoom = recent.firstOrNull() ?: ui.myStallRoom
     if (existing != null) {
@@ -253,7 +262,7 @@ internal fun MainActivity.openProductForm(existing: ProductRow?) {
 internal fun MainActivity.showProductTextField(field: String) {
     // title, hint, initial, numeric, maxLen, multiline
     val spec = when (field) {
-        "harga" -> arrayOf("Harga", "cth. 12000", ui.productPrice, "1", "9", "0")
+        "harga" -> arrayOf("Harga", "cth. 12000", ui.productPrice, "1", "8", "0")
         "stok" -> arrayOf("Stok Produk (Wajib 1–100)", "Isi stok antara 1 sampai 100", ui.productStock, "1", "3", "0")
         "po_quota" -> arrayOf("Kuota PO per Tanggal", "cth. 15 (kosongkan = tanpa batas)", ui.productPoDailyQuota, "1", "3", "0")
         "deskripsi" -> arrayOf("Deskripsi", "Singkat saja", ui.productDescription, "0", "200", "1")
@@ -442,25 +451,41 @@ internal fun MainActivity.removeVariantOption(sectionIndex: Int, optionIndex: In
 
 /** Validasi + simpan dari halaman form (error tampil inline). */
 internal fun MainActivity.saveProductForm() {
-    if (ui.productSaving || ui.productImageUploading) return
+    if (ui.productSaving) return
+    if (ui.myAccountStatus == "suspended") {
+        ui.productError = "Akun ditangguhkan. Kamu tidak bisa menyimpan produk."
+        ui.invalidate()
+        productFormOverlay.syncAsyncState()
+        Toast.makeText(this, ui.productError, Toast.LENGTH_LONG).show()
+        return
+    }
     if (ui.productImageUploading) {
         ui.productError = "Tunggu gambar selesai diunggah."
         ui.invalidate()
         productFormOverlay.syncAsyncState()
+        Toast.makeText(this, ui.productError, Toast.LENGTH_SHORT).show()
         return
     }
+    val cleanName = ui.productName.trim()
     val priceValue = ui.productPrice.filter(Char::isDigit).toIntOrNull()
     val stockText = ui.productStock.trim()
     val stockValue = stockText.filter(Char::isDigit).toIntOrNull()
+    val poQuotaText = ui.productPoDailyQuota.trim()
+    val poQuotaValue = poQuotaText.filter(Char::isDigit).toIntOrNull()
+    val invalidPoQuota = ui.productOrderSchedule != "same_day" &&
+        poQuotaText.isNotBlank() &&
+        (poQuotaValue == null || poQuotaValue !in 1..100)
     ui.productError = when {
-        ui.productName.isBlank() -> "Nama produk wajib diisi."
+        cleanName.length < 2 -> "Nama produk minimal 2 karakter."
         ui.productRoom.isBlank() -> "Kelas / ruangan pengambilan (Ambil di Kelas / Ruangan) wajib diisi."
-        priceValue == null || priceValue <= 0 -> "Harga wajib angka lebih dari Rp 0."
-        priceValue > 999_999_999 -> "Harga terlalu besar."
+        priceValue == null || priceValue < 500 -> "Harga minimal Rp 500."
+        priceValue > 10_000_000 -> "Harga maksimal Rp 10.000.000."
         stockText.isBlank() || stockValue == null ->
             "Stok wajib diisi antara 1 sampai 100 sebelum menjual produk."
         stockValue !in 1..100 ->
             "Stok produk wajib antara 1 sampai 100 porsi."
+        invalidPoQuota ->
+            "Kuota PO harian harus antara 1 sampai 100 (atau kosongkan)."
         else -> ""
     }
     if (ui.productError.isNotBlank()) {
@@ -508,16 +533,19 @@ internal fun MainActivity.uploadProductImages(uris: List<android.net.Uri>) {
             Toast.LENGTH_LONG,
         ).show()
     }
+    val sessionId = productFormSessionId
+    productImageUploadJob?.cancel()
     ui.productImageUploading = true
     ui.invalidate()
     productFormOverlay.syncAsyncState()
-    authScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+    productImageUploadJob = authScope.launch(kotlinx.coroutines.Dispatchers.IO) {
         var uploadedCount = 0
         var lastError: Throwable? = null
         try {
             // Pastikan sesi & access token sudah segar sebelum mengunggah batch foto.
             SupabaseRepository.requireFreshSessionAuth()
             for (uri in batch) {
+                ensureActive()
                 try {
                     val raw = contentResolver.openInputStream(uri)?.use { it.readBytes() }
                         ?: error("Gambar tidak bisa dibaca.")
@@ -532,6 +560,7 @@ internal fun MainActivity.uploadProductImages(uris: List<android.net.Uri>) {
                     )
                     uploadedCount++
                     launch(kotlinx.coroutines.Dispatchers.Main) {
+                        if (sessionId != productFormSessionId) return@launch
                         if (ui.productImageUrls.size < maxPhotos && publicUrl !in ui.productImageUrls) {
                             ui.productImageUrls.add(publicUrl)
                         }
@@ -539,14 +568,19 @@ internal fun MainActivity.uploadProductImages(uris: List<android.net.Uri>) {
                         ui.invalidate()
                         productFormOverlay.syncAsyncState()
                     }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
                 } catch (e: Throwable) {
                     lastError = e
                 }
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Throwable) {
             lastError = e
         } finally {
             launch(kotlinx.coroutines.Dispatchers.Main) {
+                if (sessionId != productFormSessionId) return@launch
                 ui.productImageUploading = false
                 ui.productImageUrl = ui.productImageUrls.firstOrNull().orEmpty()
                 ui.invalidate()
@@ -661,6 +695,14 @@ internal fun MainActivity.loadProductImage(url: String) {
 
 internal fun MainActivity.saveProduct(dialog: Dialog? = null) {
     val self = this
+    if (ui.myAccountStatus == "suspended") {
+        ui.productError = "Akun ditangguhkan. Kamu tidak bisa menyimpan produk."
+        ui.productSaving = false
+        ui.invalidate()
+        productFormOverlay.syncAsyncState()
+        Toast.makeText(this, ui.productError, Toast.LENGTH_LONG).show()
+        return
+    }
     if (ui.productImageUploading) {
         ui.productError = "Tunggu gambar selesai diunggah."
         ui.productSaving = false
@@ -668,11 +710,25 @@ internal fun MainActivity.saveProduct(dialog: Dialog? = null) {
         productFormOverlay.syncAsyncState()
         return
     }
+    val cleanName = ui.productName.trim()
+    val cleanDesc = ui.productDescription.trim()
     val price = ui.productPrice.filter(Char::isDigit).toIntOrNull()
     val stock = ui.productStock.filter(Char::isDigit).toIntOrNull()
-    val poDailyQuota = ui.productPoDailyQuota.filter(Char::isDigit).toIntOrNull()?.takeIf { it > 0 }?.coerceAtMost(500)
-    if (price == null) {
-        ui.productError = "Harga tidak valid."
+    val rawPoQuota = ui.productPoDailyQuota.trim()
+    val poDailyQuota = if (ui.productOrderSchedule == "same_day" || rawPoQuota.isBlank()) {
+        null
+    } else {
+        rawPoQuota.filter(Char::isDigit).toIntOrNull()
+    }
+    if (cleanName.length < 2) {
+        ui.productError = "Nama produk minimal 2 karakter."
+        ui.productSaving = false
+        ui.invalidate()
+        productFormOverlay.syncAsyncState()
+        return
+    }
+    if (price == null || price !in 500..10_000_000) {
+        ui.productError = "Harga wajib antara Rp 500 sampai Rp 10.000.000."
         ui.productSaving = false
         ui.invalidate()
         productFormOverlay.syncAsyncState()
@@ -680,6 +736,14 @@ internal fun MainActivity.saveProduct(dialog: Dialog? = null) {
     }
     if (stock == null || stock !in 1..100) {
         ui.productError = "Stok wajib diisi antara 1 sampai 100 sebelum menjual produk."
+        ui.productSaving = false
+        ui.invalidate()
+        productFormOverlay.syncAsyncState()
+        Toast.makeText(this, ui.productError, Toast.LENGTH_LONG).show()
+        return
+    }
+    if (ui.productOrderSchedule != "same_day" && rawPoQuota.isNotBlank() && (poDailyQuota == null || poDailyQuota !in 1..100)) {
+        ui.productError = "Kuota PO harian harus antara 1 sampai 100 (atau kosongkan)."
         ui.productSaving = false
         ui.invalidate()
         productFormOverlay.syncAsyncState()
@@ -711,8 +775,8 @@ internal fun MainActivity.saveProduct(dialog: Dialog? = null) {
             val cleanRoom = ui.productRoom.trim()
             val packedIngredients = com.jajanin.app.data.model.packRoomAndIngredients(cleanRoom, ui.productIngredients)
             val draft = ProductDraft(
-                name = ui.productName,
-                description = ui.productDescription,
+                name = cleanName,
+                description = cleanDesc,
                 category = ui.productCategory,
                 priceIdr = price,
                 imageUrl = imageUrl,
@@ -766,6 +830,7 @@ internal fun MainActivity.saveProduct(dialog: Dialog? = null) {
 /** Konfirmasi lalu hapus produk milik penjual. */
 internal fun MainActivity.confirmDeleteProduct(productId: String) {
     val self = this
+    if (ui.productSaving) return
     // Jangan bergantung pada sellerProducts: daftar bisa sedang dimuat ulang
     // atau form dibuka dari alur lain. Tetap konfirmasi walau nama belum ada.
     val product = ui.sellerProducts.firstOrNull { it.id == productId }
@@ -776,6 +841,10 @@ internal fun MainActivity.confirmDeleteProduct(productId: String) {
         posLabel = "Hapus",
         destructivePos = true,
         onPos = {
+            if (ui.productSaving) return@showThemedInfo
+            ui.productSaving = true
+            ui.invalidate()
+            productFormOverlay.syncAsyncState()
             authScope.launch {
                 try {
                     OrderRepository.deleteProduct(productId)
@@ -796,6 +865,10 @@ internal fun MainActivity.confirmDeleteProduct(productId: String) {
                         posLabel = "Mengerti",
                     )
                     refreshSellerProducts()
+                } finally {
+                    ui.productSaving = false
+                    ui.invalidate()
+                    productFormOverlay.syncAsyncState()
                 }
             }
         },
@@ -807,16 +880,29 @@ internal fun MainActivity.refreshSellerProducts() {
     val self = this
     authScope.launch {
         runCatching { OrderRepository.fetchSellerProducts() }
-            .onSuccess { products -> ui.sellerProducts = products; ui.invalidate() }
+            .onSuccess { products ->
+                ui.sellerProducts = products
+                val inv = OrderRepository.fetchSellerInventorySummary()
+                if (inv.isNotEmpty() || products.isEmpty()) {
+                    ui.sellerInventory = inv
+                }
+                ui.invalidate()
+            }
             .onFailure { error -> Toast.makeText(self, SupabaseRepository.errorMessage(error), Toast.LENGTH_LONG).show() }
     }
 }
 
 internal fun MainActivity.toggleProductAvailability(productId: String) {
     val self = this
-    val product = ui.sellerProducts.firstOrNull { it.id == productId } ?: return
+    if (!togglingProductIds.add(productId)) return
+    val product = ui.sellerProducts.firstOrNull { it.id == productId }
+    if (product == null) {
+        togglingProductIds.remove(productId)
+        return
+    }
     val optimistic = !product.available
     if (optimistic && (product.stock == null || product.stock !in 1..100)) {
+        togglingProductIds.remove(productId)
         Toast.makeText(self, "Isi stok antara 1 sampai 100 terlebih dahulu sebelum menjual produk.", Toast.LENGTH_LONG).show()
         openProductForm(product.copy(available = true))
         return
@@ -832,6 +918,8 @@ internal fun MainActivity.toggleProductAvailability(productId: String) {
         } catch (error: Throwable) {
             Toast.makeText(self, SupabaseRepository.errorMessage(error), Toast.LENGTH_LONG).show()
             refreshSellerProducts()
+        } finally {
+            togglingProductIds.remove(productId)
         }
     }
 }
@@ -876,8 +964,21 @@ private fun MainActivity.patchAdminOrderLocal(
 
 internal fun MainActivity.markOrderPaid(orderId: String) {
     val self = this
-    val previousOrders = ui.adminOrders
-    val previousDetail = ui.adminDetailOrder
+    val order = ui.adminOrders.firstOrNull { it.id == orderId }
+        ?: ui.adminDetailOrder?.takeIf { it.id == orderId }
+    if (order != null) {
+        if (order.status.equals(STATUS_CANCELLED, ignoreCase = true)) {
+            Toast.makeText(self, "Pesanan yang dibatalkan tidak bisa ditandai lunas.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (order.paymentStatus.equals("paid", ignoreCase = true)) return
+        if (!order.paymentMethod.equals("cash", ignoreCase = true)) {
+            Toast.makeText(self, "Pembayaran Midtrans diverifikasi otomatis oleh sistem.", Toast.LENGTH_LONG).show()
+            return
+        }
+    }
+    if (!inFlightOrderIds.add(orderId)) return
+    adminStatusBusy = inFlightOrderIds.isNotEmpty()
     patchAdminOrderLocal(orderId, paymentStatus = "paid", stockDeducted = true)
     authScope.launch {
         try {
@@ -885,13 +986,15 @@ internal fun MainActivity.markOrderPaid(orderId: String) {
             refreshAdminOrders()
             refreshSellerProducts()
             refreshProducts()
-            Toast.makeText(self, "Pembayaran diverifikasi lunas & stok terpotong otomatis.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(self, "Pembayaran diverifikasi lunas.", Toast.LENGTH_SHORT).show()
         } catch (error: Throwable) {
-            ui.adminOrders = previousOrders
-            ui.adminDetailOrder = previousDetail
-            ui.invalidate()
             val msg = (error as? IllegalStateException)?.message ?: SupabaseRepository.errorMessage(error)
             Toast.makeText(self, msg, Toast.LENGTH_LONG).show()
+            refreshAdminOrders()
+            if (ui.adminDetailId == orderId) loadAdminOrderDetail(orderId)
+        } finally {
+            inFlightOrderIds.remove(orderId)
+            adminStatusBusy = inFlightOrderIds.isNotEmpty()
         }
     }
 }
@@ -899,8 +1002,8 @@ internal fun MainActivity.markOrderPaid(orderId: String) {
 /** Penjual menolak bukti bayar QRIS. */
 internal fun MainActivity.rejectOrderPayment(orderId: String) {
     val self = this
-    val previousOrders = ui.adminOrders
-    val previousDetail = ui.adminDetailOrder
+    if (!inFlightOrderIds.add(orderId)) return
+    adminStatusBusy = inFlightOrderIds.isNotEmpty()
     patchAdminOrderLocal(orderId, paymentStatus = "rejected", paymentProofUrl = "")
     authScope.launch {
         try {
@@ -908,10 +1011,12 @@ internal fun MainActivity.rejectOrderPayment(orderId: String) {
             refreshAdminOrders()
             Toast.makeText(self, "Bukti ditolak. Pembeli diberi waktu 10 menit untuk unggah ulang.", Toast.LENGTH_LONG).show()
         } catch (error: Throwable) {
-            ui.adminOrders = previousOrders
-            ui.adminDetailOrder = previousDetail
-            ui.invalidate()
             Toast.makeText(self, SupabaseRepository.errorMessage(error), Toast.LENGTH_LONG).show()
+            refreshAdminOrders()
+            if (ui.adminDetailId == orderId) loadAdminOrderDetail(orderId)
+        } finally {
+            inFlightOrderIds.remove(orderId)
+            adminStatusBusy = inFlightOrderIds.isNotEmpty()
         }
     }
 }
@@ -1105,6 +1210,7 @@ internal fun MainActivity.pickQrisImage() {
 
 internal fun MainActivity.toggleMyStoreOpenStatus() {
     val self = this
+    if (storeOpenToggling) return
     val stallId = ui.myStallId
     if (stallId.isNullOrBlank()) {
         Toast.makeText(this, "Lengkapi nama warung terlebih dahulu.", Toast.LENGTH_SHORT).show()
@@ -1112,6 +1218,8 @@ internal fun MainActivity.toggleMyStoreOpenStatus() {
     }
     val nextOpen = !ui.myStallIsOpen
     fun applyToggle() {
+        if (storeOpenToggling) return
+        storeOpenToggling = true
         authScope.launch {
             try {
                 StoreDiscoveryRepository.updateMyStoreProfile(stallId = stallId, isOpen = nextOpen)
@@ -1125,6 +1233,8 @@ internal fun MainActivity.toggleMyStoreOpenStatus() {
                 ).show()
             } catch (error: Throwable) {
                 Toast.makeText(self, SupabaseRepository.errorMessage(error), Toast.LENGTH_LONG).show()
+            } finally {
+                storeOpenToggling = false
             }
         }
     }
@@ -1338,6 +1448,7 @@ private fun MainActivity.applyRealtimeOrderToSeller(action: PostgresAction): Boo
                 stockDeducted = patch.stockDeducted,
             )
             detectAndNotifySellerOrderChanges(ui.adminOrders)
+            refreshSellerProducts()
             true
         }
         is PostgresAction.Delete -> {
@@ -1756,9 +1867,11 @@ internal fun MainActivity.refreshAdminOrders() {
     }
 }
 
+private var sellerInventoryTick = 0
+
 /** Auto-refresh penjual setiap 1 detik di latar belakang tanpa mengaktifkan spinner loading. */
 internal suspend fun MainActivity.silentRefreshSellerTick() {
-    if (!SupabaseRepository.hasSession() || adminStatusBusy) return
+    if (!SupabaseRepository.hasSession() || inFlightOrderIds.isNotEmpty() || adminStatusBusy) return
     val hasExpiredQris = ui.adminOrders.any { o ->
         o.status.equals(STATUS_PENDING, ignoreCase = true) &&
             o.paymentMethod.equals("qris", ignoreCase = true) &&
@@ -1768,10 +1881,12 @@ internal suspend fun MainActivity.silentRefreshSellerTick() {
     if (hasExpiredQris) {
         runCatching { OrderRepository.expireUnpaidQrisOrders() }
     }
+    var ordersChanged = false
     runCatching {
         val freshOrders = OrderRepository.fetchAdminTodayOrders()
         detectAndNotifySellerOrderChanges(freshOrders)
         if (freshOrders != ui.adminOrders) {
+            ordersChanged = true
             ui.adminOrders = freshOrders
             ui.adminDetailId?.let { id ->
                 freshOrders.firstOrNull { it.id == id }?.let { fresh ->
@@ -1780,6 +1895,17 @@ internal suspend fun MainActivity.silentRefreshSellerTick() {
             }
             ui.adminLoading = false
             ui.invalidate()
+        }
+    }
+    if (ordersChanged || sellerInventoryTick++ % 2 == 0) {
+        runCatching {
+            val freshProducts = OrderRepository.fetchSellerProducts()
+            val freshInventory = OrderRepository.fetchSellerInventorySummary()
+            if (freshProducts != ui.sellerProducts || freshInventory != ui.sellerInventory) {
+                ui.sellerProducts = freshProducts
+                ui.sellerInventory = freshInventory
+                ui.invalidate()
+            }
         }
     }
 }
@@ -1793,10 +1919,13 @@ internal fun MainActivity.cancelAdminOrder(orderId: String) {
         ?: return
     if (isTerminalStatus(order.status)) return
     if (!com.jajanin.app.data.repository.sellerCanCancelOrder(order)) {
-        val lockMsg = if (order.paymentStatus.equals("paid", ignoreCase = true)) {
-            "Pesanan yang sudah lunas tidak dapat dibatalkan oleh penjual."
-        } else {
-            "Pembayaran Midtrans sedang diproses. Penjual tidak dapat membatalkan pesanan."
+        val lockMsg = when {
+            order.paymentStatus.equals("paid", ignoreCase = true) ->
+                "Pesanan yang sudah lunas tidak dapat dibatalkan oleh penjual."
+            order.status.equals(STATUS_READY, ignoreCase = true) ->
+                "Pesanan yang sudah siap diambil tidak dapat dibatalkan."
+            else ->
+                "Pembayaran Midtrans sedang diproses. Penjual tidak dapat membatalkan pesanan."
         }
         Toast.makeText(this, lockMsg, Toast.LENGTH_LONG).show()
         return
@@ -1852,6 +1981,7 @@ internal fun MainActivity.cancelAdminOrder(orderId: String) {
 
     dialog.setOnShowListener {
         dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            if (orderId in inFlightOrderIds) return@setOnClickListener
             val reason = input.text?.toString()?.trim().orEmpty()
             if (reason.isBlank()) {
                 input.error = "Alasan pembatalan wajib diisi"
@@ -1875,10 +2005,8 @@ internal fun MainActivity.submitAdminOrderCancel(
     markOutOfStock: Boolean = false,
 ) {
     val self = this
-    if (adminStatusBusy) return
-    adminStatusBusy = true
-    val previousOrders = ui.adminOrders
-    val previousDetail = ui.adminDetailOrder
+    if (!inFlightOrderIds.add(orderId)) return
+    adminStatusBusy = inFlightOrderIds.isNotEmpty()
     patchAdminOrderLocal(orderId, status = STATUS_CANCELLED, cancelReason = reason, stockDeducted = false)
     authScope.launch {
         try {
@@ -1893,35 +2021,35 @@ internal fun MainActivity.submitAdminOrderCancel(
             }
             Toast.makeText(self, msg, Toast.LENGTH_SHORT).show()
         } catch (error: Throwable) {
-            ui.adminOrders = previousOrders
-            ui.adminDetailOrder = previousDetail
-            ui.invalidate()
             val msg = (error as? IllegalStateException)?.message ?: SupabaseRepository.errorMessage(error)
             Toast.makeText(self, msg, Toast.LENGTH_LONG).show()
+            refreshAdminOrders()
+            if (ui.adminDetailId == orderId) loadAdminOrderDetail(orderId)
         } finally {
-            adminStatusBusy = false
+            inFlightOrderIds.remove(orderId)
+            adminStatusBusy = inFlightOrderIds.isNotEmpty()
         }
     }
 }
 
 internal fun MainActivity.submitAdminOrderStatus(orderId: String, nextStatus: String) {
     val self = this
-    if (adminStatusBusy) return
-    adminStatusBusy = true
-    val previousOrders = ui.adminOrders
-    val previousDetail = ui.adminDetailOrder
+    val expectedStatus = ui.adminOrders.firstOrNull { it.id == orderId }?.status
+        ?: ui.adminDetailOrder?.takeIf { it.id == orderId }?.status
+    if (!inFlightOrderIds.add(orderId)) return
+    adminStatusBusy = inFlightOrderIds.isNotEmpty()
     patchAdminOrderLocal(orderId, status = nextStatus)
     authScope.launch {
         try {
-            OrderRepository.updateOrderStatus(orderId, nextStatus)
+            OrderRepository.updateOrderStatus(orderId, nextStatus, expectedStatus = expectedStatus)
             refreshAdminOrders()
         } catch (error: Throwable) {
-            ui.adminOrders = previousOrders
-            ui.adminDetailOrder = previousDetail
-            ui.invalidate()
             Toast.makeText(self, SupabaseRepository.errorMessage(error), Toast.LENGTH_LONG).show()
+            refreshAdminOrders()
+            if (ui.adminDetailId == orderId) loadAdminOrderDetail(orderId)
         } finally {
-            adminStatusBusy = false
+            inFlightOrderIds.remove(orderId)
+            adminStatusBusy = inFlightOrderIds.isNotEmpty()
         }
     }
 }
@@ -1958,22 +2086,25 @@ internal fun MainActivity.loadAdminOrderDetail(orderId: String) {
     }
 }
 
-/** Mengubah status order dari layar detail; UI sudah diupdate optimis oleh view. */
+/** Mengubah status order dari layar detail. */
 internal fun MainActivity.setAdminOrderStatus(orderId: String, status: String) {
     val self = this
-    if (adminStatusBusy) return
-    adminStatusBusy = true
+    val expectedStatus = ui.adminDetailOrder?.takeIf { it.id == orderId }?.status
+        ?: ui.adminOrders.firstOrNull { it.id == orderId }?.status
+    if (!inFlightOrderIds.add(orderId)) return
+    adminStatusBusy = inFlightOrderIds.isNotEmpty()
+    patchAdminOrderLocal(orderId, status = status)
     authScope.launch {
         try {
-            OrderRepository.updateOrderStatus(orderId, status)
+            OrderRepository.updateOrderStatus(orderId, status, expectedStatus = expectedStatus)
             refreshAdminOrders()
         } catch (error: Throwable) {
             Toast.makeText(self, SupabaseRepository.errorMessage(error), Toast.LENGTH_LONG).show()
-            // Tarik ulang daftar juga: update optimis di kartu dashboard harus dibatalkan.
             refreshAdminOrders()
             loadAdminOrderDetail(orderId)
         } finally {
-            adminStatusBusy = false
+            inFlightOrderIds.remove(orderId)
+            adminStatusBusy = inFlightOrderIds.isNotEmpty()
         }
     }
 }

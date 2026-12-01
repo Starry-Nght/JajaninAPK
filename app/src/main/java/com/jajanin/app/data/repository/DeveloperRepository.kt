@@ -149,6 +149,14 @@ internal data class DailyResetResult(
     @SerialName("reset_profiles") val resetProfiles: Int = 0,
 )
 
+@Serializable
+internal data class AppMaintenanceState(
+    @SerialName("is_active") val isActive: Boolean = false,
+    val title: String = "Aplikasi Sedang Pemeliharaan",
+    val message: String = "Maaf, aplikasi sedang dalam pemeliharaan. Silakan coba lagi beberapa saat lagi.",
+    @SerialName("updated_at") val updatedAt: String = "",
+)
+
 /**
  * Developer-only data access. RLS (`profiles.role = 'developer'`) is the real
  * gate; these functions only shape queries for the dashboard. Developers are
@@ -156,6 +164,7 @@ internal data class DailyResetResult(
  */
 internal object DeveloperRepository {
     private val client get() = SupabaseRepository.client
+    private val channelSeq = java.util.concurrent.atomic.AtomicLong(0L)
 
     suspend fun isDeveloper(): Boolean = SupabaseRepository.currentRole() == "developer"
 
@@ -338,7 +347,7 @@ internal object DeveloperRepository {
                 totalIdr = row.totalIdr, pickupCode = row.pickupCode,
                 createdAt = row.createdAt, items = row.items,
                 buyerName = names[row.userId] ?: "Pembeli",
-                timeLabel = row.createdAt.substring(0, 16).replace('T', ' '),
+                timeLabel = row.createdAt.take(16).replace('T', ' '),
                 paymentMethod = row.paymentMethod, paymentStatus = row.paymentStatus,
             )
         }
@@ -383,7 +392,10 @@ internal object DeveloperRepository {
         // Nudge status to warned unless already suspended (best-effort).
         runCatching {
             client.postgrest.from("profiles").update(DevStatusPatch("warned")) {
-                filter { eq("id", targetUserId) }
+                filter {
+                    eq("id", targetUserId)
+                    neq("account_status", "suspended")
+                }
             }
         }
     }
@@ -447,6 +459,48 @@ internal object DeveloperRepository {
     /** Reset jatah pesanan harian (0/2) untuk seluruh pembeli sekaligus (developer only). */
     suspend fun resetAllBuyerQuotas(): Int {
         return client.postgrest.rpc("dev_reset_all_quotas").decodeAs<Int>()
+    }
+
+    suspend fun fetchAppMaintenance(): AppMaintenanceState {
+        return runCatching {
+            client.postgrest.rpc("get_app_maintenance").decodeAs<AppMaintenanceState>()
+        }.getOrElse {
+            runCatching {
+                client.postgrest.from("app_maintenance")
+                    .select(Columns.list("is_active", "title", "message", "updated_at")) {
+                        filter { eq("id", 1) }
+                        limit(1)
+                    }
+                    .decodeSingleOrNull<AppMaintenanceState>()
+                    ?: AppMaintenanceState()
+            }.getOrDefault(AppMaintenanceState())
+        }
+    }
+
+    suspend fun setAppMaintenance(
+        isActive: Boolean,
+        title: String,
+        message: String,
+    ): AppMaintenanceState {
+        val params = buildJsonObject {
+            put("p_is_active", isActive)
+            put("p_title", title.trim().take(80))
+            put("p_message", message.trim().take(400))
+        }
+        return client.postgrest.rpc("set_app_maintenance", params).decodeAs<AppMaintenanceState>()
+    }
+
+    fun observeMaintenance(scope: CoroutineScope, onChange: () -> Unit): OrderObserver {
+        val baseKey = "app-maintenance"
+        val channel = SupabaseRepository.client.realtime.channel("$baseKey-${channelSeq.incrementAndGet()}")
+        val flowM = channel.postgresChangeFlow<PostgresAction>("public") { table = "app_maintenance" }
+        val job = scope.launch {
+            OrderRepository.awaitChannelCleanup(baseKey)
+            launch { runCatching { flowM.collect { onChange() } } }
+            runCatching { SupabaseRepository.client.realtime.connect() }
+            runCatching { channel.subscribe(blockUntilSubscribed = false) }
+        }
+        return OrderObserver(channel, job, scope, topicKey = baseKey)
     }
 
     private val edgeJson = Json { ignoreUnknownKeys = true }
@@ -584,31 +638,37 @@ internal object DeveloperRepository {
     }
 
     fun observeInbox(scope: CoroutineScope, onChange: () -> Unit): OrderObserver {
-        val channel = SupabaseRepository.client.realtime.channel("dev-inbox")
+        val baseKey = "dev-inbox"
+        val channel = SupabaseRepository.client.realtime.channel("$baseKey-${channelSeq.incrementAndGet()}")
         val flowW = channel.postgresChangeFlow<PostgresAction>("public") { table = "developer_warnings" }
         val flowA = channel.postgresChangeFlow<PostgresAction>("public") { table = "developer_announcements" }
         val flowI = channel.postgresChangeFlow<PostgresAction>("public") { table = "seller_invites" }
         val job = scope.launch {
-            launch { flowW.collect { onChange() } }
-            launch { flowA.collect { onChange() } }
-            launch { flowI.collect { onChange() } }
-            channel.subscribe()
+            OrderRepository.awaitChannelCleanup(baseKey)
+            launch { runCatching { flowW.collect { onChange() } } }
+            launch { runCatching { flowA.collect { onChange() } } }
+            launch { runCatching { flowI.collect { onChange() } } }
+            runCatching { SupabaseRepository.client.realtime.connect() }
+            runCatching { channel.subscribe(blockUntilSubscribed = false) }
         }
-        return OrderObserver(channel, job, scope)
+        return OrderObserver(channel, job, scope, topicKey = baseKey)
     }
 
     fun observePlatform(scope: CoroutineScope, onChange: () -> Unit): OrderObserver {
-        val channel = SupabaseRepository.client.realtime.channel("dev-platform")
+        val baseKey = "dev-platform"
+        val channel = SupabaseRepository.client.realtime.channel("$baseKey-${channelSeq.incrementAndGet()}")
         val flowOrders = channel.postgresChangeFlow<PostgresAction>("public") { table = "orders" }
         val flowReports = channel.postgresChangeFlow<PostgresAction>("public") { table = "seller_reports" }
         val flowRatings = channel.postgresChangeFlow<PostgresAction>("public") { table = "order_ratings" }
         val job = scope.launch {
-            launch { flowOrders.collect { onChange() } }
-            launch { flowReports.collect { onChange() } }
-            launch { flowRatings.collect { onChange() } }
-            channel.subscribe()
+            OrderRepository.awaitChannelCleanup(baseKey)
+            launch { runCatching { flowOrders.collect { onChange() } } }
+            launch { runCatching { flowReports.collect { onChange() } } }
+            launch { runCatching { flowRatings.collect { onChange() } } }
+            runCatching { SupabaseRepository.client.realtime.connect() }
+            runCatching { channel.subscribe(blockUntilSubscribed = false) }
         }
-        return OrderObserver(channel, job, scope)
+        return OrderObserver(channel, job, scope, topicKey = baseKey)
     }
 
     private const val ONLINE_CHANNEL_TOPIC = "jajanin-online-presence"

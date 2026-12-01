@@ -60,12 +60,14 @@ internal object StoreSearchViewModel {
         loadMoreJob?.cancel()
         activity.ui.storeSearchLoading = true
         activity.ui.storeSearchLoadingMore = false
+        activity.ui.storeSearchLoadMoreFailed = false
         activity.ui.storeSearchError = null
         activity.ui.invalidate()
 
         val q = activity.ui.storeSearchQuery
         val cat = activity.ui.storeSearchCategory
-        searchJob = activity.authScope.launch {
+        var thisJob: Job? = null
+        thisJob = activity.authScope.launch {
             try {
                 if (!immediate) delay(DEBOUNCE_MS)
                 val response = StoreDiscoveryRepository.searchPublicStores(
@@ -74,12 +76,12 @@ internal object StoreSearchViewModel {
                     limit = StoreDiscoveryRepository.PAGE_SIZE,
                     offset = 0,
                 )
+                if (searchJob !== thisJob) return@launch
                 activity.ui.storeSearchResults = response.stores
                 activity.ui.storeSearchTotal = response.total
-                activity.ui.storeSearchHasMore = response.hasMore
+                activity.ui.storeSearchHasMore = response.hasMore && response.stores.isNotEmpty()
                 activity.ui.storeSearchOffset = response.stores.size
                 activity.ui.storeSearchError = null
-                // Merge into directory cache so product cards reflect latest verified badges
                 if (response.stores.isNotEmpty()) {
                     val merged = HashMap(activity.ui.storeDirectoryById)
                     response.stores.forEach { merged[it.id] = it }
@@ -88,12 +90,17 @@ internal object StoreSearchViewModel {
             } catch (ce: CancellationException) {
                 throw ce
             } catch (error: Throwable) {
-                activity.ui.storeSearchError = SupabaseRepository.errorMessage(error)
+                if (searchJob === thisJob) {
+                    activity.ui.storeSearchError = SupabaseRepository.errorMessage(error)
+                }
             } finally {
-                activity.ui.storeSearchLoading = false
-                activity.ui.invalidate()
+                if (searchJob === thisJob) {
+                    activity.ui.storeSearchLoading = false
+                    activity.ui.invalidate()
+                }
             }
         }
+        searchJob = thisJob
     }
 
     fun loadNextPage(activity: MainActivity) {
@@ -102,12 +109,14 @@ internal object StoreSearchViewModel {
         if (ui.storeSearchLoading || ui.storeSearchLoadingMore || !ui.storeSearchHasMore) return
 
         ui.storeSearchLoadingMore = true
+        ui.storeSearchLoadMoreFailed = false
         ui.invalidate()
         val q = ui.storeSearchQuery
         val cat = ui.storeSearchCategory
         val offset = ui.storeSearchOffset
 
-        loadMoreJob = activity.authScope.launch {
+        var thisJob: Job? = null
+        thisJob = activity.authScope.launch {
             try {
                 val response = StoreDiscoveryRepository.searchPublicStores(
                     query = q,
@@ -115,12 +124,13 @@ internal object StoreSearchViewModel {
                     limit = StoreDiscoveryRepository.PAGE_SIZE,
                     offset = offset,
                 )
+                if (loadMoreJob !== thisJob) return@launch
                 val existingIds = ui.storeSearchResults.map { it.id }.toHashSet()
                 val appended = response.stores.filterNot { it.id in existingIds }
                 ui.storeSearchResults = ui.storeSearchResults + appended
                 ui.storeSearchTotal = response.total
-                ui.storeSearchHasMore = response.hasMore
-                ui.storeSearchOffset = ui.storeSearchResults.size
+                ui.storeSearchOffset = offset + response.stores.size
+                ui.storeSearchHasMore = response.hasMore && response.stores.isNotEmpty()
                 if (appended.isNotEmpty()) {
                     val merged = HashMap(ui.storeDirectoryById)
                     appended.forEach { merged[it.id] = it }
@@ -129,16 +139,22 @@ internal object StoreSearchViewModel {
             } catch (ce: CancellationException) {
                 throw ce
             } catch (error: Throwable) {
-                android.widget.Toast.makeText(
-                    activity,
-                    SupabaseRepository.errorMessage(error),
-                    android.widget.Toast.LENGTH_SHORT,
-                ).show()
+                if (loadMoreJob === thisJob) {
+                    ui.storeSearchLoadMoreFailed = true
+                    android.widget.Toast.makeText(
+                        activity,
+                        SupabaseRepository.errorMessage(error),
+                        android.widget.Toast.LENGTH_SHORT,
+                    ).show()
+                }
             } finally {
-                ui.storeSearchLoadingMore = false
-                ui.invalidate()
+                if (loadMoreJob === thisJob) {
+                    ui.storeSearchLoadingMore = false
+                    ui.invalidate()
+                }
             }
         }
+        loadMoreJob = thisJob
     }
 
     /** Refreshes the shared store directory used by Home/Explore showcase & product cards. */

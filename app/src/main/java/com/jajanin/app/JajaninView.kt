@@ -106,6 +106,8 @@ internal class JajaninView(context: Context) : View(context) {
 
     internal var products: List<ProductRow> = emptyList()
     internal var sellerProducts: List<ProductRow> = emptyList()
+    internal var sellerInventory: Map<String, com.jajanin.app.data.model.ProductInventoryInfo> = emptyMap()
+    internal var catalogInventory: Map<String, com.jajanin.app.data.model.ProductInventoryInfo> = emptyMap()
     internal var favoriteIds = linkedSetOf<String>()
     internal var topSellingStats: Map<String, SalesStat> = emptyMap()
     internal var selectedProduct: ProductRow? = null
@@ -195,6 +197,7 @@ internal class JajaninView(context: Context) : View(context) {
     internal var cartStallName: String = "Kantin Jajanin"
     // QRIS warung isi keranjang: null = belum dicek, non-blank = Midtrans / non-tunai aktif
     internal var cartStallQris: String? = "midtrans_sandbox"
+    internal var cartStallIsOpen: Boolean = true
     internal var checkoutPayment: String = "cash"
     internal var checkoutOrderMode: String = "same_day"
     internal var checkoutPickupDate: String = OrderRepository.nextOpenSchoolDatesWib(1).firstOrNull()
@@ -252,6 +255,7 @@ internal class JajaninView(context: Context) : View(context) {
     internal var storeSearchOffset: Int = 0
     internal var storeSearchLoading: Boolean = false
     internal var storeSearchLoadingMore: Boolean = false
+    internal var storeSearchLoadMoreFailed: Boolean = false
     internal var storeSearchError: String? = null
     internal var selectedStoreId: String? = null
     internal var storeProfileDetail: PublicStoreDetail? = null
@@ -296,6 +300,9 @@ internal class JajaninView(context: Context) : View(context) {
     internal var devAnnLoading = false
     internal var devError: String? = null
     internal var devResetting = false
+    internal var appMaintenance: com.jajanin.app.data.repository.AppMaintenanceState =
+        com.jajanin.app.data.repository.AppMaintenanceState()
+    internal var maintenanceToggling = false
     // --- Buyer/seller inbox (developer warnings + announcements + seller invites) ---
     internal var myWarnings: List<DevWarningRow> = emptyList()
     internal var myAnnouncements: List<DevAnnouncementRow> = emptyList()
@@ -539,6 +546,150 @@ internal class JajaninView(context: Context) : View(context) {
         return value
     }
 
+    internal fun resetUserState() {
+        cart.clear()
+        cartStallId = null
+        cartStallName = "Kantin Jajanin"
+        cartStallQris = "midtrans_sandbox"
+        cartStallIsOpen = true
+        checkoutPayment = "cash"
+        checkoutOrderMode = "same_day"
+        checkoutPickupSession = "Istirahat 1"
+        checkoutPoSlots = emptyMap()
+        placingOrder = false
+        lastOrderId = null
+        lastOrderPickup = null
+        lastOrderTotal = 0
+        lastOrderMethod = "cash"
+        lastOrderStatus = "pending"
+        selectedBuyerOrderId = null
+        qrisOrderId = null
+        qrisAmount = 0
+        qrisImageUrl = null
+        qrisQrString = null
+        qrisRedirectUrl = null
+        qrisGatewayOrderId = null
+        qrisLoading = false
+        qrisCheckingStatus = false
+        qrisSavingImage = false
+        qrisError = null
+        qrisExpiresAt = null
+        qrisProofUrl = null
+        qrisProofUploading = false
+        qrisProofSubmitting = false
+        qrisExpiryTriggeredForId = null
+        selectedProduct = null
+        quantity = 1
+        query = ""
+        activeCategory = "All"
+        favoriteIds.clear()
+        myOrders = emptyList()
+        myOrdersLoading = false
+        myOrdersError = null
+        myOrderRatings = emptyMap()
+        storeProfileRatings = emptyList()
+        myAvatarUrl = ""
+        myAccountStatus = "active"
+        orderingBlocked = false
+        orderingBlockMessage = null
+        ordersToday = 0
+        unreadOrderNotifCount = 0
+        onlineUserIds = emptySet()
+        chatConversations = emptyList()
+        chatListLoading = false
+        chatLoadingMore = false
+        chatHasMore = false
+        chatListError = null
+        unreadChatTotal = 0
+        unreadChatByOrder = emptyMap()
+        adminNotifOpen = false
+        isSellerProfile = false
+        sellerProducts = emptyList()
+        adminOrders = emptyList()
+        adminDetailOrder = null
+        adminDetailId = null
+        adminError = null
+        adminDetailError = null
+        sellerTab = "Dashboard"
+        myRole = null
+        myDisplayName = ""
+        myNis = ""
+        myClass = ""
+        myIsSellerVerified = false
+        mySellerVerifiedEmail = ""
+        myStallId = null
+        myStallName = ""
+        myStallRoom = ""
+        recentSellerRooms = emptyList()
+        myStallQris = ""
+        sellerLedgerAvailable = 0
+        sellerLedgerPaidOut = 0
+        sellerLedgerTxCount = 0
+        myStallLogoUrl = ""
+        myStallBannerUrl = ""
+        myStallBio = ""
+        myStallCategory = "Makanan & Minuman"
+        myStallIsOpen = true
+        myStallIsVerified = false
+        myStallCompletedOrders = 0
+        storeDirectoryById = emptyMap()
+        storeSearchQuery = ""
+        storeSearchCategory = "All"
+        storeSearchResults = emptyList()
+        storeSearchHasMore = false
+        storeSearchOffset = 0
+        storeSearchLoading = false
+        storeSearchLoadingMore = false
+        storeSearchLoadMoreFailed = false
+        storeSearchError = null
+        selectedStoreId = null
+        storeProfileDetail = null
+        storeProfileProducts = emptyList()
+        selectedRole = "buyer"
+        devUsers = emptyList()
+        devOrders = emptyList()
+        devWarnings = emptyList()
+        devAnnouncements = emptyList()
+        devReports = emptyList()
+        devStats = DevStats()
+        devSelectedUserId = null
+        devExpandedOrderId = null
+        devSelectedReportId = null
+        devQuery = ""
+        myWarnings = emptyList()
+        myAnnouncements = emptyList()
+        myInvites = emptyList()
+        devInvites = emptyList()
+        myPhone = ""
+        myExp = 0
+        lastExpBalance = -1
+        lastExpLevel = 0
+        expHistory = emptyList()
+        expHistoryError = null
+        expHistoryLimit = 20
+        expHistoryEnd = false
+        stallActiveOrders = -1
+        stallFull = false
+        productEditId = null
+        productName = ""
+        productPrice = ""
+        productStock = ""
+        productDescription = ""
+        productImageUrl = ""
+        productImageUrls.clear()
+        productImageUploading = false
+        productSaving = false
+        productError = ""
+        history.clear()
+        tab = "Home"
+    }
+
+    internal fun popTransientCheckoutScreens() {
+        while (history.isNotEmpty() && (history.last() == Screen.QRIS || history.last() == Screen.CHECKOUT)) {
+            history.removeLast()
+        }
+    }
+
     internal fun go(next: Screen) {
         if (screen == next) return
         // Panel notifikasi hanya hidup di dashboard; kalau tidak dibersihkan,
@@ -567,6 +718,26 @@ internal class JajaninView(context: Context) : View(context) {
         storeRatingsSheetProgress = 0f
         storeRatingsSheetScroll = 0f
         screen = target
+        when (target) {
+            Screen.HOME -> tab = "Home"
+            Screen.EXPLORE -> tab = "Explore"
+            Screen.ORDERS -> tab = "Orders"
+            Screen.CHAT_LIST -> {
+                if (myRole == "seller") sellerTab = "Chat" else tab = "Chat"
+            }
+            Screen.PROFILE -> {
+                if (myRole == "seller") {
+                    isSellerProfile = true
+                    sellerTab = "Profile"
+                } else {
+                    isSellerProfile = false
+                    tab = "Profile"
+                }
+            }
+            Screen.ADMIN -> sellerTab = "Dashboard"
+            Screen.SELLER_MENU -> sellerTab = "Menu"
+            else -> {}
+        }
         scroll = 0f
         beginSlide(-1f)
         invalidate()
@@ -1250,10 +1421,18 @@ internal class JajaninView(context: Context) : View(context) {
                         invalidate()
                     }
                     hit.startsWith("detailOpenSheet:") -> {
-                        val mode = hit.substringAfter(':')
-                        detailSheetMode = if (mode == "buy") "buy" else "cart"
-                        detailSheetScroll = 0f
-                        invalidate()
+                        val prod = selectedProduct
+                        val inv = prod?.let { catalogInventory[it.id] }
+                        val storeOpen = prod?.stallId?.let { sid -> storeDirectoryById[sid]?.isOpen } ?: true
+                        if (prod != null && !prod.isPurchasable(inv, storeOpen)) {
+                            val badge = prod.buyerUnavailableBadge(inv, storeOpen) ?: "HABIS"
+                            android.widget.Toast.makeText(context, "$badge — ${prod.name} tidak dapat dipesan saat ini.", android.widget.Toast.LENGTH_SHORT).show()
+                        } else {
+                            val mode = hit.substringAfter(':')
+                            detailSheetMode = if (mode == "buy") "buy" else "cart"
+                            detailSheetScroll = 0f
+                            invalidate()
+                        }
                     }
                     hit.startsWith("detailSheetConfirm:") -> {
                         val mode = hit.substringAfter(':')
@@ -1503,8 +1682,6 @@ internal class JajaninView(context: Context) : View(context) {
                             if (lockMsg != null) {
                                 android.widget.Toast.makeText(context, lockMsg, android.widget.Toast.LENGTH_LONG).show()
                             } else {
-                                adminDetailOrder = detail.copy(status = status)
-                                invalidate()
                                 activity()?.setAdminOrderStatus(detail.id, status)
                             }
                         }
@@ -1521,9 +1698,6 @@ internal class JajaninView(context: Context) : View(context) {
                                     activity()?.openOrderDetail(orderId)
                                 }
                             } else {
-                                // Optimis: status kartu langsung bergerak; server mengonfirmasi lewat refresh.
-                                adminOrders = adminOrders.map { if (it.id == orderId) it.copy(status = next) else it }
-                                invalidate()
                                 activity()?.setAdminOrderStatus(orderId, next)
                             }
                         }
@@ -1635,6 +1809,7 @@ internal class JajaninView(context: Context) : View(context) {
                     hit.startsWith("devSuspend:") -> activity()?.setDevUserStatus(hit.substringAfter(':'), "suspended")
                     hit.startsWith("devResetPwd:") -> activity()?.showDevResetPasswordDialog(hit.substringAfter(':'))
                     hit == "devResetPwdByNis" -> activity()?.showDevResetPasswordDialog(null)
+                    hit == "devMaintenance" -> activity()?.showDevMaintenanceDialog()
                     hit.startsWith("devStall:") -> {
                         val parts = hit.substringAfter(':').split(':')
                         if (parts.size == 2) activity()?.toggleDevStall(parts[0], parts[1].toBoolean())
@@ -1678,12 +1853,28 @@ internal class JajaninView(context: Context) : View(context) {
                         }
                     }
                     hit == "plus" -> {
-                        val maxQty = selectedProduct?.stock?.takeIf { it > 0 }?.coerceAtMost(99) ?: 99
-                        if (quantity < maxQty) {
+                        val live = selectedProduct?.let { sel ->
+                            products.firstOrNull { it.id == sel.id }
+                                ?: storeProfileProducts.firstOrNull { it.id == sel.id }
+                                ?: sel
+                        }
+                        val inv = live?.let { catalogInventory[it.id] }
+                        val mode = if (live?.orderSchedule == "next_day") "pre_order" else "same_day"
+                        val stockCap = live?.effectiveMaxOrderQty(inv, mode) ?: 99
+                        val inCart = live?.let { com.jajanin.app.data.model.totalQtyForProductInCart(cart, it.id) } ?: 0
+                        val remaining = (stockCap - inCart).coerceAtLeast(0)
+                        if (remaining <= 0) {
+                            val msg = if (live != null && live.isPoQuotaExhausted(inv) && live.orderSchedule == "next_day") {
+                                "KUOTA PO HABIS untuk produk ini."
+                            } else {
+                                "Stok produk ini habis atau sudah penuh di keranjang."
+                            }
+                            android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
+                        } else if (quantity < remaining) {
                             quantity++
                             invalidate()
                         } else {
-                            android.widget.Toast.makeText(context, "Maksimal $maxQty porsi tersedia.", android.widget.Toast.LENGTH_SHORT).show()
+                            android.widget.Toast.makeText(context, "Maksimal $remaining porsi lagi yang tersedia.", android.widget.Toast.LENGTH_SHORT).show()
                         }
                     }
                     hit == "minus" -> { quantity = (quantity - 1).coerceAtLeast(1); invalidate() }

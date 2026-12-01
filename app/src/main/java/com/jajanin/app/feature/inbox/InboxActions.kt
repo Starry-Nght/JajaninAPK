@@ -184,9 +184,11 @@ internal fun MainActivity.openNotif() {
 /** Detail satu peringatan dari halaman Notifikasi (buka = tandai dibaca). */
 internal fun MainActivity.showNotifWarning(warningId: String) {
     val w = ui.myWarnings.firstOrNull { it.id == warningId } ?: return
-    authScope.launch {
-        DeveloperRepository.markWarningRead(warningId)
-        refreshInbox()
+    if (ui.myRole != "developer") {
+        authScope.launch {
+            DeveloperRepository.markWarningRead(warningId)
+            refreshInbox()
+        }
     }
     showThemedInfo(
         title = w.title.ifBlank { "Peringatan" },
@@ -294,6 +296,11 @@ internal suspend fun MainActivity.consumePendingPushNavigation() {
     pendingPushTargetScreen = null
 
     if (!SupabaseRepository.awaitLoggedIn()) return
+
+    if (ui.myRole == "developer") {
+        if (screen == "notif") openNotif()
+        return
+    }
 
     when (screen) {
         "chat" -> {

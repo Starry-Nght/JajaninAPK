@@ -24,8 +24,8 @@ internal object PhoneRepository {
         val digits = raw.filter { it.isDigit() || it == '+' }
         val norm = when {
             digits.startsWith("+") -> "+" + digits.drop(1).filter(Char::isDigit)
-            digits.startsWith("0") -> "+62" + digits.drop(1)
-            digits.startsWith("62") -> "+$digits"
+            digits.startsWith("0") -> "+62" + digits.drop(1).filter(Char::isDigit)
+            digits.startsWith("62") -> "+" + digits.filter(Char::isDigit)
             else -> return null
         }
         val after = norm.removePrefix("+62")

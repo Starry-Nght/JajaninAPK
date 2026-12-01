@@ -26,6 +26,7 @@ import com.jajanin.app.data.repository.SupabaseRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
@@ -74,6 +75,32 @@ private const val PREF_LAST_PROMPTED_CODE = "last_prompted_version_code"
 @Volatile
 private var cachedInstalledSha256: String? = null
 
+private val SHA256_HEX_RE = Regex("^[0-9a-fA-F]{64}$")
+
+internal fun isValidSha256Hex(raw: String?): Boolean =
+    !raw.isNullOrBlank() && SHA256_HEX_RE.matches(raw.trim())
+
+internal fun isTrustedOtaUrl(rawUrl: String, trustedHost: String): Boolean = runCatching {
+    val parsed = URL(rawUrl.trim())
+    val expectedHost = trustedHost.trim()
+    parsed.protocol.equals("https", ignoreCase = true) &&
+        expectedHost.isNotEmpty() &&
+        parsed.host.equals(expectedHost, ignoreCase = true)
+}.getOrDefault(false)
+
+internal fun isNewerOtaRelease(
+    releaseCode: Int,
+    installedCode: Int,
+    releaseSha: String?,
+    localSha: String?,
+): Boolean {
+    if (releaseCode <= installedCode) return false
+    val sameSha = !releaseSha.isNullOrBlank() &&
+        !localSha.isNullOrBlank() &&
+        releaseSha.trim().equals(localSha.trim(), ignoreCase = true)
+    return !sameSha
+}
+
 internal fun MainActivity.installedVersionCode(): Int {
     val pkgCode = runCatching {
         val info = packageManager.getPackageInfo(packageName, 0)
@@ -116,7 +143,8 @@ internal fun MainActivity.checkForOtaUpdate(silent: Boolean) {
     if (!silent) {
         Toast.makeText(this, "Memeriksa pembaruan...", Toast.LENGTH_SHORT).show()
     }
-    authScope.launch {
+    otaCheckJob?.cancel()
+    otaCheckJob = authScope.launch {
         val installedCode = installedVersionCode()
         val installedName = installedVersionName()
         val result = runCatching { fetchLatestOtaRelease() }
@@ -144,12 +172,7 @@ internal fun MainActivity.checkForOtaUpdate(silent: Boolean) {
         }
 
         val localSha = installedApkSha256()
-        val sameSha = !release.sha256.isNullOrBlank() &&
-            !localSha.isNullOrBlank() &&
-            release.sha256.equals(localSha, ignoreCase = true)
-        val sameVerName = release.versionName.trim().removePrefix("v")
-            .equals(installedName.removePrefix("v"), ignoreCase = true)
-        val hasNewer = release.versionCode > installedCode && !sameSha && !sameVerName
+        val hasNewer = isNewerOtaRelease(release.versionCode, installedCode, release.sha256, localSha)
 
         ui.otaUpdateAvailable = hasNewer
         ui.otaLatestVersion = if (hasNewer) "v${release.versionName}" else "v$installedName"
@@ -173,6 +196,7 @@ internal fun MainActivity.checkForOtaUpdate(silent: Boolean) {
         if (silent && !release.mandatory && (otaPromptedVersion >= release.versionCode || lastPrompted >= release.versionCode)) {
             return@launch
         }
+        if (isFinishing || isDestroyed) return@launch
         otaPromptedVersion = release.versionCode
         showOtaAvailableDialog(release)
     }
@@ -283,12 +307,14 @@ private fun MainActivity.ensureInstallPermissionAndStart(release: OtaRelease) {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.END
         }
-        buttons.addView(
-            otaTextButton("Batal", mutedColor()) {
-                pendingOtaRelease = null
-                dialog.dismiss()
-            },
-        )
+        if (!release.mandatory) {
+            buttons.addView(
+                otaTextButton("Batal", mutedColor()) {
+                    pendingOtaRelease = null
+                    dialog.dismiss()
+                },
+            )
+        }
         buttons.addView(
             otaTextButton("Buka Pengaturan", accentColor(), bold = true) {
                 dialog.dismiss()
@@ -300,12 +326,14 @@ private fun MainActivity.ensureInstallPermissionAndStart(release: OtaRelease) {
             },
         )
         root.addView(buttons)
+        dialog.setCancelable(!release.mandatory)
+        dialog.setCanceledOnTouchOutside(!release.mandatory)
         dialog.setContentView(root)
         dialog.window?.setLayout(
             adaptiveDialogWidthPx(0.88f),
             ViewGroup.LayoutParams.WRAP_CONTENT,
         )
-        dialog.show()
+        if (!isFinishing && !isDestroyed) dialog.show()
         return
     }
     startOtaDownloadAndInstall(release)
@@ -378,7 +406,7 @@ internal fun MainActivity.startOtaDownloadAndInstall(release: OtaRelease) {
                 }
             }
         }
-        dialog.dismiss()
+        if (dialog.isShowing) runCatching { dialog.dismiss() }
         val err = result.exceptionOrNull()
         if (err is CancellationException) return@launch
         val apkFile = result.getOrNull()
@@ -388,9 +416,14 @@ internal fun MainActivity.startOtaDownloadAndInstall(release: OtaRelease) {
                 "Gagal mengunduh update: ${err?.message ?: "unknown error"}",
                 Toast.LENGTH_LONG,
             ).show()
+            if (release.mandatory && !isFinishing && !isDestroyed) {
+                showOtaAvailableDialog(release)
+            }
             return@launch
         }
-        launchInPlaceApkInstaller(apkFile)
+        if (!isFinishing && !isDestroyed) {
+            launchInPlaceApkInstaller(apkFile)
+        }
     }
     otaDownloadJob = job
 }
@@ -440,15 +473,31 @@ private suspend fun MainActivity.downloadApkToCache(
     release: OtaRelease,
     onProgress: (downloaded: Long, total: Long) -> Unit,
 ): File = withContext(Dispatchers.IO) {
+    val expectedSha = release.sha256?.trim()?.lowercase()
+    if (!isValidSha256Hex(expectedSha)) {
+        error("Checksum SHA-256 rilis tidak valid.")
+    }
+    val trustedHost = runCatching { URL(SupabaseRepository.baseUrl).host }.getOrDefault("")
+    if (!isTrustedOtaUrl(release.apkUrl, trustedHost)) {
+        error("URL APK tidak berasal dari server resmi HTTPS.")
+    }
+
     val dir = File(cacheDir, "updates").apply { mkdirs() }
-    dir.listFiles()?.forEach { old -> old.delete() }
+    val tempFile = File.createTempFile("jajanin-v${release.versionCode}-", ".apk.tmp", dir)
     val target = File(dir, "jajanin-v${release.versionCode}.apk")
 
-    var currentUrl = release.apkUrl
+    var currentUrl = release.apkUrl.trim()
     var redirects = 0
     lateinit var conn: HttpURLConnection
     while (true) {
-        conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+        ensureActive()
+        if (!isTrustedOtaUrl(currentUrl, trustedHost)) {
+            error("Redirect APK ditolak (bukan HTTPS server resmi).")
+        }
+        val parsedUrl = URL(currentUrl)
+        conn = (parsedUrl.openConnection() as? HttpURLConnection)
+            ?: error("Koneksi HTTP tidak valid.")
+        conn.apply {
             requestMethod = "GET"
             instanceFollowRedirects = false
             connectTimeout = 15_000
@@ -461,7 +510,7 @@ private suspend fun MainActivity.downloadApkToCache(
             if (next.isNullOrBlank() || redirects >= 5) {
                 error("Terlalu banyak redirect saat mengunduh APK")
             }
-            currentUrl = next
+            currentUrl = URL(parsedUrl, next).toString()
             redirects++
             continue
         }
@@ -478,9 +527,10 @@ private suspend fun MainActivity.downloadApkToCache(
         var downloaded = 0L
         val buffer = ByteArray(16 * 1024)
         conn.inputStream.use { input ->
-            FileOutputStream(target).use { output ->
+            FileOutputStream(tempFile).use { output ->
                 var lastReportAt = 0L
                 while (true) {
+                    ensureActive()
                     val read = input.read(buffer)
                     if (read <= 0) break
                     output.write(buffer, 0, read)
@@ -494,19 +544,28 @@ private suspend fun MainActivity.downloadApkToCache(
                 }
             }
         }
-        if (target.length() < 100_000L) {
-            target.delete()
-            error("File APK tidak valid (${target.length()} bytes)")
+        val sizeBytes = tempFile.length()
+        if (sizeBytes < 100_000L) {
+            tempFile.delete()
+            error("File APK tidak valid ($sizeBytes bytes)")
         }
-        val expectedSha = release.sha256?.trim()?.lowercase()?.takeIf { it.length == 64 }
-        if (expectedSha != null) {
-            val actualSha = digest.digest().joinToString("") { "%02x".format(it) }
-            if (actualSha != expectedSha) {
-                target.delete()
-                error("Checksum APK tidak cocok")
-            }
+        val actualSha = digest.digest().joinToString("") { "%02x".format(it) }
+        if (!actualSha.equals(expectedSha, ignoreCase = true)) {
+            tempFile.delete()
+            error("Checksum APK tidak cocok")
+        }
+        dir.listFiles()?.forEach { old ->
+            if (old != tempFile && old.name.endsWith(".apk")) old.delete()
+        }
+        if (target.exists()) target.delete()
+        if (!tempFile.renameTo(target)) {
+            tempFile.copyTo(target, overwrite = true)
+            tempFile.delete()
         }
         target
+    } catch (t: Throwable) {
+        tempFile.delete()
+        throw t
     } finally {
         conn.disconnect()
     }
@@ -533,8 +592,8 @@ internal fun MainActivity.showDevOtaPublishForm() {
         setHintTextColor(mutedColor())
     }
     val nameField = EditText(this).apply {
-        hint = "Version Name (misal 1.1)"
-        setText("1.${BuildConfig.VERSION_CODE}")
+        hint = "Version Name (misal 2.43)"
+        setText(BuildConfig.VERSION_NAME)
         setTextColor(inkColor())
         setHintTextColor(mutedColor())
     }
@@ -595,14 +654,10 @@ internal fun MainActivity.showDevOtaPublishForm() {
 internal fun MainActivity.publishOtaApkFromUri(uri: Uri) {
     val draft = pendingOtaPublishDraft ?: return
     pendingOtaPublishDraft = null
-    val jwt = SupabaseRepository.currentAccessToken()
-    if (jwt.isNullOrBlank()) {
-        Toast.makeText(this, "Sesi tidak ditemukan. Masuk ulang sebagai developer.", Toast.LENGTH_SHORT).show()
-        return
-    }
     Toast.makeText(this, "Mengunggah APK v${draft.versionName}...", Toast.LENGTH_SHORT).show()
     authScope.launch {
         val result = runCatching {
+            val (jwt, uid) = SupabaseRepository.requireFreshSessionAuth()
             withContext(Dispatchers.IO) {
                 val apkBytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
                     ?: error("Gagal membaca file APK")
@@ -622,12 +677,15 @@ internal fun MainActivity.publishOtaApkFromUri(uri: Uri) {
                     setRequestProperty("Content-Type", "application/vnd.android.package-archive")
                     setRequestProperty("x-upsert", "true")
                 }
-                upConn.outputStream.use { it.write(apkBytes) }
-                val upCode = upConn.responseCode
-                val upBody = (if (upCode in 200..299) upConn.inputStream else upConn.errorStream)
-                    ?.bufferedReader()?.readText().orEmpty()
-                upConn.disconnect()
-                if (upCode !in 200..299) error("Upload gagal (HTTP $upCode): ${upBody.take(120)}")
+                try {
+                    upConn.outputStream.use { it.write(apkBytes) }
+                    val upCode = upConn.responseCode
+                    val upBody = (if (upCode in 200..299) upConn.inputStream else upConn.errorStream)
+                        ?.bufferedReader()?.readText().orEmpty()
+                    if (upCode !in 200..299) error("Upload gagal (HTTP $upCode): ${upBody.take(120)}")
+                } finally {
+                    upConn.disconnect()
+                }
 
                 val publicUrl = "${SupabaseRepository.baseUrl}/storage/v1/object/public/app-updates/$objectName"
                 val payload = otaJson.encodeToString(
@@ -638,7 +696,7 @@ internal fun MainActivity.publishOtaApkFromUri(uri: Uri) {
                         changelog = draft.changelog,
                         mandatory = draft.mandatory,
                         sha256 = sha256,
-                        createdBy = SupabaseRepository.currentUid(),
+                        createdBy = uid,
                     ),
                 )
                 val postConn = (URL("${SupabaseRepository.baseUrl}/rest/v1/app_releases").openConnection() as HttpURLConnection).apply {
@@ -651,12 +709,15 @@ internal fun MainActivity.publishOtaApkFromUri(uri: Uri) {
                     setRequestProperty("Content-Type", "application/json")
                     setRequestProperty("Prefer", "return=minimal")
                 }
-                postConn.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
-                val postCode = postConn.responseCode
-                val postBody = (if (postCode in 200..299) postConn.inputStream else postConn.errorStream)
-                    ?.bufferedReader()?.readText().orEmpty()
-                postConn.disconnect()
-                if (postCode !in 200..299) error("Simpan metadata gagal (HTTP $postCode): ${postBody.take(120)}")
+                try {
+                    postConn.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
+                    val postCode = postConn.responseCode
+                    val postBody = (if (postCode in 200..299) postConn.inputStream else postConn.errorStream)
+                        ?.bufferedReader()?.readText().orEmpty()
+                    if (postCode !in 200..299) error("Simpan metadata gagal (HTTP $postCode): ${postBody.take(120)}")
+                } finally {
+                    postConn.disconnect()
+                }
             }
         }
         result.onSuccess {

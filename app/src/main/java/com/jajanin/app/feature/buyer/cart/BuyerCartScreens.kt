@@ -260,7 +260,9 @@ internal fun JajaninView.drawCheckout(c: Canvas, w: Float, h: Float) {
 
         val slot = checkoutPoSlots[chosenPoDate]
         val quotaInfo = when {
-            slot != null && slot.quota != null -> " · Sisa ${slot.remaining ?: 0}/${slot.quota} porsi"
+            slot != null && slot.closed -> " · ${slot.closeReason ?: "KUOTA PO HABIS"}"
+            slot != null && slot.quota != null -> " · Terjual ${slot.paidQty} · Sisa ${slot.remaining ?: 0}/${slot.quota} porsi"
+            slot != null && slot.remaining != null -> " · Sisa ${slot.remaining} porsi"
             lines.any { it.first.poDailyQuota != null } -> {
                 val q = lines.mapNotNull { it.first.poDailyQuota }.minOrNull()
                 if (q != null) " · Kuota $q/hari" else ""
@@ -268,7 +270,16 @@ internal fun JajaninView.drawCheckout(c: Canvas, w: Float, h: Float) {
             else -> ""
         }
         val metaLine = "Tutup H-1 ${minCutoffHour}:00 WIB$quotaInfo"
-        kit.textEllipsized(c, metaLine, 32f, y + 59f, 232f, 9.5f, kit.muted, true)
+        kit.textEllipsized(
+            c,
+            metaLine,
+            32f,
+            y + 59f,
+            232f,
+            9.5f,
+            if (slot?.closed == true) kit.danger else kit.muted,
+            true,
+        )
 
         val calPill = RectF(272f, y + 22f, 360f, y + 52f)
         kit.rounded(c, calPill, kit.card, 8f, poAccent)
@@ -408,12 +419,40 @@ internal fun JajaninView.drawCheckout(c: Canvas, w: Float, h: Float) {
 
     header(c, "Checkout")
 
+    // Evaluasi status ketersediaan stok & kuota PO aktual untuk seluruh isi keranjang
+    val groupedQty = checkoutLines.groupBy { it.product.id }.mapValues { (_, items) -> items.sumOf { it.qty } }
+    val activeSlot = if (activeMode == "pre_order") checkoutPoSlots[chosenPoDate] else null
+    val checkoutBlockReason: String? = run {
+        for ((pid, reqQty) in groupedQty) {
+            val prod = checkoutLines.first { it.product.id == pid }.product
+            val inv = catalogInventory[pid]
+            if (prod.isSoldOut(inv)) return@run "HABIS · ${prod.name}"
+            val avail = prod.effectiveAvailableStock(inv)
+            if (avail != null && reqQty > avail) return@run "Stok ${prod.name} tersisa $avail"
+            if (activeMode == "pre_order") {
+                if (activeSlot != null && activeSlot.closed) {
+                    return@run activeSlot.closeReason?.uppercase() ?: "KUOTA PO HABIS"
+                }
+                if (activeSlot?.remaining != null && reqQty > activeSlot.remaining) {
+                    return@run "Sisa kuota PO hanya ${activeSlot.remaining} porsi"
+                }
+                if (prod.isPoQuotaExhausted(inv) && activeSlot == null) {
+                    return@run "KUOTA PO HABIS"
+                }
+            }
+        }
+        null
+    }
+
     kit.rect(c, 0f, h - 84f, w, h, kit.bg)
     kit.line(c, 20f, h - 84f, 370f, h - 84f, kit.divider)
     val cta = RectF(20f, h - 72f, 370f, h - 18f)
     if (placingOrder) {
         kit.rounded(c, cta, kit.muted, 14f)
         kit.centerText(c, "Membuat pesanan...", cta, 14f, Color.WHITE, true)
+    } else if (checkoutBlockReason != null) {
+        kit.rounded(c, cta, kit.dangerBorder, 14f, kit.danger)
+        kit.centerText(c, checkoutBlockReason, cta, 13f, kit.danger, true)
     } else {
         val activeMethod = if (poRequiresQris || checkoutPayment == "qris") "qris" else "cash"
         val prefix = if (activeMode == "pre_order") "Buat Pre-Order" else "Buat pesanan"
@@ -572,16 +611,24 @@ internal fun JajaninView.drawPayment(c: Canvas, w: Float, h: Float) {
 }
 
 internal fun JajaninView.drawProductDetail(c: Canvas, w: Float, h: Float) {
-    val product = selectedProduct ?: run { goBack(); return }
+    val rawSelected = selectedProduct ?: run { goBack(); return }
+    val product = products.firstOrNull { it.id == rawSelected.id }
+        ?: storeProfileProducts.firstOrNull { it.id == rawSelected.id }
+        ?: rawSelected
     c.drawColor(kit.bg)
     val off = -scroll
     val footerH = 64f
     val bodyBottom = h - footerH
-    val available = product.available && (product.stock == null || product.stock > 0)
     val stallId = product.stallId?.takeIf { it.isNotBlank() }
     val storeSummary = stallId?.let { storeDirectoryById[it] }
     val storeDetail = storeProfileDetail?.takeIf { it.id == stallId }
-    val soldQty = topSellingStats[product.id]?.totalQty
+    val storeOpen = storeSummary?.isOpen ?: storeDetail?.isOpen ?: true
+    val prodInv = catalogInventory[product.id]
+    val unavailBadge = product.buyerUnavailableBadge(prodInv, storeOpen)
+    val available = unavailBadge == null
+    val liveStock = product.effectiveAvailableStock(prodInv)
+    val soldQty = prodInv?.soldStock?.takeIf { it > 0 }
+        ?: topSellingStats[product.id]?.totalQty
         ?: topSellingStats[product.name.trim().lowercase()]?.totalQty
         ?: 0
     val isFav = favoriteIds.contains(product.id)
@@ -636,18 +683,20 @@ internal fun JajaninView.drawProductDetail(c: Canvas, w: Float, h: Float) {
         bounds.putVisible("detailPhotoNext", nextBtn, topLimit = bodyHitTop, bottomLimit = bodyBottom)
     }
 
-    // Bottom-right translucent badge on hero ("1/5" when multi-photo, else category · stock)
+    // Bottom-right translucent badge on hero ("1/5" when multi-photo, else category · stock / HABIS)
     val catText = if (normalizeCategory(product.category) == "Food") "Makanan" else "Minuman"
-    val heroTagText = if (photos.size > 1) {
+    val heroTagText = if (!available) {
+        unavailBadge ?: "HABIS"
+    } else if (photos.size > 1) {
         "${safePhotoIdx + 1}/${photos.size}"
-    } else if (available) {
-        if (product.stock != null) "$catText · Stok ${product.stock}" else "$catText · Tersedia"
+    } else if (liveStock != null) {
+        "$catText · Stok $liveStock"
     } else {
-        "Stok Habis"
+        "$catText · Tersedia"
     }
     val heroTagW = (kit.measure(heroTagText, 10.5f, true) + 20f).coerceAtLeast(42f)
     val heroTagRect = RectF(w - heroTagW - 14f, heroRect.bottom - 34f, w - 14f, heroRect.bottom - 12f)
-    kit.rounded(c, heroTagRect, Color.argb(175, 14, 19, 32), 11f)
+    kit.rounded(c, heroTagRect, if (!available) Color.argb(225, 220, 38, 38) else Color.argb(175, 14, 19, 32), 11f)
     kit.centerText(c, heroTagText, heroTagRect, 10.5f, Color.WHITE, true)
 
     var curY = heroRect.bottom
@@ -740,8 +789,16 @@ internal fun JajaninView.drawProductDetail(c: Canvas, w: Float, h: Float) {
     val poRuleLine = if (product.allowsNextDay) {
         buildList {
             if (poSummary.isNotBlank()) add("PO: $poSummary")
+            val poQuota = prodInv?.poQuota ?: product.poDailyQuota
+            val poRem = prodInv?.poRemaining
+            val poSold = prodInv?.poSoldQty ?: 0
+            when {
+                poRem != null && poRem <= 0 -> add("KUOTA PO HABIS")
+                poQuota != null && poRem != null -> add("Kuota $poQuota · Terjual $poSold · Sisa $poRem")
+                poRem != null -> add("Sisa PO $poRem")
+                poQuota != null -> add("Kuota $poQuota/hari")
+            }
             add("Tutup H-1 ${product.poCutoffHour}:00")
-            product.poDailyQuota?.let { add("Kuota $it/hari") }
             if (product.poRequireQris) add("Wajib Midtrans")
         }.joinToString(" · ")
     } else {
@@ -797,8 +854,10 @@ internal fun JajaninView.drawProductDetail(c: Canvas, w: Float, h: Float) {
         if (available) kit.success else kit.danger,
     )
     val stockHeadline = when {
-        !available -> "Stok sedang habis"
-        product.stock != null -> "Tersedia · Sisa stok ${product.stock} porsi"
+        unavailBadge == "KUOTA PO HABIS" -> "KUOTA PO HABIS"
+        unavailBadge == "TUTUP" -> "Warung sedang tutup"
+        !available -> "HABIS · Stok sedang habis"
+        liveStock != null -> "Tersedia · Sisa stok $liveStock porsi"
         else -> "Tersedia untuk dipesan"
     }
     kit.textEllipsized(c, stockHeadline, 48f, curY + 14f, 324f, 13f, if (available) kit.ink else kit.danger, true)
@@ -1011,7 +1070,7 @@ internal fun JajaninView.drawProductDetail(c: Canvas, w: Float, h: Float) {
         kit.centerText(c, formatRupiah(product.priceIdr), RectF(buyRect.left, barTop + 34f, buyRect.right, h - 7f), 11.5f, Color.argb(230, 255, 255, 255), true)
         bounds["detailOpenSheet:buy"] = buyRect
     } else {
-        kit.centerText(c, "Stok Habis", buyRect, 14f, Color.WHITE, true)
+        kit.centerText(c, unavailBadge ?: "HABIS", buyRect, 14f, Color.WHITE, true)
     }
 
     // 10. Bottom Sheet Variant & Quantity Picker (Foto 3 — triggered by Keranjang / Beli Sekarang / Variasi)

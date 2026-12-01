@@ -72,7 +72,7 @@ internal fun formatChatPreviewBody(rawBody: String, messageType: String): String
                 val codePart = parsed.pickupCode.takeIf { it.isNotBlank() }?.let { "#$it " }.orEmpty()
                 "[Pesanan $codePart] $summary".replace(" ]", "]")
             } else {
-                clean
+                "[Rincian Pesanan]"
             }
         }
         "product_card" -> {
@@ -85,7 +85,7 @@ internal fun formatChatPreviewBody(rawBody: String, messageType: String): String
                     "[Tanya Produk] $label"
                 }
             } else {
-                clean
+                "[Info Produk]"
             }
         }
         else -> clean
@@ -281,7 +281,6 @@ internal data class ConversationSummary(
     val sortTimestamp: String
         get() = lastMessageAt?.takeIf { it.isNotBlank() }
             ?: lastMessageCreatedAt.takeIf { it.isNotBlank() }
-            ?: updatedAt.takeIf { it.isNotBlank() }
             ?: createdAt
 }
 
@@ -302,7 +301,6 @@ internal data class ChatMessage(
 internal fun ConversationSummaryDto.toDomain(): ConversationSummary {
     val effectiveTime = lastMessage?.createdAt?.takeIf { it.isNotBlank() }
         ?: lastMessageAt?.takeIf { it.isNotBlank() }
-        ?: updatedAt.takeIf { it.isNotBlank() }
         ?: createdAt
     val rawLastType = lastMessage?.messageType.orEmpty().ifBlank { "text" }
     val cleanLastBody = formatChatPreviewBody(lastMessage?.body.orEmpty(), rawLastType)

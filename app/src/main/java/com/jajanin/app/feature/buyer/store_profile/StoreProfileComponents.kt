@@ -272,15 +272,19 @@ internal object StoreProfileComponents {
             val imgRect = RectF(left + 1f, cardTop + 1f, card.right - 1f, cardTop + photoH)
             view.drawProductImage(c, product, imgRect, 9f)
 
-            val itemAvail = storeOpen && product.available && (product.stock == null || product.stock > 0)
-            if (!product.available || (product.stock != null && product.stock <= 0)) {
-                val tag = RectF(left + 7f, cardTop + 7f, left + 58f, cardTop + 26f)
-                kit.rounded(c, tag, Color.argb(205, 20, 25, 40), 6f)
-                kit.centerText(c, "Habis", tag, 9.5f, Color.WHITE, true)
-            } else if (product.stock != null && product.stock <= 5) {
+            val prodInv = view.catalogInventory[product.id]
+            val unavailBadge = product.buyerUnavailableBadge(prodInv, storeOpen)
+            val itemAvail = unavailBadge == null
+            val liveStock = product.effectiveAvailableStock(prodInv)
+            if (unavailBadge != null && unavailBadge != "TUTUP") {
+                val bw = (kit.measure(unavailBadge, 9f, true) + 14f).coerceAtMost(tileW - 14f)
+                val tag = RectF(left + 7f, cardTop + 7f, left + 7f + bw, cardTop + 26f)
+                kit.rounded(c, tag, Color.argb(220, 220, 38, 38), 6f)
+                kit.centerText(c, unavailBadge, tag, 9f, Color.WHITE, true)
+            } else if (liveStock != null && liveStock <= 5 && liveStock > 0) {
                 val tag = RectF(left + 7f, cardTop + 7f, left + 68f, cardTop + 26f)
                 kit.rounded(c, tag, Color.argb(205, 20, 25, 40), 6f)
-                kit.centerText(c, "Sisa ${product.stock}", tag, 9.5f, Color.WHITE, true)
+                kit.centerText(c, "Sisa $liveStock", tag, 9.5f, Color.WHITE, true)
             }
 
             // Schedule pill on bottom-left of photo
@@ -319,8 +323,8 @@ internal object StoreProfileComponents {
                     view.bounds.putVisible("add:${product.id}", addBtn, topLimit = topLimit, bottomLimit = bottomLimit)
                 }
             } else {
-                val closedTxt = if (!storeOpen) "Tutup" else "Habis"
-                kit.textRight(c, closedTxt, card.right - 10f, cardTop + tileH - 13f, 58f, 10f, kit.muted, true)
+                val closedTxt = unavailBadge ?: "HABIS"
+                kit.textRight(c, closedTxt, card.right - 10f, cardTop + tileH - 13f, 84f, 9.5f, kit.danger, true)
             }
 
             // Tap upper area of card to inspect Product Detail

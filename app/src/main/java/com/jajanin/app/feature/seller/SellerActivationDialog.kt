@@ -35,6 +35,10 @@ internal fun MainActivity.switchToSellerMode() {
         showAuthForm(false)
         return
     }
+    if (ui.myAccountStatus == "suspended") {
+        Toast.makeText(this, "Akun ditangguhkan. Tidak dapat membuka Mode Penjual.", Toast.LENGTH_LONG).show()
+        return
+    }
     if (!ui.myIsSellerVerified) {
         showSellerOtpActivationDialog()
         return
@@ -56,6 +60,9 @@ internal fun MainActivity.switchToSellerMode() {
 
 /** Beralih dari Mode Penjual kembali ke Mode Pembeli (1 akun dual-mode). */
 internal fun MainActivity.switchToBuyerMode() {
+    adminObserver?.close()
+    adminObserver = null
+    adminRefreshJob?.cancel()
     ui.myRole = "buyer"
     ui.isSellerProfile = false
     ui.tab = "Home"
@@ -70,11 +77,17 @@ internal fun MainActivity.switchToBuyerMode() {
     Toast.makeText(this, "Beralih ke Mode Pembeli", Toast.LENGTH_SHORT).show()
 }
 
+private val WA_MOBILE_REGEX = Regex("^\\+628[0-9]{7,13}$")
+
 /**
  * Dialog aktivasi mandiri Mode Penjual dengan verifikasi Email OTP 6 digit
  * + wajib isi Nomor WhatsApp aktif & Nama Warung (tanpa perlu menghubungi developer).
  */
 internal fun MainActivity.showSellerOtpActivationDialog() {
+    if (ui.myAccountStatus == "suspended") {
+        Toast.makeText(this, "Akun ditangguhkan. Tidak dapat mengaktifkan Mode Penjual.", Toast.LENGTH_LONG).show()
+        return
+    }
     val self = this
     val kit = ui.kit
     val d = resources.displayMetrics.density
@@ -92,6 +105,7 @@ internal fun MainActivity.showSellerOtpActivationDialog() {
 
     var otpProvider = "supabase_auth"
     var otpRequested = false
+    var lastOtpSentAtMs = 0L
     var busy = false
 
     val scroll = ScrollView(this)
@@ -234,8 +248,21 @@ internal fun MainActivity.showSellerOtpActivationDialog() {
         typeface = Typeface.DEFAULT_BOLD
         gravity = Gravity.CENTER
         setPadding(dp(12), dp(12), dp(12), dp(4))
-        setOnClickListener { dialog.dismiss() }
+        setOnClickListener { if (!busy) dialog.dismiss() }
     }
+
+    emailInput.addTextChangedListener(object : android.text.TextWatcher {
+        override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+        override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+        override fun afterTextChanged(s: android.text.Editable?) {
+            if (otpRequested) {
+                otpRequested = false
+                lastOtpSentAtMs = 0L
+                otpInput.setText("")
+                requestOtpBtn.text = "Kirim Kode OTP ke Email"
+            }
+        }
+    })
 
     root.addView(emailInput)
     root.addView(stallInput)
@@ -256,9 +283,15 @@ internal fun MainActivity.showSellerOtpActivationDialog() {
 
     fun updateBusy(loading: Boolean, actionLabel: String? = null) {
         busy = loading
+        dialog.setCancelable(!loading)
+        dialog.setCanceledOnTouchOutside(!loading)
         requestOtpBtn.isEnabled = !loading
         verifyBtn.isEnabled = !loading
+        cancelBtn.isEnabled = !loading
         emailInput.isEnabled = !loading
+        stallInput.isEnabled = !loading
+        phoneInput.isEnabled = !loading
+        otpInput.isEnabled = !loading
         requestOtpBtn.text = when {
             loading && actionLabel == "sending" -> "Mengirim OTP..."
             otpRequested -> "Kirim Ulang Kode OTP ke Email"
@@ -273,6 +306,7 @@ internal fun MainActivity.showSellerOtpActivationDialog() {
         val emailVal = emailInput.text.toString().trim().lowercase()
         val stallVal = stallInput.text.toString().trim()
         val phoneVal = phoneInput.text.toString().trim()
+        val normalizedPhone = PhoneRepository.normalizePhone(phoneVal)
         if (!android.util.Patterns.EMAIL_ADDRESS.matcher(emailVal).matches() || emailVal.endsWith("@siswa.jajanin.app")) {
             showStatus("Masukkan email aktif valid (mis. Gmail) untuk menerima kode OTP.", true)
             return
@@ -281,8 +315,14 @@ internal fun MainActivity.showSellerOtpActivationDialog() {
             showStatus("Nama warung minimal 3 karakter.", true)
             return
         }
-        if (PhoneRepository.normalizePhone(phoneVal) == null) {
-            showStatus("Nomor WhatsApp aktif wajib diisi (cth. 0812xxxxxxx).", true)
+        if (normalizedPhone == null || !WA_MOBILE_REGEX.matches(normalizedPhone)) {
+            showStatus("Nomor WhatsApp aktif wajib format seluler (cth. 0812xxxxxxx).", true)
+            return
+        }
+        val elapsedSec = (android.os.SystemClock.elapsedRealtime() - lastOtpSentAtMs) / 1000L
+        if (lastOtpSentAtMs > 0L && elapsedSec < 55L) {
+            val waitSec = 55L - elapsedSec
+            showStatus("Tunggu $waitSec detik sebelum mengirim ulang kode OTP.", true)
             return
         }
         updateBusy(true, "sending")
@@ -291,6 +331,7 @@ internal fun MainActivity.showSellerOtpActivationDialog() {
                 val res = SupabaseRepository.requestSellerEmailOtp(emailVal)
                 otpProvider = res.provider
                 otpRequested = true
+                lastOtpSentAtMs = android.os.SystemClock.elapsedRealtime()
                 otpContainer.background = rounded(kit.tint, 12f, kit.blue)
                 showStatus(res.message, false)
                 updateBusy(false)
@@ -304,10 +345,15 @@ internal fun MainActivity.showSellerOtpActivationDialog() {
 
     fun verifyOtpFlow() {
         if (busy) return
+        if (!otpRequested) {
+            showStatus("Kirim kode OTP ke email terlebih dahulu sebelum memverifikasi.", true)
+            return
+        }
         val emailVal = emailInput.text.toString().trim().lowercase()
         val codeVal = otpInput.text.toString().filter(Char::isDigit).trim()
         val stallVal = stallInput.text.toString().trim()
         val phoneVal = phoneInput.text.toString().trim()
+        val normalizedPhone = PhoneRepository.normalizePhone(phoneVal)
         if (!android.util.Patterns.EMAIL_ADDRESS.matcher(emailVal).matches() || emailVal.endsWith("@siswa.jajanin.app")) {
             showStatus("Masukkan email aktif valid terlebih dahulu.", true)
             return
@@ -321,25 +367,26 @@ internal fun MainActivity.showSellerOtpActivationDialog() {
             showStatus("Nama warung minimal 3 karakter.", true)
             return
         }
-        if (PhoneRepository.normalizePhone(phoneVal) == null) {
-            showStatus("Nomor WhatsApp aktif wajib valid.", true)
+        if (normalizedPhone == null || !WA_MOBILE_REGEX.matches(normalizedPhone)) {
+            showStatus("Nomor WhatsApp aktif wajib format seluler (cth. 0812xxxxxxx).", true)
             return
         }
         updateBusy(true, "verifying")
         authScope.launch {
             try {
-                SupabaseRepository.verifySellerEmailOtpAndActivate(
+                val returnedStallId = SupabaseRepository.verifySellerEmailOtpAndActivate(
                     provider = otpProvider,
                     email = emailVal,
                     code = codeVal,
                     stallName = stallVal,
-                    phone = phoneVal,
+                    phone = normalizedPhone,
                     room = "",
                 )
                 ui.myIsSellerVerified = true
                 ui.mySellerVerifiedEmail = emailVal
+                returnedStallId?.takeIf { it.isNotBlank() }?.let { ui.myStallId = it }
                 ui.myStallName = stallVal
-                PhoneRepository.normalizePhone(phoneVal)?.let { ui.myPhone = it }
+                ui.myPhone = normalizedPhone
                 dialog.dismiss()
                 Toast.makeText(self, "Mode Penjual aktif! Selamat berjualan.", Toast.LENGTH_LONG).show()
                 switchToSellerMode()

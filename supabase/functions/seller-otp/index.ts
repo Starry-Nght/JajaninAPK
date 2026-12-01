@@ -16,7 +16,7 @@ async function edgeConfig(
 ): Promise<string> {
   const { data, error } = await db.rpc("edge_config", { p_key: key });
   if (error) return "";
-  return typeof data === "string" ? data : "";
+  return typeof data === "string" ? data.trim() : "";
 }
 
 async function sha256Hex(value: string): Promise<string> {
@@ -25,6 +25,15 @@ async function sha256Hex(value: string): Promise<string> {
   return Array.from(new Uint8Array(hash))
     .map((b) => b.toString(16).padStart(2, "0"))
     .join("");
+}
+
+function timingSafeEqualStr(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
 }
 
 function generateSixDigitOtp(): string {
@@ -75,7 +84,16 @@ Deno.serve(async (req) => {
     return json({ error: "Akun ditangguhkan." }, 403);
   }
 
-  let body: {
+  let parsed: unknown;
+  try {
+    parsed = await req.json();
+  } catch {
+    return json({ error: "Format permintaan tidak valid." }, 400);
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return json({ error: "Format permintaan tidak valid." }, 400);
+  }
+  const body = parsed as {
     action?: string;
     email?: string;
     code?: string;
@@ -83,11 +101,6 @@ Deno.serve(async (req) => {
     phone?: string;
     room?: string;
   };
-  try {
-    body = await req.json();
-  } catch {
-    return json({ error: "Format permintaan tidak valid." }, 400);
-  }
 
   const action = String(body.action ?? "").trim().toLowerCase();
   const cleanEmail = String(body.email ?? "").trim().toLowerCase();
@@ -99,9 +112,9 @@ Deno.serve(async (req) => {
   }
 
   if (action === "request") {
-    const resendKey = Deno.env.get("RESEND_API_KEY") || await edgeConfig(db, "resend_api_key");
+    const resendKey = (Deno.env.get("RESEND_API_KEY") ?? "").trim() ||
+      await edgeConfig(db, "resend_api_key");
     if (!resendKey) {
-      // Fallback ke built-in Email OTP Supabase Auth di client
       return json({
         ok: true,
         provider: "supabase_auth",
@@ -109,61 +122,93 @@ Deno.serve(async (req) => {
       });
     }
 
-    // Rate-limit: 1 OTP per 55 detik
+    // Rate-limit: 1 OTP per 55 detik & maks 5 OTP per jam
     const cutoffIso = new Date(Date.now() - 55_000).toISOString();
-    const { data: recent } = await db
-      .from("seller_email_otps")
-      .select("id")
-      .eq("user_id", userId)
-      .gte("created_at", cutoffIso)
-      .limit(1);
+    const hourCutoffIso = new Date(Date.now() - 3600_000).toISOString();
+    const [{ data: recent }, { count: hourCount }] = await Promise.all([
+      db
+        .from("seller_email_otps")
+        .select("id")
+        .eq("user_id", userId)
+        .gte("created_at", cutoffIso)
+        .limit(1),
+      db
+        .from("seller_email_otps")
+        .select("id", { count: "exact", head: true })
+        .eq("user_id", userId)
+        .gte("created_at", hourCutoffIso),
+    ]);
     if (recent && recent.length > 0) {
       return json({ error: "Tunggu 1 menit sebelum meminta kode OTP baru." }, 429);
     }
+    if ((hourCount ?? 0) >= 5) {
+      return json({ error: "Batas permintaan OTP per jam tercapai. Coba lagi nanti." }, 429);
+    }
+
+    // Invalidate any prior unconsumed OTPs for this user so older OTPs cannot be replayed
+    await db
+      .from("seller_email_otps")
+      .update({ consumed_at: new Date().toISOString() })
+      .eq("user_id", userId)
+      .is("consumed_at", null);
 
     const otp = generateSixDigitOtp();
     const codeHash = await sha256Hex(`${userId}:${cleanEmail}:${otp}`);
     const expiresAt = new Date(Date.now() + 10 * 60_000).toISOString();
 
-    const { error: insertErr } = await db.from("seller_email_otps").insert({
-      user_id: userId,
-      email: cleanEmail,
-      code_hash: codeHash,
-      expires_at: expiresAt,
-    });
-    if (insertErr) {
+    const { data: insertedOtp, error: insertErr } = await db
+      .from("seller_email_otps")
+      .insert({
+        user_id: userId,
+        email: cleanEmail,
+        code_hash: codeHash,
+        expires_at: expiresAt,
+      })
+      .select("id")
+      .single();
+    if (insertErr || !insertedOtp) {
+      console.error("seller_email_otps insert failed:", insertErr?.message);
       return json({ error: "Gagal menyimpan kode OTP." }, 500);
     }
 
     const fromAddress =
-      Deno.env.get("RESEND_FROM_EMAIL") ||
+      (Deno.env.get("RESEND_FROM_EMAIL") ?? "").trim() ||
       await edgeConfig(db, "resend_from_email") ||
       "Jajanin <onboarding@resend.dev>";
 
-    const mailRes = await fetch("https://api.resend.com/emails", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${resendKey}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        from: fromAddress,
-        to: [cleanEmail],
-        subject: `Kode OTP Aktivasi Penjual Jajanin: ${otp}`,
-        html: `
-          <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; max-width: 460px; margin: 0 auto; padding: 24px; color: #1b2335;">
-            <h2 style="color: #0063d6; margin: 0 0 8px;">Aktivasi Mode Penjual Jajanin</h2>
-            <p style="margin: 0 0 18px; color: #556070;">Masukkan kode OTP 6 digit berikut di aplikasi Jajanin untuk membuka warungmu:</p>
-            <div style="font-size: 32px; font-weight: 700; letter-spacing: 8px; background: #eef5ff; color: #0063d6; padding: 16px 20px; border-radius: 12px; text-align: center;">${otp}</div>
-            <p style="margin: 18px 0 0; font-size: 12px; color: #707889;">Kode berlaku 10 menit. Jangan bagikan kode ini kepada siapa pun.</p>
-          </div>
-        `,
-      }),
-    });
+    let mailRes: Response;
+    try {
+      mailRes = await fetch("https://api.resend.com/emails", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${resendKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          from: fromAddress,
+          to: [cleanEmail],
+          subject: `Kode OTP Aktivasi Penjual Jajanin: ${otp}`,
+          html: `
+            <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; max-width: 460px; margin: 0 auto; padding: 24px; color: #1b2335;">
+              <h2 style="color: #0063d6; margin: 0 0 8px;">Aktivasi Mode Penjual Jajanin</h2>
+              <p style="margin: 0 0 18px; color: #556070;">Masukkan kode OTP 6 digit berikut di aplikasi Jajanin untuk membuka warungmu:</p>
+              <div style="font-size: 32px; font-weight: 700; letter-spacing: 8px; background: #eef5ff; color: #0063d6; padding: 16px 20px; border-radius: 12px; text-align: center;">${otp}</div>
+              <p style="margin: 18px 0 0; font-size: 12px; color: #707889;">Kode berlaku 10 menit. Jangan bagikan kode ini kepada siapa pun.</p>
+            </div>
+          `,
+        }),
+        signal: AbortSignal.timeout(10_000),
+      });
+    } catch (err) {
+      console.error("Resend network error:", err);
+      await db.from("seller_email_otps").delete().eq("id", insertedOtp.id);
+      return json({ error: "Gagal menghubungi layanan email OTP. Coba lagi." }, 502);
+    }
 
     if (!mailRes.ok) {
-      const errText = await mailRes.text();
+      const errText = await mailRes.text().catch(() => "");
       console.error("Resend error:", mailRes.status, errText);
+      await db.from("seller_email_otps").delete().eq("id", insertedOtp.id);
       return json({ error: "Gagal mengirim email OTP. Coba lagi beberapa saat." }, 502);
     }
 
@@ -178,7 +223,7 @@ Deno.serve(async (req) => {
     const cleanCode = String(body.code ?? "").replace(/[^0-9]/g, "").trim();
     const stallName = String(body.stall_name ?? "").trim();
     const rawPhone = String(body.phone ?? "").trim();
-    const room = String(body.room ?? "").trim();
+    const room = String(body.room ?? "").trim().slice(0, 80);
 
     if (cleanCode.length !== 6) {
       return json({ error: "Kode OTP harus 6 digit angka." }, 400);
@@ -193,7 +238,7 @@ Deno.serve(async (req) => {
 
     const { data: otpRow, error: otpErr } = await db
       .from("seller_email_otps")
-      .select("*")
+      .select("id, code_hash, expires_at, attempts")
       .eq("user_id", userId)
       .eq("email", cleanEmail)
       .is("consumed_at", null)
@@ -207,40 +252,55 @@ Deno.serve(async (req) => {
     if (new Date(otpRow.expires_at).getTime() < Date.now()) {
       return json({ error: "Kode OTP sudah kedaluwarsa. Minta kode baru." }, 400);
     }
-    if ((otpRow.attempts ?? 0) >= 5) {
+    const curAttempts = Number(otpRow.attempts ?? 0);
+    if (curAttempts >= 5) {
       return json({ error: "Terlalu banyak percobaan salah. Minta kode OTP baru." }, 429);
     }
 
     const expectedHash = await sha256Hex(`${userId}:${cleanEmail}:${cleanCode}`);
-    if (expectedHash !== otpRow.code_hash) {
+    if (!timingSafeEqualStr(expectedHash, String(otpRow.code_hash ?? ""))) {
+      // Optimistic CAS increment limits parallel brute-force races
+      const nextAttempts = curAttempts + 1;
       await db
         .from("seller_email_otps")
-        .update({ attempts: (otpRow.attempts ?? 0) + 1 })
-        .eq("id", otpRow.id);
+        .update({
+          attempts: nextAttempts,
+          ...(nextAttempts >= 5 ? { consumed_at: new Date().toISOString() } : {}),
+        })
+        .eq("id", otpRow.id)
+        .eq("attempts", curAttempts)
+        .is("consumed_at", null);
       return json({ error: "Kode OTP salah. Periksa kembali email kamu." }, 400);
     }
 
+    // Atomic single-use OTP consumption prevents concurrent replay / duplicate stall creation
+    const nowIso = new Date().toISOString();
+    const { data: consumedRow, error: consumeErr } = await db
+      .from("seller_email_otps")
+      .update({ consumed_at: nowIso })
+      .eq("id", otpRow.id)
+      .is("consumed_at", null)
+      .lt("attempts", 5)
+      .select("id")
+      .maybeSingle();
+
+    if (consumeErr || !consumedRow) {
+      return json({ error: "Kode OTP sudah digunakan atau kedaluwarsa. Minta kode baru." }, 400);
+    }
+
+    // Also invalidate any older unconsumed rows for this user
     await db
       .from("seller_email_otps")
-      .update({ consumed_at: new Date().toISOString() })
-      .eq("id", otpRow.id);
+      .update({ consumed_at: nowIso })
+      .eq("user_id", userId)
+      .is("consumed_at", null);
 
-    await db.from("profile_phones").upsert(
-      { user_id: userId, phone: normalizedPhone, updated_at: new Date().toISOString() },
+    const { error: phoneErr } = await db.from("profile_phones").upsert(
+      { user_id: userId, phone: normalizedPhone, updated_at: nowIso },
       { onConflict: "user_id" },
     );
-
-    const { error: profUpdateErr } = await db
-      .from("profiles")
-      .update({
-        is_seller_verified: true,
-        seller_verified_email: cleanEmail,
-        seller_verified_at: new Date().toISOString(),
-      })
-      .eq("id", userId);
-
-    if (profUpdateErr) {
-      return json({ error: `Gagal mengaktifkan profil penjual: ${profUpdateErr.message}` }, 500);
+    if (phoneErr) {
+      console.warn("seller-otp profile_phones upsert warning:", phoneErr.message);
     }
 
     const { data: existingStall } = await db
@@ -258,18 +318,19 @@ Deno.serve(async (req) => {
         .insert({
           owner_id: userId,
           name: stallName,
-          description: `[Telp:${normalizedPhone}]`,
+          description: `HP: ${normalizedPhone}`,
           location: room || "Kantin Sekolah",
           is_open: true,
         })
         .select("id")
         .single();
-      if (stallErr) {
-        return json({ error: `Gagal membuat warung: ${stallErr.message}` }, 500);
+      if (stallErr || !newStall) {
+        console.error("seller-otp stall insert failed:", stallErr?.message);
+        return json({ error: "Gagal membuat profil warung. Coba lagi." }, 500);
       }
       stallId = newStall.id;
     } else {
-      await db
+      const { error: stallUpdErr } = await db
         .from("stalls")
         .update({
           name: stallName,
@@ -277,6 +338,24 @@ Deno.serve(async (req) => {
           is_open: true,
         })
         .eq("id", stallId);
+      if (stallUpdErr) {
+        console.error("seller-otp stall update failed:", stallUpdErr.message);
+        return json({ error: "Gagal memperbarui profil warung. Coba lagi." }, 500);
+      }
+    }
+
+    const { error: profUpdateErr } = await db
+      .from("profiles")
+      .update({
+        is_seller_verified: true,
+        seller_verified_email: cleanEmail,
+        seller_verified_at: nowIso,
+      })
+      .eq("id", userId);
+
+    if (profUpdateErr) {
+      console.error("seller-otp profile update failed:", profUpdateErr.message);
+      return json({ error: "Gagal mengaktifkan profil penjual. Coba lagi." }, 500);
     }
 
     return json({

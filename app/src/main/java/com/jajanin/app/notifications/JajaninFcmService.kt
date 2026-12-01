@@ -5,6 +5,7 @@ import com.google.firebase.messaging.RemoteMessage
 import com.jajanin.app.data.repository.OrderRepository
 import com.jajanin.app.data.repository.SupabaseRepository
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 
 class JajaninFcmService : FirebaseMessagingService() {
 
@@ -13,7 +14,20 @@ class JajaninFcmService : FirebaseMessagingService() {
     }
 
     private fun handleMessage(message: RemoteMessage) {
+        if (!SupabaseRepository.isConfigured()) return
+        val activeUid = runBlocking {
+            withTimeoutOrNull(2_000L) {
+                SupabaseRepository.currentUid()
+                    ?: if (SupabaseRepository.awaitLoggedIn()) SupabaseRepository.currentUid() else null
+            }
+        }
+        if (activeUid.isNullOrBlank()) return
+
         val data = message.data
+        val intendedRecipient = data["recipient_user_id"]?.trim().orEmpty()
+        if (intendedRecipient.isNotEmpty() && !intendedRecipient.equals(activeUid, ignoreCase = true)) {
+            return
+        }
         val type = data["type"]?.trim()?.lowercase().orEmpty()
         val notifTitle = data["title"]?.takeIf { it.isNotBlank() }
             ?: message.notification?.title?.takeIf { it.isNotBlank() }
@@ -93,7 +107,7 @@ class JajaninFcmService : FirebaseMessagingService() {
             "seller_report_updated" -> {
                 val dedupKey = data["dedup_key"]?.takeIf { it.isNotBlank() }
                     ?: data["event_key"]?.takeIf { it.isNotBlank() }
-                    ?: "store:${System.currentTimeMillis() / 1000}"
+                    ?: "store:${message.messageId ?: "$type:${notifTitle.hashCode()}:${notifBody.hashCode()}"}"
                 val title = notifTitle ?: "Aktivitas Toko Jajanin"
                 val body = notifBody ?: "Ada pemberitahuan penting terkait toko atau akunmu."
                 NotificationHelper.showStoreActivity(
@@ -135,14 +149,17 @@ class JajaninFcmService : FirebaseMessagingService() {
         if (cleanToken.length < 20) return
         NotificationHelper.cacheFcmToken(applicationContext, cleanToken)
         runBlocking {
-            runCatching {
-                if (!SupabaseRepository.isConfigured()) return@runCatching
-                val (_, uid) = SupabaseRepository.requireFreshSessionAuth()
-                OrderRepository.registerDevice(
-                    userId = uid,
-                    fcmToken = cleanToken,
-                    deviceLabel = NotificationHelper.deviceLabel(),
-                )
+            withTimeoutOrNull(10_000L) {
+                runCatching {
+                    if (!SupabaseRepository.isConfigured()) return@runCatching
+                    if (!SupabaseRepository.awaitLoggedIn()) return@runCatching
+                    val (_, uid) = SupabaseRepository.requireFreshSessionAuth()
+                    OrderRepository.registerDevice(
+                        userId = uid,
+                        fcmToken = cleanToken,
+                        deviceLabel = NotificationHelper.deviceLabel(),
+                    )
+                }
             }
         }
     }

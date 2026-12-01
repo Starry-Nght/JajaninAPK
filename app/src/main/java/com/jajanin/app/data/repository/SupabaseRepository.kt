@@ -112,16 +112,16 @@ object SupabaseRepository {
         var session = client.auth.currentSessionOrNull()
         var token = session?.accessToken?.takeIf { it.isNotBlank() }
 
-        if (forceRefresh || token == null || isJwtExpiringSoon(token)) {
-            runCatching {
-                client.auth.refreshCurrentSession()
-            }
+        if (token == null) {
+            runCatching { client.auth.loadFromStorage(autoRefresh = true) }
             session = client.auth.currentSessionOrNull()
             token = session?.accessToken?.takeIf { it.isNotBlank() }
         }
 
-        if (token == null) {
-            runCatching { client.auth.loadFromStorage(autoRefresh = true) }
+        if (forceRefresh || token == null || isJwtExpiringSoon(token)) {
+            runCatching {
+                client.auth.refreshCurrentSession()
+            }
             session = client.auth.currentSessionOrNull()
             token = session?.accessToken?.takeIf { it.isNotBlank() }
         }
@@ -372,13 +372,31 @@ object SupabaseRepository {
         }
     }
 
-    /** Membaca profil & status verifikasi dual-mode (Buyer <-> Seller) pemilik sesi. */
-    internal suspend fun fetchMyAccountProfile(): AccountProfileRow? {
-        if (!hasSession()) return null
-        return runCatching {
-            client.postgrest.rpc("my_account_profile").decodeAsOrNull<AccountProfileRow>()
-        }.getOrNull()
+    internal sealed class AccountProfileLookup {
+        data class Found(val profile: AccountProfileRow) : AccountProfileLookup()
+        data object NotFound : AccountProfileLookup()
+        data class NetworkError(val error: Throwable) : AccountProfileLookup()
     }
+
+    /** Membaca profil & status verifikasi dual-mode (Buyer <-> Seller) pemilik sesi. */
+    internal suspend fun fetchMyAccountProfileResult(): AccountProfileLookup {
+        if (!hasSession()) return AccountProfileLookup.NotFound
+        return try {
+            val row = client.postgrest.rpc("my_account_profile").decodeAsOrNull<AccountProfileRow>()
+            if (row != null) AccountProfileLookup.Found(row) else AccountProfileLookup.NotFound
+        } catch (t: Throwable) {
+            val rest = t as? RestException
+            if (rest != null && (rest.statusCode == 401 || rest.statusCode == 403)) {
+                AccountProfileLookup.NotFound
+            } else {
+                AccountProfileLookup.NetworkError(t)
+            }
+        }
+    }
+
+    /** Membaca profil & status verifikasi dual-mode (Buyer <-> Seller) pemilik sesi. */
+    internal suspend fun fetchMyAccountProfile(): AccountProfileRow? =
+        (fetchMyAccountProfileResult() as? AccountProfileLookup.Found)?.profile
 
     /** Aktivasi akun baru berbasis NIS resmi via Edge Function `register-nis`, lalu langsung login. */
     internal suspend fun registerWithNis(nis: String, password: String, phone: String): StudentNisLookupResult {
@@ -415,7 +433,7 @@ object SupabaseRepository {
         require(cleanEmail.contains("@") && !cleanEmail.endsWith("@siswa.jajanin.app")) {
             "Gunakan alamat email aktif milikmu (mis. Gmail) untuk menerima kode OTP."
         }
-        val token = currentAccessToken() ?: error("Masuk dulu untuk mengaktifkan Mode Penjual.")
+        val (token, _) = requireFreshSessionAuth()
         val payload = buildJsonObject {
             put("action", "request")
             put("email", cleanEmail)
@@ -460,12 +478,12 @@ object SupabaseRepository {
         stallName: String,
         phone: String,
         room: String,
-    ) {
+    ): String? {
         check(configured) { NOT_CONFIGURED }
         val cleanEmail = email.trim().lowercase()
         val cleanCode = code.filter(Char::isDigit).trim()
         require(cleanCode.length == 6) { "Kode OTP harus 6 digit angka." }
-        val token = currentAccessToken() ?: error("Sesi berakhir. Silakan masuk ulang.")
+        val (token, _) = requireFreshSessionAuth()
 
         if (provider == "resend") {
             val payload = buildJsonObject {
@@ -482,7 +500,7 @@ object SupabaseRepository {
                 val err = parsed?.get("error")?.jsonPrimitive?.contentOrNull ?: "Verifikasi OTP gagal ($status)."
                 throw IllegalStateException(err)
             }
-            return
+            return parsed?.get("stall_id")?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
         }
 
         // Jalur fallback Supabase Auth Email OTP
@@ -507,6 +525,7 @@ object SupabaseRepository {
                 put("p_room", room.trim())
             },
         )
+        return null
     }
 
     /**
@@ -518,7 +537,7 @@ object SupabaseRepository {
         check(configured) { NOT_CONFIGURED }
         require(mode == "seller_only" || mode == "full_account") { "Mode penghapusan akun tidak valid." }
         require(password.isNotEmpty()) { "Masukkan kata sandi untuk konfirmasi." }
-        val token = currentAccessToken() ?: error("Sesi berakhir. Silakan masuk ulang.")
+        val (token, _) = requireFreshSessionAuth()
         val payload = buildJsonObject {
             put("mode", mode)
             put("password", password)
@@ -718,7 +737,11 @@ object SupabaseRepository {
      */
     suspend fun logout() {
         if (!configured) return
-        client.auth.signOut()
+        try {
+            runCatching { client.auth.signOut() }
+        } finally {
+            runCatching { client.auth.clearSession() }
+        }
     }
 
     /**

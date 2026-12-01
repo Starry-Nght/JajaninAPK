@@ -29,6 +29,7 @@ import com.jajanin.app.core.util.formatRupiah
 import com.jajanin.app.data.repository.OrderRepository
 import com.jajanin.app.data.repository.SupabaseRepository
 import com.jajanin.app.feature.buyer.onMidtransPaymentCompleted
+import com.jajanin.app.feature.buyer.onQrisTimerExpired
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -300,6 +301,11 @@ internal class MidtransSnapDialog(
                     onSettled()
                     break
                 }
+                val st = res.status.lowercase()
+                if (st in setOf("expire", "expired", "cancel", "cancelled", "deny", "failure", "failed")) {
+                    onExpiredOrCancelled()
+                    break
+                }
             }
         }
     }
@@ -319,6 +325,8 @@ internal class MidtransSnapDialog(
                     res.status.equals("capture", ignoreCase = true)
                 ) {
                     onSettled()
+                } else if (res.status.lowercase() in setOf("expire", "expired", "cancel", "cancelled", "deny", "failure", "failed")) {
+                    onExpiredOrCancelled()
                 } else {
                     btnView?.text = if (isSandbox) "Bayar Lunas Sekarang (Simulasi Sandbox)" else "Saya Sudah Membayar · Cek Status"
                     Toast.makeText(
@@ -346,8 +354,18 @@ internal class MidtransSnapDialog(
         activity.onMidtransPaymentCompleted(orderId, "pending")
     }
 
+    private fun onExpiredOrCancelled() {
+        if (completed) return
+        completed = true
+        dismiss()
+        activity.onQrisTimerExpired(orderId)
+    }
+
     fun dismiss() {
         cleanup()
+        if (activity.activeSnapDialog === this) {
+            activity.activeSnapDialog = null
+        }
         runCatching {
             if (dialog?.isShowing == true) {
                 dialog?.dismiss()
