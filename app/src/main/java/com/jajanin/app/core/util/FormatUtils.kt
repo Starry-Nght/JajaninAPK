@@ -8,15 +8,15 @@ import com.jajanin.app.core.constants.STATUS_PREPARING
 import com.jajanin.app.core.constants.STATUS_PROCESSING_LEGACY
 import com.jajanin.app.core.constants.STATUS_READY
 
-/** Label Indonesia yang rapi untuk semua status order baru maupun lama. */
+/** Label Indonesia yang konsisten untuk semua status pesanan baru maupun lama. */
 internal fun statusLabelShort(status: String): String = when (status.lowercase()) {
-    STATUS_PENDING -> "Pending"
-    STATUS_CONFIRMED -> "Confirmed"
-    STATUS_PROCESSING_LEGACY -> "Preparing"
-    STATUS_PREPARING -> "Preparing"
-    STATUS_READY -> "Ready"
-    STATUS_COMPLETED -> "Completed"
-    STATUS_CANCELLED -> "Cancelled"
+    STATUS_PENDING -> "Menunggu"
+    STATUS_CONFIRMED -> "Dikonfirmasi"
+    STATUS_PROCESSING_LEGACY -> "Disiapkan"
+    STATUS_PREPARING -> "Disiapkan"
+    STATUS_READY -> "Siap diambil"
+    STATUS_COMPLETED -> "Selesai"
+    STATUS_CANCELLED -> "Dibatalkan"
     else -> status
 }
 

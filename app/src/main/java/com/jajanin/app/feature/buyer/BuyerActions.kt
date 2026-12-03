@@ -1,5 +1,6 @@
 package com.jajanin.app.feature.buyer
 
+import com.jajanin.app.core.ui.components.showTopNotif
 import com.jajanin.app.MainActivity
 import com.jajanin.app.feature.buyer.*
 import com.jajanin.app.feature.seller.*
@@ -24,7 +25,6 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
-import android.widget.Toast
 import com.jajanin.app.core.constants.LOCATION_OPTIONS
 import com.jajanin.app.core.constants.STATUS_CANCELLED
 import com.jajanin.app.core.constants.STATUS_COMPLETED
@@ -149,13 +149,12 @@ internal suspend fun MainActivity.silentRefreshBuyerTick() {
         }
     }
     if (SupabaseRepository.hasSession() && !ui.placingOrder) {
-        val hasExpiredQris = ui.myOrders.any { o ->
+        val hasExpiredOrder = ui.myOrders.any { o ->
             o.status.equals(STATUS_PENDING, ignoreCase = true) &&
-                o.paymentMethod.equals("qris", ignoreCase = true) &&
                 (o.paymentStatus == "unpaid" || o.paymentStatus == "rejected") &&
-                (com.jajanin.app.data.repository.remainingPaymentSeconds(o.paymentExpiresAt) ?: 1L) <= 0L
+                (com.jajanin.app.data.repository.remainingPaymentSeconds(o.effectiveDeadlineIso) ?: 1L) <= 0L
         }
-        if (hasExpiredQris) {
+        if (hasExpiredOrder) {
             runCatching { OrderRepository.expireUnpaidQrisOrders() }
         }
         runCatching {
@@ -220,7 +219,9 @@ private fun MainActivity.applyRealtimeOrderToBuyer(action: PostgresAction): Bool
                         paymentStatus = patch.paymentStatus ?: order.paymentStatus,
                         cancelReason = patch.paymentReference?.trim() ?: order.cancelReason,
                         paymentProofUrl = patch.paymentProofUrl?.trim() ?: order.paymentProofUrl,
+                        expiresAt = patch.expiresAt ?: order.expiresAt,
                         paymentExpiresAt = patch.paymentExpiresAt ?: order.paymentExpiresAt,
+                        needsRefund = patch.needsRefund ?: order.needsRefund,
                         stockDeducted = patch.stockDeducted ?: order.stockDeducted,
                     )
                 } else {
@@ -334,11 +335,7 @@ internal fun MainActivity.pruneUnavailableCartItems(showToast: Boolean = false):
         syncCheckoutScheduleDefaults()
     }
     if (showToast) {
-        Toast.makeText(
-            this,
-            "${staleKeys.size} menu yang sudah tidak tersedia dihapus dari keranjang.",
-            Toast.LENGTH_SHORT,
-        ).show()
+        this.showTopNotif("${staleKeys.size} menu yang sudah tidak tersedia dihapus dari keranjang.")
     }
     ui.invalidate()
     return staleKeys.size
@@ -402,14 +399,14 @@ internal fun MainActivity.refreshProducts(manual: Boolean = false) {
             ui.topSellingStats = freshStats
             if (manual) {
                 refreshOrderingStatus()
-                Toast.makeText(this@refreshProducts, "Menu diperbarui", Toast.LENGTH_SHORT).show()
+                this@refreshProducts.showTopNotif("Menu diperbarui")
             }
         } catch (ce: CancellationException) {
             throw ce
         } catch (error: Throwable) {
             ui.productsError = SupabaseRepository.errorMessage(error)
             if (manual) {
-                Toast.makeText(this@refreshProducts, ui.productsError ?: "Gagal memuat menu", Toast.LENGTH_SHORT).show()
+                this@refreshProducts.showTopNotif(ui.productsError ?: "Gagal memuat menu")
             }
         } finally {
             if (productRefreshJob === job) {
@@ -447,18 +444,14 @@ internal fun MainActivity.toggleFavorite(productId: String) {
     }
     appPrefs().edit().putStringSet(favoritesPrefKey(), HashSet(ui.favoriteIds)).apply()
     val name = resolveKnownProduct(productId)?.name ?: "Menu"
-    Toast.makeText(
-        this,
-        if (added) "$name disimpan ke Favorit" else "$name dihapus dari Favorit",
-        Toast.LENGTH_SHORT
-    ).show()
+    this.showTopNotif(if (added) "$name disimpan ke Favorit" else "$name dihapus dari Favorit")
     ui.invalidate()
 }
 
 internal fun MainActivity.addProductToOrder() {
     val product = ui.selectedProduct ?: return
     if (!SupabaseRepository.hasSession()) {
-        Toast.makeText(this, "Masuk untuk membuat pesanan.", Toast.LENGTH_SHORT).show()
+        this.showTopNotif("Masuk untuk membuat pesanan.")
         showAuthForm(false)
         return
     }
@@ -573,36 +566,32 @@ private fun MainActivity.syncCheckoutScheduleDefaults() {
 internal fun MainActivity.setCheckoutPickupDate(isoDate: String) {
     val clean = isoDate.trim()
     if (!OrderRepository.isValidPreOrderDate(clean)) {
-        Toast.makeText(this, "Pilih tanggal Pre-Order antara besok sampai 30 hari ke depan.", Toast.LENGTH_SHORT).show()
+        this.showTopNotif("Pilih tanggal Pre-Order antara besok sampai 30 hari ke depan.")
         return
     }
     if (!cartAllowsWeekendPo() && OrderRepository.isWeekendWib(clean)) {
-        Toast.makeText(this, "Pre-Order hanya tersedia pada hari sekolah (Senin–Jumat).", Toast.LENGTH_LONG).show()
+        this.showTopNotif("Pre-Order hanya tersedia pada hari sekolah (Senin–Jumat).", long = true)
         return
     }
     val cutoff = cartMinPoCutoffHour()
     if (OrderRepository.isPastPoCutoffWib(clean, cutoff)) {
-        Toast.makeText(
-            this,
-            "Pemesanan PO untuk ${com.jajanin.app.data.repository.formatCalendarShortChip(clean)} sudah ditutup (maks. H-1 pukul ${cutoff}:00 WIB).",
-            Toast.LENGTH_LONG,
-        ).show()
+        this.showTopNotif("Pemesanan PO untuk ${com.jajanin.app.data.repository.formatCalendarShortChip(clean)} sudah ditutup (maks. H-1 pukul ${cutoff}:00 WIB).", long = true)
         return
     }
     val slot = ui.checkoutPoSlots[clean]
     if (slot != null && slot.closed) {
-        Toast.makeText(this, slot.closeReason ?: "Tanggal PO ini sudah penuh atau ditutup.", Toast.LENGTH_LONG).show()
+        this.showTopNotif(slot.closeReason ?: "Tanggal PO ini sudah penuh atau ditutup.", long = true)
         return
     }
     val sellerPoDates = allowedCartPoDates()
     if (sellerPoDates != null && clean !in sellerPoDates) {
         if (sellerPoDates.isEmpty()) {
-            Toast.makeText(this, "Jadwal Pre-Order untuk menu di keranjang sedang tutup atau tidak cocok.", Toast.LENGTH_LONG).show()
+            this.showTopNotif("Jadwal Pre-Order untuk menu di keranjang sedang tutup atau tidak cocok.", long = true)
         } else {
             val avail = sellerPoDates.take(4).joinToString(", ") {
                 com.jajanin.app.data.repository.formatCalendarShortChip(it)
             }
-            Toast.makeText(this, "Penjual hanya membuka PO pada: $avail", Toast.LENGTH_LONG).show()
+            this.showTopNotif("Penjual hanya membuka PO pada: $avail", long = true)
         }
         return
     }
@@ -612,7 +601,7 @@ internal fun MainActivity.setCheckoutPickupDate(isoDate: String) {
     }
     if (cartRequiresQrisForPo(clean)) {
         ui.checkoutPayment = "qris"
-        Toast.makeText(this, cartQrisRequiredReason(clean), Toast.LENGTH_SHORT).show()
+        this.showTopNotif(cartQrisRequiredReason(clean))
     }
     ui.invalidate()
 }
@@ -691,27 +680,27 @@ internal fun MainActivity.addToCart(
     onAdded: (() -> Unit)? = null,
 ) {
     if (ui.myAccountStatus == "suspended") {
-        Toast.makeText(this, "Akun ditangguhkan. Kamu tidak bisa memesan.", Toast.LENGTH_LONG).show()
+        this.showTopNotif("Akun ditangguhkan. Kamu tidak bisa memesan.", long = true)
         return
     }
     val product = resolveKnownProduct(productId) ?: return
     if (!ui.myStallId.isNullOrBlank() && product.stallId == ui.myStallId) {
-        Toast.makeText(this, "Kamu tidak bisa memesan dari warungmu sendiri.", Toast.LENGTH_SHORT).show()
+        this.showTopNotif("Kamu tidak bisa memesan dari warungmu sendiri.")
         return
     }
     val storeClosed = (!product.stallId.isNullOrBlank() && ui.storeProfileDetail?.id == product.stallId && ui.storeProfileDetail?.isOpen == false) ||
         (!product.stallId.isNullOrBlank() && ui.storeDirectoryById[product.stallId]?.isOpen == false)
     if (storeClosed) {
-        Toast.makeText(this, "Warung sedang tutup sementara.", Toast.LENGTH_SHORT).show()
+        this.showTopNotif("Warung sedang tutup sementara.")
         return
     }
     val inv = ui.catalogInventory[product.id]
     if (product.isSoldOut(inv)) {
-        Toast.makeText(this, "HABIS — Stok ${product.name} sedang habis.", Toast.LENGTH_SHORT).show()
+        this.showTopNotif("HABIS — Stok ${product.name} sedang habis.")
         return
     }
     if (product.orderSchedule == "next_day" && product.isPoQuotaExhausted(inv)) {
-        Toast.makeText(this, "KUOTA PO HABIS untuk ${product.name}.", Toast.LENGTH_SHORT).show()
+        this.showTopNotif("KUOTA PO HABIS untuk ${product.name}.")
         return
     }
     val addAmount = qty.coerceAtLeast(1)
@@ -741,11 +730,7 @@ internal fun MainActivity.addToCart(
         val canSame = candidateAll.all { it.allowsSameDay }
         val canNext = candidateAll.all { it.allowsNextDay }
         if (!canSame && !canNext) {
-            Toast.makeText(
-                this,
-                "Jadwal ${product.name} (${product.scheduleBadgeLabel}) tidak cocok dengan menu di keranjang.",
-                Toast.LENGTH_LONG,
-            ).show()
+            this.showTopNotif("Jadwal ${product.name} (${product.scheduleBadgeLabel}) tidak cocok dengan menu di keranjang.", long = true)
             return
         }
         if (!canSame && canNext) {
@@ -757,11 +742,7 @@ internal fun MainActivity.addToCart(
                 }
             }
             if (poIntersect != null && poIntersect!!.isEmpty()) {
-                Toast.makeText(
-                    this,
-                    "Tanggal PO ${product.name} tidak cocok dengan tanggal PO menu lain di keranjang.",
-                    Toast.LENGTH_LONG,
-                ).show()
+                this.showTopNotif("Tanggal PO ${product.name} tidak cocok dengan tanggal PO menu lain di keranjang.", long = true)
                 return
             }
         }
@@ -778,18 +759,18 @@ internal fun MainActivity.addToCart(
         } else {
             "Stok maksimal $maxAllowed porsi untuk ${product.name} sudah di keranjang."
         }
-        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+        this.showTopNotif(msg)
         return
     }
     val nextQty = (currentLineQty + addAmount).coerceAtMost(availableForLine)
     if (currentLineQty + addAmount > availableForLine) {
-        Toast.makeText(this, "Maksimal $maxAllowed porsi untuk ${product.name}.", Toast.LENGTH_SHORT).show()
+        this.showTopNotif("Maksimal $maxAllowed porsi untuk ${product.name}.")
     }
     ui.cartStallId = product.stallId
     ui.cart[cartKey] = nextQty
     syncCheckoutScheduleDefaults()
     val varSuffix = if (variantLabel.isNotBlank()) " ($variantLabel)" else ""
-    Toast.makeText(this, "${product.name}$varSuffix (${nextQty}x) di keranjang", Toast.LENGTH_SHORT).show()
+    this.showTopNotif("${product.name}$varSuffix (${nextQty}x) di keranjang")
     ui.invalidate()
     onAdded?.invoke()
 }
@@ -1053,7 +1034,7 @@ internal fun MainActivity.setCartQty(cartKey: String, qty: Int) {
         val clamped = qty.coerceAtMost(availableForLine)
         if (qty > availableForLine) {
             val msg = if (maxAllowed <= 0) "Stok produk ini sudah habis." else "Stok maksimal $maxAllowed porsi."
-            Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+            this.showTopNotif(msg)
         }
         if (clamped <= 0) {
             ui.cart.remove(cartKey)
@@ -1078,7 +1059,7 @@ internal fun MainActivity.setCheckoutOrderMode(mode: String) {
         } else {
             "Ada menu di keranjang yang hanya tersedia untuk Hari Ini."
         }
-        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+        this.showTopNotif(msg)
         return
     }
     ui.checkoutOrderMode = target
@@ -1093,7 +1074,7 @@ internal fun MainActivity.setCheckoutOrderMode(mode: String) {
 
 internal fun MainActivity.setCheckoutPayment(method: String) {
     if (method == "cash" && ui.checkoutOrderMode == "pre_order" && cartRequiresQrisForPo(ui.checkoutPickupDate)) {
-        Toast.makeText(this, cartQrisRequiredReason(ui.checkoutPickupDate), Toast.LENGTH_LONG).show()
+        this.showTopNotif(cartQrisRequiredReason(ui.checkoutPickupDate), long = true)
         ui.checkoutPayment = "qris"
         ui.invalidate()
         return
@@ -1105,16 +1086,16 @@ internal fun MainActivity.setCheckoutPayment(method: String) {
 /** Buka layar checkout: pastikan login + keranjang tidak kosong + ambil info warung. */
 internal fun MainActivity.openCheckout() {
     if (ui.myAccountStatus == "suspended") {
-        Toast.makeText(this, "Akun ditangguhkan. Kamu tidak bisa memesan.", Toast.LENGTH_LONG).show()
+        this.showTopNotif("Akun ditangguhkan. Kamu tidak bisa memesan.", long = true)
         return
     }
     pruneUnavailableCartItems(showToast = true)
     if (ui.cart.isEmpty()) {
-        Toast.makeText(this, "Keranjang masih kosong.", Toast.LENGTH_SHORT).show()
+        this.showTopNotif("Keranjang masih kosong.")
         return
     }
     if (!SupabaseRepository.hasSession()) {
-        Toast.makeText(this, "Masuk sebagai pembeli untuk memesan.", Toast.LENGTH_SHORT).show()
+        this.showTopNotif("Masuk sebagai pembeli untuk memesan.")
         showAuthForm(false)
         return
     }
@@ -1153,7 +1134,7 @@ internal fun MainActivity.openCheckout() {
         ui.cartStallIsOpen = stall?.isOpen ?: true
         ui.cartStallQris = "midtrans_sandbox"
         if (!ui.cartStallIsOpen) {
-            Toast.makeText(this@openCheckout, "${ui.cartStallName} sedang tutup.", Toast.LENGTH_LONG).show()
+            this@openCheckout.showTopNotif("${ui.cartStallName} sedang tutup.", long = true)
         }
         if (ui.checkoutOrderMode == "pre_order" && ui.checkoutPickupDate.isNotBlank() && cartRequiresQrisForPo(ui.checkoutPickupDate)) {
             ui.checkoutPayment = "qris"
@@ -1284,16 +1265,16 @@ internal fun MainActivity.placeCartOrder() {
     val self = this
     if (ui.placingOrder) return
     if (ui.cart.isEmpty()) {
-        Toast.makeText(this, "Keranjang masih kosong.", Toast.LENGTH_SHORT).show()
+        this.showTopNotif("Keranjang masih kosong.")
         return
     }
     if (!SupabaseRepository.hasSession()) {
-        Toast.makeText(this, "Masuk sebagai pembeli untuk memesan.", Toast.LENGTH_SHORT).show()
+        this.showTopNotif("Masuk sebagai pembeli untuk memesan.")
         showAuthForm(false)
         return
     }
     if (ui.myAccountStatus == "suspended") {
-        Toast.makeText(this, "Akun ditangguhkan. Kamu tidak bisa memesan.", Toast.LENGTH_LONG).show()
+        this.showTopNotif("Akun ditangguhkan. Kamu tidak bisa memesan.", long = true)
         return
     }
     // Pengaman: tanpa nomor HP tidak boleh memesan.
@@ -1303,15 +1284,11 @@ internal fun MainActivity.placeCartOrder() {
     }
     val removedCount = pruneUnavailableCartItems(showToast = false)
     if (removedCount > 0) {
-        Toast.makeText(
-            this,
-            "Ada $removedCount menu yang sudah tidak tersedia dan dihapus dari keranjang. Periksa kembali pesananmu.",
-            Toast.LENGTH_LONG,
-        ).show()
+        this.showTopNotif("Ada $removedCount menu yang sudah tidak tersedia dan dihapus dari keranjang. Periksa kembali pesananmu.", long = true)
         return
     }
     if (!ui.cartStallIsOpen) {
-        Toast.makeText(this, "${ui.cartStallName} sedang tutup dan belum menerima pesanan.", Toast.LENGTH_LONG).show()
+        this.showTopNotif("${ui.cartStallName} sedang tutup dan belum menerima pesanan.", long = true)
         return
     }
     val beforeMode = ui.checkoutOrderMode
@@ -1321,12 +1298,12 @@ internal fun MainActivity.placeCartOrder() {
     if (ui.checkoutOrderMode == "pre_order") {
         val restrictedDates = allowedCartPoDates()
         if (restrictedDates != null && restrictedDates.isEmpty()) {
-            Toast.makeText(this, "Tidak ada tanggal Pre-Order yang tersedia untuk menu di keranjang.", Toast.LENGTH_LONG).show()
+            this.showTopNotif("Tidak ada tanggal Pre-Order yang tersedia untuk menu di keranjang.", long = true)
             ui.invalidate()
             return
         }
         if (ui.checkoutPickupDate.isBlank()) {
-            Toast.makeText(this, "Pilih tanggal Pre-Order yang valid terlebih dahulu.", Toast.LENGTH_LONG).show()
+            this.showTopNotif("Pilih tanggal Pre-Order yang valid terlebih dahulu.", long = true)
             ui.invalidate()
             return
         }
@@ -1336,11 +1313,7 @@ internal fun MainActivity.placeCartOrder() {
         ui.checkoutPayment != beforePayment
     ) {
         ui.invalidate()
-        Toast.makeText(
-            this,
-            "Jadwal atau metode pembayaran diperbarui mengikuti batas waktu terbaru. Periksa lalu ketuk Buat Pesanan lagi.",
-            Toast.LENGTH_LONG,
-        ).show()
+        this.showTopNotif("Jadwal atau metode pembayaran diperbarui mengikuti batas waktu terbaru. Periksa lalu ketuk Buat Pesanan lagi.", long = true)
         return
     }
     val lines = ui.cart.entries.mapNotNull { (cartKey, qty) ->
@@ -1353,7 +1326,7 @@ internal fun MainActivity.placeCartOrder() {
         )
     }
     if (lines.isEmpty()) {
-        Toast.makeText(this, "Keranjang masih kosong.", Toast.LENGTH_SHORT).show()
+        this.showTopNotif("Keranjang masih kosong.")
         return
     }
     // Validasi cepat stok & kuota PO di sisi klien (database place_order_v3 tetap penegak atomik akhir)
@@ -1362,25 +1335,25 @@ internal fun MainActivity.placeCartOrder() {
         val prod = resolveKnownProduct(pid) ?: continue
         val inv = ui.catalogInventory[pid]
         if (prod.isSoldOut(inv)) {
-            Toast.makeText(this, "HABIS — Stok ${prod.name} sudah habis. Hapus dari keranjang untuk melanjutkan.", Toast.LENGTH_LONG).show()
+            this.showTopNotif("HABIS — Stok ${prod.name} sudah habis. Hapus dari keranjang untuk melanjutkan.", long = true)
             ui.invalidate()
             return
         }
         val availStock = prod.effectiveAvailableStock(inv)
         if (availStock != null && totalQty > availStock) {
-            Toast.makeText(this, "Stok ${prod.name} tersisa $availStock porsi (di keranjang: $totalQty).", Toast.LENGTH_LONG).show()
+            this.showTopNotif("Stok ${prod.name} tersisa $availStock porsi (di keranjang: $totalQty).", long = true)
             ui.invalidate()
             return
         }
         if (ui.checkoutOrderMode == "pre_order") {
             val slot = ui.checkoutPoSlots[ui.checkoutPickupDate]
             if (slot != null && slot.closed) {
-                Toast.makeText(this, slot.closeReason ?: "KUOTA PO HABIS untuk tanggal ini.", Toast.LENGTH_LONG).show()
+                this.showTopNotif(slot.closeReason ?: "KUOTA PO HABIS untuk tanggal ini.", long = true)
                 ui.invalidate()
                 return
             }
             if (slot?.remaining != null && totalQty > slot.remaining) {
-                Toast.makeText(this, "Sisa kuota PO ${prod.name} hanya ${slot.remaining} porsi.", Toast.LENGTH_LONG).show()
+                this.showTopNotif("Sisa kuota PO ${prod.name} hanya ${slot.remaining} porsi.", long = true)
                 ui.invalidate()
                 return
             }
@@ -1437,13 +1410,13 @@ internal fun MainActivity.placeCartOrder() {
                 } else {
                     "Pesanan hari ini (${placed.pickupSession}) dibuat. Bayar tunai saat ambil."
                 }
-                Toast.makeText(self, schedMsg, Toast.LENGTH_LONG).show()
+                self.showTopNotif(schedMsg, long = true)
             }
         } catch (error: CancellationException) {
             throw error
         } catch (error: Throwable) {
             val msg = (error as? IllegalStateException)?.message ?: SupabaseRepository.errorMessage(error)
-            Toast.makeText(self, msg, Toast.LENGTH_LONG).show()
+            self.showTopNotif(msg, long = true)
         } finally {
             ui.placingOrder = false
             ui.invalidate()
@@ -1527,7 +1500,7 @@ internal fun MainActivity.openMidtransPayment(
             ui.qrisLoading = false
             ui.qrisError = msg
             ui.invalidate()
-            Toast.makeText(self, msg, Toast.LENGTH_LONG).show()
+            self.showTopNotif(msg, long = true)
         }
     }
 }
@@ -1542,8 +1515,12 @@ internal fun MainActivity.retryCreateGatewayPayment() {
 internal fun MainActivity.openPaymentProofForOrder(orderId: String) {
     val cached = ui.myOrders.firstOrNull { it.id == orderId }
     if (cached != null) {
-        val rem = com.jajanin.app.data.repository.remainingPaymentSeconds(cached.paymentExpiresAt)
-        if (rem != null && rem <= 0L) {
+        if (cached.paymentStatus.equals("paid", ignoreCase = true)) {
+            showTopNotif("Pesanan ini sudah lunas.")
+            return
+        }
+        val rem = com.jajanin.app.data.repository.remainingPaymentSeconds(cached.effectiveDeadlineIso)
+        if (cached.status.equals(STATUS_CANCELLED, ignoreCase = true) || (rem != null && rem <= 0L)) {
             onQrisTimerExpired(orderId)
             return
         }
@@ -1557,14 +1534,18 @@ internal fun MainActivity.openPaymentProofForOrder(orderId: String) {
         openMidtransPayment(
             orderId = cached.id,
             amountIdr = cached.totalIdr,
-            expiresAt = cached.paymentExpiresAt,
+            expiresAt = cached.effectiveDeadlineIso,
         )
         return
     }
     authScope.launch {
         val fresh = runCatching { OrderRepository.fetchOrderById(orderId) }.getOrNull() ?: return@launch
-        val rem = com.jajanin.app.data.repository.remainingPaymentSeconds(fresh.paymentExpiresAt)
-        if (rem != null && rem <= 0L) {
+        if (fresh.paymentStatus.equals("paid", ignoreCase = true)) {
+            showTopNotif("Pesanan ini sudah lunas.")
+            return@launch
+        }
+        val rem = com.jajanin.app.data.repository.remainingPaymentSeconds(fresh.effectiveDeadlineIso)
+        if (fresh.status.equals(STATUS_CANCELLED, ignoreCase = true) || (rem != null && rem <= 0L)) {
             onQrisTimerExpired(orderId)
             return@launch
         }
@@ -1578,7 +1559,7 @@ internal fun MainActivity.openPaymentProofForOrder(orderId: String) {
         openMidtransPayment(
             orderId = fresh.id,
             amountIdr = fresh.totalIdr,
-            expiresAt = fresh.paymentExpiresAt,
+            expiresAt = fresh.effectiveDeadlineIso,
         )
     }
 }
@@ -1603,8 +1584,15 @@ internal fun MainActivity.checkGatewayPaymentStatus() {
                     res.status.equals("capture", ignoreCase = true) -> {
                     self.onMidtransPaymentCompleted(orderId, STATUS_PENDING)
                 }
+                res.status.equals("deny", ignoreCase = true) && res.canRetry -> {
+                    ui.invalidate()
+                    refreshMyOrders()
+                    self.showTopNotif(
+                        res.message?.takeIf { it.isNotBlank() } ?: "Pembayaran ditolak gateway. Silakan coba bayar lagi sebelum batas waktu.",
+                        long = true,
+                    )
+                }
                 res.paymentStatus.equals("expired", ignoreCase = true) ||
-                    res.paymentStatus.equals("failed", ignoreCase = true) ||
                     res.status.lowercase() in listOf("expired", "failed", "cancelled", "expire", "cancel", "deny") -> {
                     onQrisTimerExpired(orderId)
                 }
@@ -1613,11 +1601,7 @@ internal fun MainActivity.checkGatewayPaymentStatus() {
                         if (ui.qrisImageUrl.isNullOrBlank()) ui.qrisImageUrl = qr
                     }
                     ui.invalidate()
-                    Toast.makeText(
-                        self,
-                        res.message?.takeIf { it.isNotBlank() } ?: "Menunggu pembayaran Midtrans (${res.status}).",
-                        Toast.LENGTH_SHORT,
-                    ).show()
+                    self.showTopNotif(res.message?.takeIf { it.isNotBlank() } ?: "Menunggu pembayaran Midtrans (${res.status}).")
                 }
             }
         } catch (error: CancellationException) {
@@ -1627,7 +1611,7 @@ internal fun MainActivity.checkGatewayPaymentStatus() {
             ui.qrisCheckingStatus = false
             ui.invalidate()
             val msg = (error as? IllegalStateException)?.message ?: SupabaseRepository.errorMessage(error)
-            Toast.makeText(self, msg, Toast.LENGTH_LONG).show()
+            self.showTopNotif(msg, long = true)
         }
     }
 }
@@ -1652,14 +1636,14 @@ internal fun MainActivity.onMidtransPaymentCompleted(orderId: String, status: St
     refreshChatList(silent = true)
     ui.popTransientCheckoutScreens()
     ui.go(Screen.READY)
-    Toast.makeText(this, "Pembayaran Midtrans lunas otomatis. Pesanan diteruskan ke warung.", Toast.LENGTH_LONG).show()
+    this.showTopNotif("Pembayaran Midtrans lunas otomatis. Pesanan diteruskan ke warung.", long = true)
 }
 
 /** Simpan gambar QRIS dinamis Midtrans ke galeri perangkat. */
 internal fun MainActivity.saveQrisBitmapToGallery() {
     val self = this
     val qrUrl = ui.qrisImageUrl?.takeIf { it.isNotBlank() } ?: run {
-        Toast.makeText(this, "Gambar QRIS belum siap disimpan.", Toast.LENGTH_SHORT).show()
+        this.showTopNotif("Gambar QRIS belum siap disimpan.")
         return
     }
     if (ui.qrisSavingImage) return
@@ -1700,13 +1684,13 @@ internal fun MainActivity.saveQrisBitmapToGallery() {
             launch(Dispatchers.Main) {
                 ui.qrisSavingImage = false
                 ui.invalidate()
-                Toast.makeText(self, "QRIS tersimpan di Galeri (Pictures/Jajanin).", Toast.LENGTH_LONG).show()
+                self.showTopNotif("QRIS tersimpan di Galeri (Pictures/Jajanin).", long = true)
             }
         } catch (error: Throwable) {
             launch(Dispatchers.Main) {
                 ui.qrisSavingImage = false
                 ui.invalidate()
-                Toast.makeText(self, error.message ?: "Gagal menyimpan QR ke galeri.", Toast.LENGTH_LONG).show()
+                self.showTopNotif(error.message ?: "Gagal menyimpan QR ke galeri.", long = true)
             }
         }
     }
@@ -1718,12 +1702,12 @@ internal fun MainActivity.copyMidtransQrCode() {
         ?: ui.qrisImageUrl?.takeIf { it.isNotBlank() }
         ?: ui.qrisGatewayOrderId?.takeIf { it.isNotBlank() }
         ?: run {
-            Toast.makeText(this, "Kode QRIS belum tersedia.", Toast.LENGTH_SHORT).show()
+            this.showTopNotif("Kode QRIS belum tersedia.")
             return
         }
     val cm = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
     cm.setPrimaryClip(android.content.ClipData.newPlainText("Midtrans QR", payload))
-    Toast.makeText(this, "Kode QR Midtrans disalin ke clipboard.", Toast.LENGTH_SHORT).show()
+    this.showTopNotif("Kode QR Midtrans disalin ke clipboard.")
 }
 
 /** Buka halaman resmi Midtrans Snap langsung di dalam aplikasi (In-App Popup). */
@@ -1768,7 +1752,7 @@ internal fun MainActivity.openMidtransSandboxSimulator() {
                 self.onMidtransPaymentCompleted(orderId, STATUS_PENDING)
             } else {
                 ui.invalidate()
-                Toast.makeText(self, res.message ?: "Menunggu konfirmasi Midtrans.", Toast.LENGTH_SHORT).show()
+                self.showTopNotif(res.message ?: "Menunggu konfirmasi Midtrans.")
             }
         } catch (error: CancellationException) {
             ui.qrisCheckingStatus = false
@@ -1777,7 +1761,7 @@ internal fun MainActivity.openMidtransSandboxSimulator() {
             ui.qrisCheckingStatus = false
             ui.invalidate()
             val msg = (error as? IllegalStateException)?.message ?: SupabaseRepository.errorMessage(error)
-            Toast.makeText(self, msg, Toast.LENGTH_LONG).show()
+            self.showTopNotif(msg, long = true)
         }
     }
 }
@@ -1792,7 +1776,7 @@ private fun MainActivity.launchCustomTabUrl(url: String) {
         runCatching {
             startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)))
         }.onFailure {
-            Toast.makeText(this, "Tidak ada browser untuk membuka halaman pembayaran.", Toast.LENGTH_SHORT).show()
+            this.showTopNotif("Tidak ada browser untuk membuka halaman pembayaran.")
         }
     }
 }
@@ -1815,7 +1799,7 @@ internal fun MainActivity.showPaymentProofPreview(url: String, title: String = "
             .show()
         return
     }
-    Toast.makeText(self, "Memuat foto bukti bayar...", Toast.LENGTH_SHORT).show()
+    self.showTopNotif("Memuat foto bukti bayar...")
     authScope.launch(Dispatchers.IO) {
         val bmp = runCatching {
             val conn = java.net.URL(url).openConnection().apply { connectTimeout = 10000; readTimeout = 10000 }
@@ -1836,7 +1820,7 @@ internal fun MainActivity.showPaymentProofPreview(url: String, title: String = "
                     .setPositiveButton("Tutup", null)
                     .show()
             } else {
-                Toast.makeText(self, "Foto bukti tidak bisa dimuat.", Toast.LENGTH_SHORT).show()
+                self.showTopNotif("Foto bukti tidak bisa dimuat.")
             }
         }
     }
@@ -1854,11 +1838,7 @@ internal fun MainActivity.onQrisTimerExpired(orderId: String) {
         runCatching { OrderRepository.expireUnpaidQrisOrders() }
         refreshMyOrders()
         refreshProducts()
-        Toast.makeText(
-            self,
-            "Batas waktu pembayaran Midtrans habis. Pesanan otomatis dibatalkan.",
-            Toast.LENGTH_LONG,
-        ).show()
+        self.showTopNotif("Batas waktu pembayaran Midtrans habis. Pesanan otomatis dibatalkan.", long = true)
         if (ui.currentScreen == Screen.QRIS && ui.qrisOrderId == orderId) {
             ui.popTransientCheckoutScreens()
             ui.go(Screen.ORDERS)
@@ -1866,44 +1846,34 @@ internal fun MainActivity.onQrisTimerExpired(orderId: String) {
     }
 }
 
-/** Pembeli membatalkan pesanan miliknya sendiri selama masih berstatus 'pending' (sebelum dikonfirmasi penjual). */
+/** Pembeli membatalkan pesanan miliknya sendiri selama belum lunas & masih berstatus 'pending'. */
 internal fun MainActivity.cancelBuyerOrder(orderId: String) {
     val self = this
     val order = ui.myOrders.firstOrNull { it.id == orderId }
     if (order == null) {
-        Toast.makeText(this, "Memuat detail pesanan... Coba sebentar lagi.", Toast.LENGTH_SHORT).show()
+        this.showTopNotif("Memuat detail pesanan... Coba sebentar lagi.")
         refreshMyOrders()
         return
     }
-    if (order?.isPreOrder == true) {
-        Toast.makeText(
-            this,
-            "Pesanan Pre-Order tidak dapat dibatalkan oleh pembeli. Hubungi penjual lewat chat jika ada kendala.",
-            Toast.LENGTH_LONG,
-        ).show()
-        return
-    }
-    if (order != null && !com.jajanin.app.data.repository.buyerCanCancelOrder(order)) {
-        val msg = if (order.paymentStatus.equals("paid", ignoreCase = true)
-            || order.paymentStatus.equals("waiting_verification", ignoreCase = true)
-            || order.paymentProofUrl.isNotBlank()
-        ) {
-            "Pesanan yang sudah dibayar melalui Midtrans tidak dapat dibatalkan."
-        } else {
-            "Pesanan sudah dikonfirmasi penjual dan tidak bisa dibatalkan."
+    if (!com.jajanin.app.data.repository.buyerCanCancelOrder(order)) {
+        val rem = com.jajanin.app.data.repository.remainingPaymentSeconds(order.effectiveDeadlineIso)
+        val msg = when {
+            order.paymentStatus.equals("paid", ignoreCase = true) ->
+                "Pesanan yang sudah lunas tidak dapat dibatalkan."
+            order.paymentStatus.equals("waiting_verification", ignoreCase = true) || order.paymentProofUrl.isNotBlank() ->
+                "Pembayaran sedang diverifikasi dan tidak dapat dibatalkan."
+            rem != null && rem <= 0L ->
+                "Batas waktu pembayaran sudah habis, pesanan otomatis dibatalkan."
+            else ->
+                "Pesanan sudah dikonfirmasi penjual dan tidak bisa dibatalkan."
         }
-        Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+        this.showTopNotif(msg, long = true)
         return
     }
-    val currentStatus = order?.status ?: if (ui.lastOrderId == orderId) ui.lastOrderStatus else null
-    if (currentStatus != null && !currentStatus.equals(STATUS_PENDING, ignoreCase = true)) {
-        Toast.makeText(this, "Pesanan sudah dikonfirmasi penjual dan tidak bisa dibatalkan.", Toast.LENGTH_LONG).show()
-        return
-    }
-    val codeLabel = order?.pickupCode ?: ui.lastOrderPickup ?: orderId.take(6).uppercase()
+    val codeLabel = order.pickupCode.ifBlank { ui.lastOrderPickup ?: orderId.take(6).uppercase() }
     android.app.AlertDialog.Builder(this)
         .setTitle("Batalkan pesanan #$codeLabel?")
-        .setMessage("Pesanan hanya dapat dibatalkan sebelum dikonfirmasi penjual.")
+        .setMessage("Pesanan yang dibatalkan tidak dapat dibayar lagi dan harus membuat pesanan baru.")
         .setPositiveButton("Batalkan Pesanan") { _, _ ->
             val previousOrders = ui.myOrders
             ui.myOrders = previousOrders.filterNot { it.id == orderId }
@@ -1919,12 +1889,12 @@ internal fun MainActivity.cancelBuyerOrder(orderId: String) {
                     refreshMyOrders()
                     refreshOrderingStatus()
                     refreshProducts()
-                    Toast.makeText(self, "Pesanan #$codeLabel berhasil dibatalkan & kuota dikembalikan.", Toast.LENGTH_SHORT).show()
+                    self.showTopNotif("Pesanan #$codeLabel berhasil dibatalkan & kuota dikembalikan.")
                 } catch (error: Throwable) {
                     ui.myOrders = previousOrders
                     ui.invalidate()
                     refreshMyOrders()
-                    Toast.makeText(self, SupabaseRepository.errorMessage(error), Toast.LENGTH_LONG).show()
+                    self.showTopNotif(SupabaseRepository.errorMessage(error), long = true)
                 }
             }
         }
@@ -1957,7 +1927,7 @@ internal fun MainActivity.showPhoneEditor(onSaved: (() -> Unit)? = null) {
             dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val raw = input.text.toString().trim()
                 if (PhoneRepository.normalizePhone(raw) == null) {
-                    Toast.makeText(this, "Nomor HP tidak valid. Gunakan 08... atau +62...", Toast.LENGTH_SHORT).show()
+                    this.showTopNotif("Nomor HP tidak valid. Gunakan 08... atau +62...")
                     return@setOnClickListener
                 }
                 val saveBtn = dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE)
@@ -1972,11 +1942,11 @@ internal fun MainActivity.showPhoneEditor(onSaved: (() -> Unit)? = null) {
                         }
                         ui.invalidate()
                         dialog.dismiss()
-                        Toast.makeText(self, "Nomor HP disimpan.", Toast.LENGTH_SHORT).show()
+                        self.showTopNotif("Nomor HP disimpan.")
                         onSaved?.invoke()
                     } catch (error: Throwable) {
                         saveBtn.isEnabled = true
-                        Toast.makeText(self, SupabaseRepository.errorMessage(error), Toast.LENGTH_LONG).show()
+                        self.showTopNotif(SupabaseRepository.errorMessage(error), long = true)
                     }
                 }
             }

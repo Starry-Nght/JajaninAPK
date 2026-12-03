@@ -16,15 +16,14 @@ import com.jajanin.app.JajaninView
  * nav (detail, pembayaran, dsb.) karena mereka tidak memanggil fungsi ini.
  */
 
-// Geometri nav melayang (dp desain, kanvas 390 lebar). Konten memakai
-// GLASS_TOP_OFFSET sebagai ruang bawah; host memakai nilai yang sama untuk
-// memosisikan dock kaca.
+// Geometri nav melayang yang lebih solid & ringkas (grid 8dp, kanvas 390 lebar).
 internal const val GLASS_MARGIN = 16f
-internal const val GLASS_BOTTOM = 14f
-internal const val GLASS_H = 68f
-internal const val GLASS_R = 34f
-/** Batas atas nav melayang dari bawah layar; konten scroll memakai ini. */
-internal const val GLASS_TOP_OFFSET = GLASS_BOTTOM + GLASS_H // 82f
+internal const val GLASS_BOTTOM = 8f
+internal const val GLASS_H = 56f
+internal const val GLASS_R = 28f
+/** Batas atas nav melayang dari bawah layar; konten scroll menambahkan padding bawah ekstra. */
+internal const val GLASS_TOP_OFFSET = GLASS_BOTTOM + GLASS_H // 64f
+internal const val NAV_CONTENT_PADDING = GLASS_TOP_OFFSET + 20f // 84f ruang aman agar nav tidak menutup konten
 
 // Geometri dock penjual. Tinggi host menampung dock + plus yang melayang di
 // atasnya; konten penjual memakai HERO_TOP_OFFSET agar tidak tertutup.
@@ -81,16 +80,23 @@ internal fun JajaninView.drawFloatingNav(
 }
 
 internal fun JajaninView.drawBottomNav(c: Canvas, w: Float, h: Float, active: String) {
+    val normActive = when (active) {
+        "Home" -> "Beranda"
+        "Explore" -> "Jelajah"
+        "Orders" -> "Pesanan"
+        "Profile" -> "Profil"
+        else -> active
+    }
     drawFloatingNav(
         c, w, h,
         listOf(
-            FloatNavItem("Home", "home", true),
-            FloatNavItem("Explore", "explore", true),
+            FloatNavItem("Beranda", "home", true),
+            FloatNavItem("Jelajah", "explore", true),
             FloatNavItem("Chat", "chat", true),
-            FloatNavItem("Orders", "orders", true),
-            FloatNavItem("Profile", "profile", true),
+            FloatNavItem("Pesanan", "orders", true),
+            FloatNavItem("Profil", "profile", true),
         ),
-        active, "tab:",
+        normActive, "tab:",
     )
     if (unreadChatTotal > 0) {
         navBadge(index = 2, count = unreadChatTotal)

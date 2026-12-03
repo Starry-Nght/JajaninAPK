@@ -121,10 +121,10 @@ internal fun JajaninView.drawStoreProfile(c: Canvas, w: Float, h: Float) {
         }
         c.save()
         c.translate(-slideX, 0f)
-        val floatBar = RectF(20f, h - 56f, 370f, h - 12f)
+        val floatBar = RectF(16f, h - 60f, 374f, h - 12f)
         kit.rounded(c, floatBar, kit.blue, 10f)
-        kit.text(c, "$cartCount item  ·  ${formatRupiah(totalCartIdr)}", 34f, floatBar.centerY() + 4.5f, 13f, Color.WHITE, true)
-        drawTrailingActionWithArrow(c, "Checkout", 356f, floatBar.centerY() + 4.5f, 13f, Color.WHITE)
+        kit.text(c, "$cartCount item  ·  ${formatRupiah(totalCartIdr)}", 32f, floatBar.centerY() + 5f, 14f, Color.WHITE, true)
+        drawTrailingActionWithArrow(c, "Checkout", 358f, floatBar.centerY() + 5f, 14f, Color.WHITE)
         press(c, "cartCheckoutBar", floatBar, 10f)
         c.restore()
         bounds["cartCheckoutBar"] = floatBar
@@ -138,7 +138,7 @@ internal fun JajaninView.drawStoreProfile(c: Canvas, w: Float, h: Float) {
         val isOwnCollapsed = (!collapsedStore.ownerId.isNullOrBlank() && collapsedStore.ownerId == com.jajanin.app.data.repository.SupabaseRepository.currentUid()) ||
             (!myStallId.isNullOrBlank() && myStallId == collapsedStore.id)
         kit.rect(c, -100f, 0f, 490f, PINNED_HEADER_H, kit.bg)
-        kit.line(c, 20f, PINNED_HEADER_H, 370f, PINNED_HEADER_H, kit.divider)
+        kit.line(c, 16f, PINNED_HEADER_H, 374f, PINNED_HEADER_H, kit.divider)
         AppIcon.draw(c, "chevronLeft", 28f, 32f, 19f, kit.ink)
         StoreVerifiedBadge.drawInlineWithStoreName(
             view = this,

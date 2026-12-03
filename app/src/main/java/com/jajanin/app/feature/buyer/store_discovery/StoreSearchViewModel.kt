@@ -1,5 +1,6 @@
 package com.jajanin.app.feature.buyer.store_discovery
 
+import com.jajanin.app.core.ui.components.showTopNotif
 import com.jajanin.app.MainActivity
 import com.jajanin.app.core.navigation.Screen
 import com.jajanin.app.data.repository.SupabaseRepository
@@ -21,7 +22,7 @@ internal object StoreSearchViewModel {
 
     fun openStoreDiscovery(activity: MainActivity, initialCategory: String? = null) {
         if (!SupabaseRepository.hasSession()) {
-            android.widget.Toast.makeText(activity, "Masuk dulu untuk menjelajahi warung.", android.widget.Toast.LENGTH_SHORT).show()
+            activity.showTopNotif("Masuk dulu untuk menjelajahi warung.")
             activity.showAuthForm(false)
             return
         }
@@ -141,11 +142,7 @@ internal object StoreSearchViewModel {
             } catch (error: Throwable) {
                 if (loadMoreJob === thisJob) {
                     ui.storeSearchLoadMoreFailed = true
-                    android.widget.Toast.makeText(
-                        activity,
-                        SupabaseRepository.errorMessage(error),
-                        android.widget.Toast.LENGTH_SHORT,
-                    ).show()
+                    activity.showTopNotif(SupabaseRepository.errorMessage(error))
                 }
             } finally {
                 if (loadMoreJob === thisJob) {

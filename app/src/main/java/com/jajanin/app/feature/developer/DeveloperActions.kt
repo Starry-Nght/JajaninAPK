@@ -1,5 +1,6 @@
 package com.jajanin.app.feature.developer
 
+import com.jajanin.app.core.ui.components.showTopNotif
 import com.jajanin.app.MainActivity
 import com.jajanin.app.feature.buyer.*
 import com.jajanin.app.feature.seller.*
@@ -35,7 +36,6 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
-import android.widget.Toast
 import com.jajanin.app.core.constants.LOCATION_OPTIONS
 import com.jajanin.app.core.constants.STATUS_CANCELLED
 import com.jajanin.app.core.constants.STATUS_COMPLETED
@@ -93,13 +93,13 @@ internal fun MainActivity.enterDeveloper() {
         return
     }
     if (!SupabaseRepository.hasSession()) {
-        Toast.makeText(this, "Masuk dulu untuk membuka dashboard developer.", Toast.LENGTH_LONG).show()
+        this.showTopNotif("Masuk dulu untuk membuka dashboard developer.", long = true)
         showAuthForm(false)
         return
     }
     authScope.launch {
         if (SupabaseRepository.currentRole() != "developer") {
-            Toast.makeText(self, "Akun ini bukan developer.", Toast.LENGTH_LONG).show()
+            self.showTopNotif("Akun ini bukan developer.", long = true)
             return@launch
         }
         ui.myRole = "developer"
@@ -209,16 +209,16 @@ internal fun MainActivity.showWarningForm(targetUserId: String) {
         .setView(layout)
         .setPositiveButton("Kirim") { _, _ ->
             if (title.text.isBlank() || message.text.isBlank()) {
-                Toast.makeText(this, "Judul dan pesan wajib diisi.", Toast.LENGTH_SHORT).show()
+                this.showTopNotif("Judul dan pesan wajib diisi.")
                 return@setPositiveButton
             }
             authScope.launch {
                 try {
                     DeveloperRepository.sendWarning(targetUserId, title.text.toString(), message.text.toString(), severity)
                     refreshDeveloper()
-                    Toast.makeText(self, "Peringatan terkirim.", Toast.LENGTH_SHORT).show()
+                    self.showTopNotif("Peringatan terkirim.")
                 } catch (error: Throwable) {
-                    Toast.makeText(self, SupabaseRepository.errorMessage(error), Toast.LENGTH_LONG).show()
+                    self.showTopNotif(SupabaseRepository.errorMessage(error), long = true)
                 }
             }
         }
@@ -235,7 +235,7 @@ internal fun MainActivity.showWarnPicker() {
     }
     val candidates = ui.devUsers.filter { it.role != "developer" }.take(30)
     if (candidates.isEmpty()) {
-        Toast.makeText(this, "Muat pengguna dulu.", Toast.LENGTH_SHORT).show()
+        this.showTopNotif("Muat pengguna dulu.")
         return
     }
     val names = candidates.map { "${it.displayName} (${it.email})" }.toTypedArray()
@@ -274,16 +274,16 @@ internal fun MainActivity.showAnnouncementForm() {
         .setView(layout)
         .setPositiveButton("Kirim") { _, _ ->
             if (title.text.isBlank()) {
-                Toast.makeText(this, "Judul wajib diisi.", Toast.LENGTH_SHORT).show()
+                this.showTopNotif("Judul wajib diisi.")
                 return@setPositiveButton
             }
             authScope.launch {
                 try {
                     DeveloperRepository.sendAnnouncement(title.text.toString(), message.text.toString(), target)
                     refreshDeveloper()
-                    Toast.makeText(self, "Pengumuman terkirim.", Toast.LENGTH_SHORT).show()
+                    self.showTopNotif("Pengumuman terkirim.")
                 } catch (error: Throwable) {
-                    Toast.makeText(self, SupabaseRepository.errorMessage(error), Toast.LENGTH_LONG).show()
+                    self.showTopNotif(SupabaseRepository.errorMessage(error), long = true)
                 }
             }
         }
@@ -296,7 +296,7 @@ internal fun MainActivity.setDevUserStatus(userId: String, status: String) {
     val self = this
     val target = ui.devUsers.firstOrNull { it.id == userId }
     if (status == "suspended" && (userId == SupabaseRepository.currentUid() || target?.role == "developer")) {
-        Toast.makeText(this, "Akun developer tidak dapat ditangguhkan.", Toast.LENGTH_LONG).show()
+        this.showTopNotif("Akun developer tidak dapat ditangguhkan.", long = true)
         return
     }
     val label = if (status == "suspended") "Tangguhkan akun ini?" else "Aktifkan kembali akun ini?"
@@ -307,9 +307,9 @@ internal fun MainActivity.setDevUserStatus(userId: String, status: String) {
                 try {
                     DeveloperRepository.setAccountStatus(userId, status)
                     refreshDeveloper()
-                    Toast.makeText(self, "Status akun diperbarui.", Toast.LENGTH_SHORT).show()
+                    self.showTopNotif("Status akun diperbarui.")
                 } catch (error: Throwable) {
-                    Toast.makeText(self, SupabaseRepository.errorMessage(error), Toast.LENGTH_LONG).show()
+                    self.showTopNotif(SupabaseRepository.errorMessage(error), long = true)
                 }
             }
         }
@@ -324,9 +324,9 @@ internal fun MainActivity.toggleDevStall(stallId: String, open: Boolean) {
             DeveloperRepository.toggleStall(stallId, open)
             refreshDeveloper()
             StoreSearchViewModel.refreshStoreDirectory(self)
-            Toast.makeText(self, if (open) "Warung dibuka." else "Warung ditutup.", Toast.LENGTH_SHORT).show()
+            self.showTopNotif(if (open) "Warung dibuka." else "Warung ditutup.")
         } catch (error: Throwable) {
-            Toast.makeText(self, SupabaseRepository.errorMessage(error), Toast.LENGTH_LONG).show()
+            self.showTopNotif(SupabaseRepository.errorMessage(error), long = true)
         }
     }
 }
@@ -359,7 +359,7 @@ internal fun MainActivity.showDevStallVerificationDialog(stallId: String, revoke
         .setPositiveButton(if (revoke) "Cabut Verifikasi" else "Pulihkan") { _, _ ->
             val reason = input.text.toString().trim()
             if (reason.length < 3) {
-                Toast.makeText(self, "Alasan audit wajib diisi minimal 3 karakter.", Toast.LENGTH_SHORT).show()
+                self.showTopNotif("Alasan audit wajib diisi minimal 3 karakter.")
                 return@setPositiveButton
             }
             authScope.launch {
@@ -371,13 +371,9 @@ internal fun MainActivity.showDevStallVerificationDialog(stallId: String, revoke
                     )
                     refreshDeveloper()
                     StoreSearchViewModel.refreshStoreDirectory(self)
-                    Toast.makeText(
-                        self,
-                        if (revoke) "Verifikasi warung dicabut & tercatat di log audit." else "Status verifikasi warung dipulihkan.",
-                        Toast.LENGTH_LONG,
-                    ).show()
+                    self.showTopNotif(if (revoke) "Verifikasi warung dicabut & tercatat di log audit." else "Status verifikasi warung dipulihkan.", long = true)
                 } catch (error: Throwable) {
-                    Toast.makeText(self, SupabaseRepository.errorMessage(error), Toast.LENGTH_LONG).show()
+                    self.showTopNotif(SupabaseRepository.errorMessage(error), long = true)
                 }
             }
         }
@@ -410,13 +406,9 @@ internal fun MainActivity.doDailyReset() {
         try {
             val r = DeveloperRepository.dailyResetMonitor()
             refreshDeveloper()
-            Toast.makeText(
-                self,
-                "Reset selesai: ${r.completedOrders} order ditutup, ${r.clearedWarnings} warn + ${r.clearedAnnouncements} info dibersihkan, ${r.resetProfiles} akun dinolkan.",
-                Toast.LENGTH_LONG,
-            ).show()
+            self.showTopNotif("Reset selesai: ${r.completedOrders} order ditutup, ${r.clearedWarnings} warn + ${r.clearedAnnouncements} info dibersihkan, ${r.resetProfiles} akun dinolkan.", long = true)
         } catch (error: Throwable) {
-            Toast.makeText(self, SupabaseRepository.errorMessage(error), Toast.LENGTH_LONG).show()
+            self.showTopNotif(SupabaseRepository.errorMessage(error), long = true)
         } finally {
             ui.devResetting = false
             ui.invalidate()
@@ -435,9 +427,9 @@ internal fun MainActivity.confirmResetAllQuotas() {
                 try {
                     val count = DeveloperRepository.resetAllBuyerQuotas()
                     refreshDeveloper()
-                    Toast.makeText(self, "Jatah pesanan $count pembeli berhasil direset ke 0/2.", Toast.LENGTH_LONG).show()
+                    self.showTopNotif("Jatah pesanan $count pembeli berhasil direset ke 0/2.", long = true)
                 } catch (error: Throwable) {
-                    Toast.makeText(self, SupabaseRepository.errorMessage(error), Toast.LENGTH_LONG).show()
+                    self.showTopNotif(SupabaseRepository.errorMessage(error), long = true)
                 }
             }
         }
@@ -458,9 +450,9 @@ internal fun MainActivity.confirmResetUserQuota(userId: String) {
                 try {
                     DeveloperRepository.resetBuyerQuota(userId)
                     refreshDeveloper()
-                    Toast.makeText(self, "Jatah pesanan $name direset ke 0/2.", Toast.LENGTH_SHORT).show()
+                    self.showTopNotif("Jatah pesanan $name direset ke 0/2.")
                 } catch (error: Throwable) {
-                    Toast.makeText(self, SupabaseRepository.errorMessage(error), Toast.LENGTH_LONG).show()
+                    self.showTopNotif(SupabaseRepository.errorMessage(error), long = true)
                 }
             }
         }
@@ -482,9 +474,9 @@ internal fun MainActivity.updateDevSellerReportStatus(reportId: String, nextStat
             try {
                 com.jajanin.app.data.repository.FeedbackRepository.updateSellerReportForDev(reportId, "reviewing", "")
                 refreshDeveloper()
-                Toast.makeText(self, "Laporan ditandai sedang ditinjau.", Toast.LENGTH_SHORT).show()
+                self.showTopNotif("Laporan ditandai sedang ditinjau.")
             } catch (error: Throwable) {
-                Toast.makeText(self, SupabaseRepository.errorMessage(error), Toast.LENGTH_LONG).show()
+                self.showTopNotif(SupabaseRepository.errorMessage(error), long = true)
             }
         }
         return
@@ -508,9 +500,9 @@ internal fun MainActivity.updateDevSellerReportStatus(reportId: String, nextStat
                 try {
                     com.jajanin.app.data.repository.FeedbackRepository.updateSellerReportForDev(reportId, nextStatus, note)
                     refreshDeveloper()
-                    Toast.makeText(self, "Status laporan diperbarui.", Toast.LENGTH_SHORT).show()
+                    self.showTopNotif("Status laporan diperbarui.")
                 } catch (error: Throwable) {
-                    Toast.makeText(self, SupabaseRepository.errorMessage(error), Toast.LENGTH_LONG).show()
+                    self.showTopNotif(SupabaseRepository.errorMessage(error), long = true)
                 }
             }
         }
@@ -526,7 +518,7 @@ internal fun MainActivity.showDevResetPasswordDialog(targetUserId: String? = nul
     val self = this
     val targetUser = targetUserId?.let { id -> ui.devUsers.firstOrNull { it.id == id } }
     if (targetUser != null && targetUser.role != "buyer") {
-        Toast.makeText(this, "Hanya akun siswa yang dapat direset lewat menu ini.", Toast.LENGTH_LONG).show()
+        this.showTopNotif("Hanya akun siswa yang dapat direset lewat menu ini.", long = true)
         return
     }
 
@@ -955,7 +947,7 @@ private fun MainActivity.showDevResetPasswordSuccessDialog(
                     }
                 }
                 cm?.setPrimaryClip(clip)
-                Toast.makeText(this@showDevResetPasswordSuccessDialog, "Info login disalin ke clipboard.", Toast.LENGTH_SHORT).show()
+                this@showDevResetPasswordSuccessDialog.showTopNotif("Info login disalin ke clipboard.")
             }
         }
     }
@@ -1180,7 +1172,7 @@ internal fun MainActivity.showDevMaintenanceDialog() {
                     targetActive -> "Pesan pemeliharaan diperbarui."
                     else -> "Server kembali online untuk semua pengguna."
                 }
-                Toast.makeText(self, toastMsg, Toast.LENGTH_LONG).show()
+                self.showTopNotif(toastMsg, long = true)
             } catch (error: Throwable) {
                 busy = false
                 primaryBtn.isEnabled = true

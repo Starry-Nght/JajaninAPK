@@ -1,5 +1,6 @@
  package com.jajanin.app.feature.seller
 
+import com.jajanin.app.core.ui.components.showTopNotif
 import com.jajanin.app.MainActivity
 import com.jajanin.app.feature.buyer.*
 import com.jajanin.app.feature.seller.*
@@ -24,7 +25,6 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
-import android.widget.Toast
 import com.jajanin.app.core.constants.LOCATION_OPTIONS
 import com.jajanin.app.core.constants.STATUS_CANCELLED
 import com.jajanin.app.core.constants.STATUS_COMPLETED
@@ -79,13 +79,13 @@ import com.jajanin.app.R
 internal fun MainActivity.showProductForm() {
     val self = this
     if (!SupabaseRepository.hasSession()) {
-        Toast.makeText(this, "Masuk sebagai penjual untuk menambah produk.", Toast.LENGTH_LONG).show()
+        this.showTopNotif("Masuk sebagai penjual untuk menambah produk.", long = true)
         return
     }
     authScope.launch {
         val stallId = OrderRepository.sellerStallId()
         if (stallId == null) {
-            Toast.makeText(self, "Lengkapi nama warung dulu.", Toast.LENGTH_LONG).show()
+            self.showTopNotif("Lengkapi nama warung dulu.", long = true)
             ensureSellerStallName { openProductForm(null) }
             return@launch
         }
@@ -96,7 +96,7 @@ internal fun MainActivity.showProductForm() {
 internal fun MainActivity.showProductEditForm(productId: String) {
     val product = ui.sellerProducts.firstOrNull { it.id == productId }
     if (product == null) {
-        Toast.makeText(this, "Produk belum termuat. Coba muat ulang daftar produk.", Toast.LENGTH_SHORT).show()
+        this.showTopNotif("Produk belum termuat. Coba muat ulang daftar produk.")
         refreshSellerProducts()
         return
     }
@@ -169,21 +169,21 @@ internal fun MainActivity.showSellerProductPoDatePicker() {
         { _, year, month, dayOfMonth ->
             val picked = String.format(java.util.Locale.US, "%04d-%02d-%02d", year, month + 1, dayOfMonth)
             if (!OrderRepository.isValidPreOrderDate(picked)) {
-                Toast.makeText(this, "Pilih tanggal antara besok sampai 30 hari ke depan.", Toast.LENGTH_SHORT).show()
+                this.showTopNotif("Pilih tanggal antara besok sampai 30 hari ke depan.")
                 return@DatePickerDialog
             }
             if (OrderRepository.isWeekendWib(picked)) {
-                Toast.makeText(this, "Pre-Order hanya tersedia pada hari sekolah (Senin–Jumat).", Toast.LENGTH_LONG).show()
+                this.showTopNotif("Pre-Order hanya tersedia pada hari sekolah (Senin–Jumat).", long = true)
                 return@DatePickerDialog
             }
             if (picked in ui.productPoDates) {
                 ui.productPoDates.remove(picked)
-                Toast.makeText(this, "Tanggal ${com.jajanin.app.data.repository.formatCalendarShortChip(picked)} dihapus.", Toast.LENGTH_SHORT).show()
+                this.showTopNotif("Tanggal ${com.jajanin.app.data.repository.formatCalendarShortChip(picked)} dihapus.")
             } else if (ui.productPoDates.size >= 14) {
-                Toast.makeText(this, "Maksimal 14 tanggal PO per produk.", Toast.LENGTH_SHORT).show()
+                this.showTopNotif("Maksimal 14 tanggal PO per produk.")
             } else {
                 ui.productPoDates.add(picked)
-                Toast.makeText(this, "Tanggal PO ditambahkan: ${com.jajanin.app.data.repository.formatCalendarShortChip(picked)}", Toast.LENGTH_SHORT).show()
+                this.showTopNotif("Tanggal PO ditambahkan: ${com.jajanin.app.data.repository.formatCalendarShortChip(picked)}")
             }
             ui.invalidate()
             productFormOverlay.syncAsyncState()
@@ -200,7 +200,7 @@ internal fun MainActivity.showSellerProductPoDatePicker() {
 
 internal fun MainActivity.openProductForm(existing: ProductRow?) {
     if (ui.myAccountStatus == "suspended") {
-        Toast.makeText(this, "Akun ditangguhkan. Kamu tidak bisa mengelola produk.", Toast.LENGTH_LONG).show()
+        this.showTopNotif("Akun ditangguhkan. Kamu tidak bisa mengelola produk.", long = true)
         return
     }
     productImageUploadJob?.cancel()
@@ -330,7 +330,7 @@ internal fun MainActivity.toggleProductFormAvailable() {
 /** Tambah section varian baru pada form produk (maks 5 section, mis. Rasa, Topping, Ukuran). */
 internal fun MainActivity.showAddVariantSectionDialog() {
     if (ui.productVariantSections.size >= 5) {
-        Toast.makeText(this, "Maksimal 5 section varian per produk.", Toast.LENGTH_SHORT).show()
+        this.showTopNotif("Maksimal 5 section varian per produk.")
         return
     }
     val input = EditText(this).apply {
@@ -350,7 +350,7 @@ internal fun MainActivity.showAddVariantSectionDialog() {
         .setPositiveButton("Tambah") { _, _ ->
             val clean = input.text.toString().trim().replace("||", " ")
             if (clean.isBlank()) {
-                Toast.makeText(this, "Nama section wajib diisi.", Toast.LENGTH_SHORT).show()
+                this.showTopNotif("Nama section wajib diisi.")
                 return@setPositiveButton
             }
             ui.productVariantSections.add(
@@ -383,7 +383,7 @@ internal fun MainActivity.showRenameVariantSectionDialog(index: Int) {
         .setPositiveButton("Simpan") { _, _ ->
             val clean = input.text.toString().trim().replace("||", " ")
             if (clean.isBlank()) {
-                Toast.makeText(this, "Nama section tidak boleh kosong.", Toast.LENGTH_SHORT).show()
+                this.showTopNotif("Nama section tidak boleh kosong.")
                 return@setPositiveButton
             }
             ui.productVariantSections[index] = cur.copy(name = clean)
@@ -396,7 +396,7 @@ internal fun MainActivity.showRenameVariantSectionDialog(index: Int) {
 internal fun MainActivity.removeVariantSection(index: Int) {
     if (index !in ui.productVariantSections.indices) return
     val removed = ui.productVariantSections.removeAt(index)
-    Toast.makeText(this, "Section ${removed.cleanName} dihapus.", Toast.LENGTH_SHORT).show()
+    this.showTopNotif("Section ${removed.cleanName} dihapus.")
     ui.invalidate()
 }
 
@@ -404,7 +404,7 @@ internal fun MainActivity.removeVariantSection(index: Int) {
 internal fun MainActivity.showAddVariantOptionDialog(sectionIndex: Int) {
     val cur = ui.productVariantSections.getOrNull(sectionIndex) ?: return
     if (cur.options.size >= 12) {
-        Toast.makeText(this, "Maksimal 12 pilihan per section.", Toast.LENGTH_SHORT).show()
+        this.showTopNotif("Maksimal 12 pilihan per section.")
         return
     }
     val input = EditText(this).apply {
@@ -428,7 +428,7 @@ internal fun MainActivity.showAddVariantOptionDialog(sectionIndex: Int) {
                 .map { it.trim().replace("||", " ").take(40) }
                 .filter { it.isNotBlank() }
             if (newOpts.isEmpty()) {
-                Toast.makeText(this, "Isi minimal 1 pilihan.", Toast.LENGTH_SHORT).show()
+                this.showTopNotif("Isi minimal 1 pilihan.")
                 return@setPositiveButton
             }
             val merged = (cur.options + newOpts)
@@ -456,14 +456,14 @@ internal fun MainActivity.saveProductForm() {
         ui.productError = "Akun ditangguhkan. Kamu tidak bisa menyimpan produk."
         ui.invalidate()
         productFormOverlay.syncAsyncState()
-        Toast.makeText(this, ui.productError, Toast.LENGTH_LONG).show()
+        this.showTopNotif(ui.productError, long = true)
         return
     }
     if (ui.productImageUploading) {
         ui.productError = "Tunggu gambar selesai diunggah."
         ui.invalidate()
         productFormOverlay.syncAsyncState()
-        Toast.makeText(this, ui.productError, Toast.LENGTH_SHORT).show()
+        this.showTopNotif(ui.productError)
         return
     }
     val cleanName = ui.productName.trim()
@@ -491,7 +491,7 @@ internal fun MainActivity.saveProductForm() {
     if (ui.productError.isNotBlank()) {
         ui.invalidate()
         productFormOverlay.syncAsyncState()
-        Toast.makeText(this, ui.productError, Toast.LENGTH_SHORT).show()
+        this.showTopNotif(ui.productError)
         return
     }
     ui.productSaving = true
@@ -503,7 +503,7 @@ internal fun MainActivity.saveProductForm() {
 internal fun MainActivity.pickProductImage() {
     val maxPhotos = com.jajanin.app.data.model.MAX_PRODUCT_IMAGES
     if (ui.productImageUrls.size >= maxPhotos) {
-        Toast.makeText(this, "Maksimal $maxPhotos foto per produk.", Toast.LENGTH_SHORT).show()
+        this.showTopNotif("Maksimal $maxPhotos foto per produk.")
         return
     }
     val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
@@ -522,16 +522,12 @@ internal fun MainActivity.uploadProductImages(uris: List<android.net.Uri>) {
     val maxPhotos = com.jajanin.app.data.model.MAX_PRODUCT_IMAGES
     val remaining = (maxPhotos - ui.productImageUrls.size).coerceAtLeast(0)
     if (remaining <= 0) {
-        Toast.makeText(this, "Maksimal $maxPhotos foto per produk.", Toast.LENGTH_SHORT).show()
+        this.showTopNotif("Maksimal $maxPhotos foto per produk.")
         return
     }
     val batch = uris.take(remaining)
     if (uris.size > remaining) {
-        Toast.makeText(
-            this,
-            "Maksimal $maxPhotos foto per produk. Hanya $remaining foto pertama yang diunggah.",
-            Toast.LENGTH_LONG,
-        ).show()
+        this.showTopNotif("Maksimal $maxPhotos foto per produk. Hanya $remaining foto pertama yang diunggah.", long = true)
     }
     val sessionId = productFormSessionId
     productImageUploadJob?.cancel()
@@ -588,13 +584,13 @@ internal fun MainActivity.uploadProductImages(uris: List<android.net.Uri>) {
                 when {
                     uploadedCount > 0 && lastError == null -> {
                         val msg = if (uploadedCount == 1) "Foto terunggah." else "$uploadedCount foto terunggah."
-                        Toast.makeText(self, msg, Toast.LENGTH_SHORT).show()
+                        self.showTopNotif(msg)
                     }
                     uploadedCount > 0 && lastError != null -> {
-                        Toast.makeText(self, "$uploadedCount foto terunggah, sebagian gagal.", Toast.LENGTH_LONG).show()
+                        self.showTopNotif("$uploadedCount foto terunggah, sebagian gagal.", long = true)
                     }
                     lastError != null -> {
-                        Toast.makeText(self, SupabaseRepository.errorMessage(lastError!!), Toast.LENGTH_LONG).show()
+                        self.showTopNotif(SupabaseRepository.errorMessage(lastError!!), long = true)
                     }
                 }
             }
@@ -700,7 +696,7 @@ internal fun MainActivity.saveProduct(dialog: Dialog? = null) {
         ui.productSaving = false
         ui.invalidate()
         productFormOverlay.syncAsyncState()
-        Toast.makeText(this, ui.productError, Toast.LENGTH_LONG).show()
+        this.showTopNotif(ui.productError, long = true)
         return
     }
     if (ui.productImageUploading) {
@@ -739,7 +735,7 @@ internal fun MainActivity.saveProduct(dialog: Dialog? = null) {
         ui.productSaving = false
         ui.invalidate()
         productFormOverlay.syncAsyncState()
-        Toast.makeText(this, ui.productError, Toast.LENGTH_LONG).show()
+        this.showTopNotif(ui.productError, long = true)
         return
     }
     if (ui.productOrderSchedule != "same_day" && rawPoQuota.isNotBlank() && (poDailyQuota == null || poDailyQuota !in 1..100)) {
@@ -747,7 +743,7 @@ internal fun MainActivity.saveProduct(dialog: Dialog? = null) {
         ui.productSaving = false
         ui.invalidate()
         productFormOverlay.syncAsyncState()
-        Toast.makeText(this, ui.productError, Toast.LENGTH_LONG).show()
+        this.showTopNotif(ui.productError, long = true)
         return
     }
     val validPoDates = ui.productPoDates.filter {
@@ -758,7 +754,7 @@ internal fun MainActivity.saveProduct(dialog: Dialog? = null) {
         ui.productSaving = false
         ui.invalidate()
         productFormOverlay.syncAsyncState()
-        Toast.makeText(this, ui.productError, Toast.LENGTH_LONG).show()
+        this.showTopNotif(ui.productError, long = true)
         return
     }
     authScope.launch {
@@ -815,14 +811,14 @@ internal fun MainActivity.saveProduct(dialog: Dialog? = null) {
             ui.productError = ""
             refreshProducts()
             refreshSellerProducts()
-            Toast.makeText(self, "Produk berhasil disimpan.", Toast.LENGTH_SHORT).show()
+            self.showTopNotif("Produk berhasil disimpan.")
             if (dialog == null && ui.currentScreen == Screen.PRODUCT_FORM) ui.goBack()
         } catch (error: Throwable) {
             ui.productSaving = false
             ui.productError = SupabaseRepository.errorMessage(error)
             ui.invalidate()
             productFormOverlay.syncAsyncState()
-            Toast.makeText(self, ui.productError, Toast.LENGTH_LONG).show()
+            self.showTopNotif(ui.productError, long = true)
         }
     }
 }
@@ -855,7 +851,7 @@ internal fun MainActivity.confirmDeleteProduct(productId: String) {
                     ui.invalidate()
                     refreshProducts()
                     refreshSellerProducts()
-                    Toast.makeText(self, "Produk dihapus.", Toast.LENGTH_SHORT).show()
+                    self.showTopNotif("Produk dihapus.")
                     if (ui.currentScreen == Screen.PRODUCT_FORM) ui.goBack()
                 } catch (error: Throwable) {
                     val errStr = SupabaseRepository.errorMessage(error)
@@ -888,7 +884,7 @@ internal fun MainActivity.refreshSellerProducts() {
                 }
                 ui.invalidate()
             }
-            .onFailure { error -> Toast.makeText(self, SupabaseRepository.errorMessage(error), Toast.LENGTH_LONG).show() }
+            .onFailure { error -> self.showTopNotif(SupabaseRepository.errorMessage(error), long = true) }
     }
 }
 
@@ -903,7 +899,7 @@ internal fun MainActivity.toggleProductAvailability(productId: String) {
     val optimistic = !product.available
     if (optimistic && (product.stock == null || product.stock !in 1..100)) {
         togglingProductIds.remove(productId)
-        Toast.makeText(self, "Isi stok antara 1 sampai 100 terlebih dahulu sebelum menjual produk.", Toast.LENGTH_LONG).show()
+        self.showTopNotif("Isi stok antara 1 sampai 100 terlebih dahulu sebelum menjual produk.", long = true)
         openProductForm(product.copy(available = true))
         return
     }
@@ -916,7 +912,7 @@ internal fun MainActivity.toggleProductAvailability(productId: String) {
             refreshSellerProducts()
             refreshProducts()
         } catch (error: Throwable) {
-            Toast.makeText(self, SupabaseRepository.errorMessage(error), Toast.LENGTH_LONG).show()
+            self.showTopNotif(SupabaseRepository.errorMessage(error), long = true)
             refreshSellerProducts()
         } finally {
             togglingProductIds.remove(productId)
@@ -930,7 +926,9 @@ private fun MainActivity.patchAdminOrderLocal(
     paymentStatus: String? = null,
     cancelReason: String? = null,
     paymentProofUrl: String? = null,
+    expiresAt: String? = null,
     paymentExpiresAt: String? = null,
+    needsRefund: Boolean? = null,
     stockDeducted: Boolean? = null,
 ) {
     ui.adminOrders = ui.adminOrders.map { order ->
@@ -940,7 +938,9 @@ private fun MainActivity.patchAdminOrderLocal(
                 paymentStatus = paymentStatus ?: order.paymentStatus,
                 cancelReason = cancelReason ?: order.cancelReason,
                 paymentProofUrl = paymentProofUrl ?: order.paymentProofUrl,
+                expiresAt = expiresAt ?: order.expiresAt,
                 paymentExpiresAt = paymentExpiresAt ?: order.paymentExpiresAt,
+                needsRefund = needsRefund ?: order.needsRefund,
                 stockDeducted = stockDeducted ?: order.stockDeducted,
             )
         } else {
@@ -954,7 +954,9 @@ private fun MainActivity.patchAdminOrderLocal(
                 paymentStatus = paymentStatus ?: detail.paymentStatus,
                 cancelReason = cancelReason ?: detail.cancelReason,
                 paymentProofUrl = paymentProofUrl ?: detail.paymentProofUrl,
+                expiresAt = expiresAt ?: detail.expiresAt,
                 paymentExpiresAt = paymentExpiresAt ?: detail.paymentExpiresAt,
+                needsRefund = needsRefund ?: detail.needsRefund,
                 stockDeducted = stockDeducted ?: detail.stockDeducted,
             )
         }
@@ -968,12 +970,12 @@ internal fun MainActivity.markOrderPaid(orderId: String) {
         ?: ui.adminDetailOrder?.takeIf { it.id == orderId }
     if (order != null) {
         if (order.status.equals(STATUS_CANCELLED, ignoreCase = true)) {
-            Toast.makeText(self, "Pesanan yang dibatalkan tidak bisa ditandai lunas.", Toast.LENGTH_SHORT).show()
+            self.showTopNotif("Pesanan yang dibatalkan tidak bisa ditandai lunas.")
             return
         }
         if (order.paymentStatus.equals("paid", ignoreCase = true)) return
         if (!order.paymentMethod.equals("cash", ignoreCase = true)) {
-            Toast.makeText(self, "Pembayaran Midtrans diverifikasi otomatis oleh sistem.", Toast.LENGTH_LONG).show()
+            self.showTopNotif("Pembayaran Midtrans diverifikasi otomatis oleh sistem.", long = true)
             return
         }
     }
@@ -986,10 +988,10 @@ internal fun MainActivity.markOrderPaid(orderId: String) {
             refreshAdminOrders()
             refreshSellerProducts()
             refreshProducts()
-            Toast.makeText(self, "Pembayaran diverifikasi lunas.", Toast.LENGTH_SHORT).show()
+            self.showTopNotif("Pembayaran diverifikasi lunas.")
         } catch (error: Throwable) {
             val msg = (error as? IllegalStateException)?.message ?: SupabaseRepository.errorMessage(error)
-            Toast.makeText(self, msg, Toast.LENGTH_LONG).show()
+            self.showTopNotif(msg, long = true)
             refreshAdminOrders()
             if (ui.adminDetailId == orderId) loadAdminOrderDetail(orderId)
         } finally {
@@ -1009,9 +1011,9 @@ internal fun MainActivity.rejectOrderPayment(orderId: String) {
         try {
             OrderRepository.rejectOrderPayment(orderId)
             refreshAdminOrders()
-            Toast.makeText(self, "Bukti ditolak. Pembeli diberi waktu 10 menit untuk unggah ulang.", Toast.LENGTH_LONG).show()
+            self.showTopNotif("Bukti ditolak. Pembeli diberi waktu 10 menit untuk unggah ulang.", long = true)
         } catch (error: Throwable) {
-            Toast.makeText(self, SupabaseRepository.errorMessage(error), Toast.LENGTH_LONG).show()
+            self.showTopNotif(SupabaseRepository.errorMessage(error), long = true)
             refreshAdminOrders()
             if (ui.adminDetailId == orderId) loadAdminOrderDetail(orderId)
         } finally {
@@ -1117,7 +1119,7 @@ internal fun MainActivity.showQrisPreview(url: String) {
                 android.app.AlertDialog.Builder(self).setTitle("QRIS terpasang")
                     .setView(view).setPositiveButton("Tutup", null).show()
             } else {
-                Toast.makeText(self, "QR tidak bisa dimuat.", Toast.LENGTH_SHORT).show()
+                self.showTopNotif("QR tidak bisa dimuat.")
             }
         }
     }
@@ -1151,7 +1153,7 @@ internal fun MainActivity.saveStallQrisUrl(url: String) {
     val self = this
     val stallId = ui.myStallId
     if (stallId == null) {
-        Toast.makeText(this, "Warung belum ada.", Toast.LENGTH_SHORT).show()
+        this.showTopNotif("Warung belum ada.")
         return
     }
     authScope.launch {
@@ -1159,9 +1161,9 @@ internal fun MainActivity.saveStallQrisUrl(url: String) {
             OrderRepository.updateStallQris(stallId, url.ifBlank { null })
             ui.myStallQris = url
             ui.invalidate()
-            Toast.makeText(self, "QRIS warung disimpan.", Toast.LENGTH_SHORT).show()
+            self.showTopNotif("QRIS warung disimpan.")
         } catch (error: Throwable) {
-            Toast.makeText(self, SupabaseRepository.errorMessage(error), Toast.LENGTH_LONG).show()
+            self.showTopNotif(SupabaseRepository.errorMessage(error), long = true)
         }
     }
 }
@@ -1171,7 +1173,7 @@ internal fun MainActivity.uploadStallQrisImage(uri: android.net.Uri) {
     val self = this
     val stallId = ui.myStallId
     if (stallId == null) {
-        Toast.makeText(this, "Warung belum ada.", Toast.LENGTH_SHORT).show()
+        this.showTopNotif("Warung belum ada.")
         return
     }
     authScope.launch(kotlinx.coroutines.Dispatchers.IO) {
@@ -1190,11 +1192,11 @@ internal fun MainActivity.uploadStallQrisImage(uri: android.net.Uri) {
             launch(kotlinx.coroutines.Dispatchers.Main) {
                 ui.myStallQris = publicUrl
                 ui.invalidate()
-                Toast.makeText(self, "QRIS warung disimpan.", Toast.LENGTH_SHORT).show()
+                self.showTopNotif("QRIS warung disimpan.")
             }
         } catch (error: Throwable) {
             launch(kotlinx.coroutines.Dispatchers.Main) {
-                Toast.makeText(self, SupabaseRepository.errorMessage(error), Toast.LENGTH_LONG).show()
+                self.showTopNotif(SupabaseRepository.errorMessage(error), long = true)
             }
         }
     }
@@ -1213,7 +1215,7 @@ internal fun MainActivity.toggleMyStoreOpenStatus() {
     if (storeOpenToggling) return
     val stallId = ui.myStallId
     if (stallId.isNullOrBlank()) {
-        Toast.makeText(this, "Lengkapi nama warung terlebih dahulu.", Toast.LENGTH_SHORT).show()
+        this.showTopNotif("Lengkapi nama warung terlebih dahulu.")
         return
     }
     val nextOpen = !ui.myStallIsOpen
@@ -1226,13 +1228,9 @@ internal fun MainActivity.toggleMyStoreOpenStatus() {
                 ui.myStallIsOpen = nextOpen
                 ui.invalidate()
                 StoreSearchViewModel.refreshStoreDirectory(self)
-                Toast.makeText(
-                    self,
-                    if (nextOpen) "Warung dibuka untuk menerima pesanan." else "Warung ditutup sementara.",
-                    Toast.LENGTH_SHORT,
-                ).show()
+                self.showTopNotif(if (nextOpen) "Warung dibuka untuk menerima pesanan." else "Warung ditutup sementara.")
             } catch (error: Throwable) {
-                Toast.makeText(self, SupabaseRepository.errorMessage(error), Toast.LENGTH_LONG).show()
+                self.showTopNotif(SupabaseRepository.errorMessage(error), long = true)
             } finally {
                 storeOpenToggling = false
             }
@@ -1256,7 +1254,7 @@ internal fun MainActivity.showSellerStoreCategoryPicker() {
     val self = this
     val stallId = ui.myStallId
     if (stallId.isNullOrBlank()) {
-        Toast.makeText(this, "Lengkapi nama warung terlebih dahulu.", Toast.LENGTH_SHORT).show()
+        this.showTopNotif("Lengkapi nama warung terlebih dahulu.")
         return
     }
     val checked = SELLER_STORE_CATEGORIES.indexOf(ui.myStallCategory).coerceAtLeast(0)
@@ -1268,9 +1266,9 @@ internal fun MainActivity.showSellerStoreCategoryPicker() {
                 ui.myStallCategory = picked
                 ui.invalidate()
                 StoreSearchViewModel.refreshStoreDirectory(self)
-                Toast.makeText(self, "Kategori warung disimpan.", Toast.LENGTH_SHORT).show()
+                self.showTopNotif("Kategori warung disimpan.")
             } catch (error: Throwable) {
-                Toast.makeText(self, SupabaseRepository.errorMessage(error), Toast.LENGTH_LONG).show()
+                self.showTopNotif(SupabaseRepository.errorMessage(error), long = true)
             }
         }
     }
@@ -1280,7 +1278,7 @@ internal fun MainActivity.showSellerStoreBioEdit() {
     val self = this
     val stallId = ui.myStallId
     if (stallId.isNullOrBlank()) {
-        Toast.makeText(this, "Lengkapi nama warung terlebih dahulu.", Toast.LENGTH_SHORT).show()
+        this.showTopNotif("Lengkapi nama warung terlebih dahulu.")
         return
     }
     val input = EditText(this).apply {
@@ -1307,9 +1305,9 @@ internal fun MainActivity.showSellerStoreBioEdit() {
                     ui.myStallBio = value
                     ui.invalidate()
                     StoreSearchViewModel.refreshStoreDirectory(self)
-                    Toast.makeText(self, "Deskripsi warung disimpan.", Toast.LENGTH_SHORT).show()
+                    self.showTopNotif("Deskripsi warung disimpan.")
                 } catch (error: Throwable) {
-                    Toast.makeText(self, SupabaseRepository.errorMessage(error), Toast.LENGTH_LONG).show()
+                    self.showTopNotif(SupabaseRepository.errorMessage(error), long = true)
                 }
             }
         }
@@ -1321,7 +1319,7 @@ internal fun MainActivity.showSellerStoreImageOptions(isBanner: Boolean) {
     val self = this
     val stallId = ui.myStallId
     if (stallId.isNullOrBlank()) {
-        Toast.makeText(this, "Lengkapi nama warung terlebih dahulu.", Toast.LENGTH_SHORT).show()
+        this.showTopNotif("Lengkapi nama warung terlebih dahulu.")
         return
     }
     val currentUrl = if (isBanner) ui.myStallBannerUrl else ui.myStallLogoUrl
@@ -1356,9 +1354,9 @@ internal fun MainActivity.showSellerStoreImageOptions(isBanner: Boolean) {
                             if (isBanner) ui.myStallBannerUrl = "" else ui.myStallLogoUrl = ""
                             ui.invalidate()
                             StoreSearchViewModel.refreshStoreDirectory(self)
-                            Toast.makeText(self, "$title dihapus.", Toast.LENGTH_SHORT).show()
+                            self.showTopNotif("$title dihapus.")
                         } catch (error: Throwable) {
-                            Toast.makeText(self, SupabaseRepository.errorMessage(error), Toast.LENGTH_LONG).show()
+                            self.showTopNotif(SupabaseRepository.errorMessage(error), long = true)
                         }
                     }
                 }
@@ -1371,10 +1369,10 @@ internal fun MainActivity.uploadSellerStoreImage(uri: android.net.Uri, isBanner:
     val self = this
     val stallId = ui.myStallId
     if (stallId.isNullOrBlank()) {
-        Toast.makeText(this, "Warung belum siap.", Toast.LENGTH_SHORT).show()
+        this.showTopNotif("Warung belum siap.")
         return
     }
-    Toast.makeText(this, "Mengunggah gambar warung...", Toast.LENGTH_SHORT).show()
+    this.showTopNotif("Mengunggah gambar warung...")
     authScope.launch(Dispatchers.IO) {
         try {
             val raw = contentResolver.openInputStream(uri)?.use { it.readBytes() }
@@ -1400,15 +1398,11 @@ internal fun MainActivity.uploadSellerStoreImage(uri: android.net.Uri, isBanner:
                 if (isBanner) ui.myStallBannerUrl = publicUrl else ui.myStallLogoUrl = publicUrl
                 ui.invalidate()
                 StoreSearchViewModel.refreshStoreDirectory(self)
-                Toast.makeText(
-                    self,
-                    if (isBanner) "Sampul warung disimpan." else "Logo warung disimpan.",
-                    Toast.LENGTH_SHORT,
-                ).show()
+                self.showTopNotif(if (isBanner) "Sampul warung disimpan." else "Logo warung disimpan.")
             }
         } catch (error: Throwable) {
             launch(Dispatchers.Main) {
-                Toast.makeText(self, SupabaseRepository.errorMessage(error), Toast.LENGTH_LONG).show()
+                self.showTopNotif(SupabaseRepository.errorMessage(error), long = true)
             }
         }
     }
@@ -1444,7 +1438,9 @@ private fun MainActivity.applyRealtimeOrderToSeller(action: PostgresAction): Boo
                 paymentStatus = patch.paymentStatus,
                 cancelReason = patch.paymentReference,
                 paymentProofUrl = patch.paymentProofUrl,
+                expiresAt = patch.expiresAt,
                 paymentExpiresAt = patch.paymentExpiresAt,
+                needsRefund = patch.needsRefund,
                 stockDeducted = patch.stockDeducted,
             )
             detectAndNotifySellerOrderChanges(ui.adminOrders)
@@ -1594,7 +1590,7 @@ internal fun MainActivity.showSellerMandatoryPhoneDialog(stallId: String, onSave
         val raw = input.text.toString().trim()
         val norm = PhoneRepository.normalizePhone(raw)
         if (norm == null) {
-            Toast.makeText(this, "Nomor telepon tidak valid. Gunakan 08... atau +62...", Toast.LENGTH_SHORT).show()
+            this.showTopNotif("Nomor telepon tidak valid. Gunakan 08... atau +62...")
             return@setOnClickListener
         }
         val saveBtn = dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE)
@@ -1606,11 +1602,11 @@ internal fun MainActivity.showSellerMandatoryPhoneDialog(stallId: String, onSave
                 OrderRepository.syncStallContactMetadata(stallId, ui.myDisplayName, savedPhone)
                 ui.invalidate()
                 dialog.dismiss()
-                Toast.makeText(self, "Nomor telepon penjual disimpan.", Toast.LENGTH_SHORT).show()
+                self.showTopNotif("Nomor telepon penjual disimpan.")
                 onSaved()
             } catch (error: Throwable) {
                 saveBtn.isEnabled = true
-                Toast.makeText(self, SupabaseRepository.errorMessage(error), Toast.LENGTH_LONG).show()
+                self.showTopNotif(SupabaseRepository.errorMessage(error), long = true)
             }
         }
     }
@@ -1641,7 +1637,7 @@ internal fun MainActivity.showStallRoomEdit() {
     dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
         val value = input.text.toString().trim()
         if (value.isBlank()) {
-            Toast.makeText(this, "Nama kelas / ruangan tidak boleh kosong.", Toast.LENGTH_SHORT).show()
+            this.showTopNotif("Nama kelas / ruangan tidak boleh kosong.")
             return@setOnClickListener
         }
         val saveBtn = dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE)
@@ -1656,10 +1652,10 @@ internal fun MainActivity.showStallRoomEdit() {
                 recordRecentSellerRoom(value)
                 ui.invalidate()
                 dialog.dismiss()
-                Toast.makeText(self, "Lokasi ambil disimpan: $value", Toast.LENGTH_SHORT).show()
+                self.showTopNotif("Lokasi ambil disimpan: $value")
             } catch (error: Throwable) {
                 saveBtn.isEnabled = true
-                Toast.makeText(self, SupabaseRepository.errorMessage(error), Toast.LENGTH_LONG).show()
+                self.showTopNotif(SupabaseRepository.errorMessage(error), long = true)
             }
         }
     }
@@ -1670,7 +1666,7 @@ internal fun MainActivity.copyPhoneToClipboard(phone: String) {
     val clean = if (phone.startsWith("+62")) "0" + phone.removePrefix("+62") else phone
     val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
     cm?.setPrimaryClip(android.content.ClipData.newPlainText("Nomor Telepon Penjual", clean))
-    Toast.makeText(this, "Nomor disalin: $clean", Toast.LENGTH_SHORT).show()
+    this.showTopNotif("Nomor disalin: $clean")
 }
 
 internal fun MainActivity.openDialer(phone: String) {
@@ -1678,7 +1674,7 @@ internal fun MainActivity.openDialer(phone: String) {
         val clean = phone.filter { it.isDigit() || it == '+' }
         startActivity(Intent(Intent.ACTION_DIAL, android.net.Uri.parse("tel:$clean")))
     }.onFailure {
-        Toast.makeText(this, "Tidak dapat membuka aplikasi telepon.", Toast.LENGTH_SHORT).show()
+        this.showTopNotif("Tidak dapat membuka aplikasi telepon.")
     }
 }
 
@@ -1712,7 +1708,7 @@ internal fun MainActivity.showStallNameDialog(prefill: String, onSaved: () -> Un
     dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
         val value = input.text.toString().trim()
         if (value.length < 3) {
-            Toast.makeText(this, "Nama toko minimal 3 karakter.", Toast.LENGTH_SHORT).show()
+            this.showTopNotif("Nama toko minimal 3 karakter.")
             return@setOnClickListener
         }
         val saveBtn = dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE)
@@ -1724,11 +1720,11 @@ internal fun MainActivity.showStallNameDialog(prefill: String, onSaved: () -> Un
                 ui.myStallName = value
                 ui.invalidate()
                 dialog.dismiss()
-                Toast.makeText(self, "Warung \"$value\" siap digunakan.", Toast.LENGTH_SHORT).show()
+                self.showTopNotif("Warung \"$value\" siap digunakan.")
                 onSaved()
             } catch (error: Throwable) {
                 saveBtn.isEnabled = true
-                Toast.makeText(self, SupabaseRepository.errorMessage(error), Toast.LENGTH_LONG).show()
+                self.showTopNotif(SupabaseRepository.errorMessage(error), long = true)
             }
         }
     }
@@ -1765,7 +1761,7 @@ internal fun MainActivity.showStallNameEdit() {
     dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
         val value = input.text.toString().trim()
         if (value.length < 3) {
-            Toast.makeText(this, "Nama toko minimal 3 karakter.", Toast.LENGTH_SHORT).show()
+            this.showTopNotif("Nama toko minimal 3 karakter.")
             return@setOnClickListener
         }
         if (value == ui.myStallName.trim()) {
@@ -1787,10 +1783,10 @@ internal fun MainActivity.showStallNameEdit() {
                 ui.myStallName = value
                 ui.invalidate()
                 dialog.dismiss()
-                Toast.makeText(self, "Nama toko diganti jadi \"$value\".", Toast.LENGTH_SHORT).show()
+                self.showTopNotif("Nama toko diganti jadi \"$value\".")
             } catch (error: Throwable) {
                 saveBtn.isEnabled = true
-                Toast.makeText(self, SupabaseRepository.errorMessage(error), Toast.LENGTH_LONG).show()
+                self.showTopNotif(SupabaseRepository.errorMessage(error), long = true)
             }
         }
     }
@@ -1800,7 +1796,7 @@ internal fun MainActivity.showStallNameEdit() {
 internal fun MainActivity.enterSellerDashboard() {
     // Dual-mode v2.0: tanpa kode akses developer; akun terverifikasi OTP Email langsung masuk Mode Penjual.
     if (!SupabaseRepository.hasSession()) {
-        Toast.makeText(this, "Masuk dulu untuk membuka Mode Penjual.", Toast.LENGTH_LONG).show()
+        this.showTopNotif("Masuk dulu untuk membuka Mode Penjual.", long = true)
         showAuthForm(false)
         return
     }
@@ -1927,7 +1923,7 @@ internal fun MainActivity.cancelAdminOrder(orderId: String) {
             else ->
                 "Pembayaran Midtrans sedang diproses. Penjual tidak dapat membatalkan pesanan."
         }
-        Toast.makeText(this, lockMsg, Toast.LENGTH_LONG).show()
+        this.showTopNotif(lockMsg, long = true)
         return
     }
 
@@ -1985,7 +1981,7 @@ internal fun MainActivity.cancelAdminOrder(orderId: String) {
             val reason = input.text?.toString()?.trim().orEmpty()
             if (reason.isBlank()) {
                 input.error = "Alasan pembatalan wajib diisi"
-                Toast.makeText(self, "Wajib mengisi alasan pembatalan pesanan.", Toast.LENGTH_SHORT).show()
+                self.showTopNotif("Wajib mengisi alasan pembatalan pesanan.")
                 return@setOnClickListener
             }
             val markEmpty = markEmptyCheck.isChecked
@@ -2019,10 +2015,10 @@ internal fun MainActivity.submitAdminOrderCancel(
                 restoreStock -> "Pesanan dibatalkan & stok menu dikembalikan."
                 else -> "Pesanan dibatalkan (stok tidak berubah)."
             }
-            Toast.makeText(self, msg, Toast.LENGTH_SHORT).show()
+            self.showTopNotif(msg)
         } catch (error: Throwable) {
             val msg = (error as? IllegalStateException)?.message ?: SupabaseRepository.errorMessage(error)
-            Toast.makeText(self, msg, Toast.LENGTH_LONG).show()
+            self.showTopNotif(msg, long = true)
             refreshAdminOrders()
             if (ui.adminDetailId == orderId) loadAdminOrderDetail(orderId)
         } finally {
@@ -2044,7 +2040,7 @@ internal fun MainActivity.submitAdminOrderStatus(orderId: String, nextStatus: St
             OrderRepository.updateOrderStatus(orderId, nextStatus, expectedStatus = expectedStatus)
             refreshAdminOrders()
         } catch (error: Throwable) {
-            Toast.makeText(self, SupabaseRepository.errorMessage(error), Toast.LENGTH_LONG).show()
+            self.showTopNotif(SupabaseRepository.errorMessage(error), long = true)
             refreshAdminOrders()
             if (ui.adminDetailId == orderId) loadAdminOrderDetail(orderId)
         } finally {
@@ -2099,7 +2095,7 @@ internal fun MainActivity.setAdminOrderStatus(orderId: String, status: String) {
             OrderRepository.updateOrderStatus(orderId, status, expectedStatus = expectedStatus)
             refreshAdminOrders()
         } catch (error: Throwable) {
-            Toast.makeText(self, SupabaseRepository.errorMessage(error), Toast.LENGTH_LONG).show()
+            self.showTopNotif(SupabaseRepository.errorMessage(error), long = true)
             refreshAdminOrders()
             loadAdminOrderDetail(orderId)
         } finally {

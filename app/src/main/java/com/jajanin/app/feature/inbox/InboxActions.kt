@@ -1,5 +1,6 @@
 package com.jajanin.app.feature.inbox
 
+import com.jajanin.app.core.ui.components.showTopNotif
 import com.jajanin.app.MainActivity
 import com.jajanin.app.feature.buyer.*
 import com.jajanin.app.feature.seller.*
@@ -22,7 +23,6 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
-import android.widget.Toast
 import com.jajanin.app.core.constants.LOCATION_OPTIONS
 import com.jajanin.app.core.constants.STATUS_CANCELLED
 import com.jajanin.app.core.constants.STATUS_COMPLETED
@@ -106,7 +106,7 @@ internal fun MainActivity.refreshInbox() {
 internal fun MainActivity.showInbox() {
     val self = this
     if (!SupabaseRepository.hasSession()) {
-        Toast.makeText(this, "Masuk dulu untuk melihat notifikasi.", Toast.LENGTH_SHORT).show()
+        this.showTopNotif("Masuk dulu untuk melihat notifikasi.")
         showAuthForm(false)
         return
     }
@@ -159,7 +159,7 @@ internal fun MainActivity.showInbox() {
 /** Lonceng -> halaman Notifikasi (tujuan nyata, bukan popup). */
 internal fun MainActivity.openNotif() {
     if (!SupabaseRepository.hasSession()) {
-        Toast.makeText(this, "Masuk dulu untuk melihat notifikasi.", Toast.LENGTH_SHORT).show()
+        this.showTopNotif("Masuk dulu untuk melihat notifikasi.")
         showAuthForm(false)
         return
     }

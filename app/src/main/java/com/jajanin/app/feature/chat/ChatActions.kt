@@ -1,6 +1,6 @@
 package com.jajanin.app.feature.chat
 
-import android.widget.Toast
+import com.jajanin.app.core.ui.components.showTopNotif
 import com.jajanin.app.MainActivity
 import com.jajanin.app.core.navigation.Screen
 import com.jajanin.app.data.model.ConversationSummary
@@ -14,7 +14,7 @@ private const val PREF_MUTED_CONVOS = "muted_conversations"
 
 internal fun MainActivity.openChatList() {
     if (!SupabaseRepository.hasSession()) {
-        Toast.makeText(this, "Masuk dulu untuk membuka chat.", Toast.LENGTH_SHORT).show()
+        this.showTopNotif("Masuk dulu untuk membuka chat.")
         showAuthForm(false)
         return
     }
@@ -79,7 +79,7 @@ internal fun MainActivity.loadMoreConversations() {
                 ui.chatConversations = merged.values.toList()
             }
         } catch (t: Throwable) {
-            Toast.makeText(this@loadMoreConversations, t.message ?: "Gagal memuat percakapan lama.", Toast.LENGTH_SHORT).show()
+            this@loadMoreConversations.showTopNotif(t.message ?: "Gagal memuat percakapan lama.")
         } finally {
             ui.chatLoadingMore = false
             ui.invalidate()
@@ -174,7 +174,7 @@ internal fun MainActivity.stopChatObserver() {
 /** Buka ruang chat berdasarkan `order_id` (1 user = 1 ruang percakapan terpadu). */
 internal fun MainActivity.openOrderChat(orderId: String) {
     if (!SupabaseRepository.hasSession()) {
-        Toast.makeText(this, "Masuk dulu untuk membuka chat.", Toast.LENGTH_SHORT).show()
+        this.showTopNotif("Masuk dulu untuk membuka chat.")
         showAuthForm(false)
         return
     }
@@ -187,7 +187,7 @@ internal fun MainActivity.openOrderChat(orderId: String) {
             upsertLocalConversationSummary(summary)
             showChatRoomDialog(summary)
         } catch (t: Throwable) {
-            Toast.makeText(this@openOrderChat, t.message ?: "Gagal membuka chat pesanan.", Toast.LENGTH_LONG).show()
+            this@openOrderChat.showTopNotif(t.message ?: "Gagal membuka chat pesanan.", long = true)
         }
     }
 }
@@ -195,7 +195,7 @@ internal fun MainActivity.openOrderChat(orderId: String) {
 /** Buka ruang chat pra-pesanan berdasarkan `product_id` (1 user = 1 ruang percakapan terpadu). */
 internal fun MainActivity.openProductInquiryChat(productId: String) {
     if (!SupabaseRepository.hasSession()) {
-        Toast.makeText(this, "Masuk dulu untuk bertanya ke penjual.", Toast.LENGTH_SHORT).show()
+        this.showTopNotif("Masuk dulu untuk bertanya ke penjual.")
         showAuthForm(false)
         return
     }
@@ -208,7 +208,7 @@ internal fun MainActivity.openProductInquiryChat(productId: String) {
             upsertLocalConversationSummary(summary)
             showChatRoomDialog(summary)
         } catch (t: Throwable) {
-            Toast.makeText(this@openProductInquiryChat, t.message ?: "Gagal membuka chat produk.", Toast.LENGTH_LONG).show()
+            this@openProductInquiryChat.showTopNotif(t.message ?: "Gagal membuka chat produk.", long = true)
         }
     }
 }
@@ -216,7 +216,7 @@ internal fun MainActivity.openProductInquiryChat(productId: String) {
 /** Buka ruang chat langsung ke penjual warung dari halaman Profil Toko publik (`stall_id`). */
 internal fun MainActivity.openStoreChat(stallId: String) {
     if (!SupabaseRepository.hasSession()) {
-        Toast.makeText(this, "Masuk dulu untuk menghubungi penjual.", Toast.LENGTH_SHORT).show()
+        this.showTopNotif("Masuk dulu untuk menghubungi penjual.")
         showAuthForm(false)
         return
     }
@@ -229,7 +229,7 @@ internal fun MainActivity.openStoreChat(stallId: String) {
             upsertLocalConversationSummary(summary)
             showChatRoomDialog(summary)
         } catch (t: Throwable) {
-            Toast.makeText(this@openStoreChat, t.message ?: "Gagal membuka chat warung.", Toast.LENGTH_LONG).show()
+            this@openStoreChat.showTopNotif(t.message ?: "Gagal membuka chat warung.", long = true)
         }
     }
 }
@@ -237,7 +237,7 @@ internal fun MainActivity.openStoreChat(stallId: String) {
 /** Buka ruang chat berdasarkan `conversation_id` (dari daftar chat atau deep-link notifikasi push). */
 internal fun MainActivity.openConversationById(conversationId: String) {
     if (!SupabaseRepository.hasSession()) {
-        Toast.makeText(this, "Masuk dulu untuk membuka chat.", Toast.LENGTH_SHORT).show()
+        this.showTopNotif("Masuk dulu untuk membuka chat.")
         showAuthForm(false)
         return
     }
@@ -258,7 +258,7 @@ internal fun MainActivity.openConversationById(conversationId: String) {
             upsertLocalConversationSummary(summary)
             showChatRoomDialog(summary)
         } catch (t: Throwable) {
-            Toast.makeText(this@openConversationById, t.message ?: "Gagal membuka percakapan.", Toast.LENGTH_LONG).show()
+            this@openConversationById.showTopNotif(t.message ?: "Gagal membuka percakapan.", long = true)
         }
     }
 }

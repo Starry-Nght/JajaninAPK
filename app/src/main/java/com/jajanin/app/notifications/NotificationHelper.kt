@@ -9,11 +9,11 @@ import android.content.Intent
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
-import android.widget.Toast
 import com.google.firebase.FirebaseApp
 import com.google.firebase.messaging.FirebaseMessaging
 import com.jajanin.app.MainActivity
 import com.jajanin.app.R
+import com.jajanin.app.core.ui.components.showTopNotif
 import com.jajanin.app.data.repository.SupabaseRepository
 import com.jajanin.app.feature.buyer.refreshMyOrders
 import com.jajanin.app.feature.chat.refreshChatList
@@ -370,7 +370,7 @@ internal object NotificationHelper {
     private fun showInAppToast(context: Context, message: String) {
         mainHandler.post {
             runCatching {
-                Toast.makeText(context.applicationContext, message, Toast.LENGTH_LONG).show()
+                context.showTopNotif(message, long = true)
             }
         }
     }

@@ -97,8 +97,10 @@ class OrderRepositoryTest {
     }
 
     @Test
-    fun buyerCanCancelOrder_restrictsToUnpaidPendingSameDayOnly() {
+    fun buyerCanCancelOrder_allowsUnpaidPendingAndBlocksPaidConfirmedOrExpired() {
         val today = OrderRepository.todayWibDateString()
+        val futureExp = "2099-12-31T23:59:59Z"
+        val pastExp = "2020-01-01T00:00:00Z"
         val pendingCash = AdminOrder(
             id = "o1",
             userId = "u1",
@@ -113,11 +115,68 @@ class OrderRepositoryTest {
             paymentStatus = "unpaid",
             orderMode = "same_day",
             pickupDate = today,
+            expiresAt = futureExp,
         )
         assertTrue(buyerCanCancelOrder(pendingCash))
+        assertTrue(buyerCanCancelOrder(pendingCash.copy(orderMode = "pre_order")))
+        assertTrue(buyerCanCancelOrder(pendingCash.copy(paymentMethod = "qris", paymentStatus = "rejected")))
         assertFalse(buyerCanCancelOrder(pendingCash.copy(paymentStatus = "paid")))
         assertFalse(buyerCanCancelOrder(pendingCash.copy(status = "confirmed")))
-        assertFalse(buyerCanCancelOrder(pendingCash.copy(orderMode = "pre_order")))
+        assertFalse(buyerCanCancelOrder(pendingCash.copy(status = "cancelled")))
+        assertFalse(buyerCanCancelOrder(pendingCash.copy(expiresAt = pastExp)))
+    }
+
+    @Test
+    fun buyerCanPayOrder_allowsRetryOnUnpaidOrDenyBeforeDeadlineAndBlocksExpiredOrCancelled() {
+        val nowMs = parseIsoInstantMillis("2026-12-03T10:00:00Z")!!
+        val beforeDeadline = "2026-12-03T10:00:05Z"
+        val afterDeadline = "2026-12-03T09:59:59Z"
+        val qrisOrder = AdminOrder(
+            id = "o2",
+            userId = "u1",
+            status = "pending",
+            totalIdr = 16000,
+            pickupCode = "2002",
+            createdAt = "2026-12-03T09:00:00Z",
+            items = emptyList(),
+            buyerName = "Siswa C",
+            timeLabel = "16:00",
+            paymentMethod = "qris",
+            paymentStatus = "unpaid",
+            expiresAt = beforeDeadline,
+        )
+        assertTrue(buyerCanPayOrder(qrisOrder, nowMs))
+        // Midtrans "deny" (mapped to rejected) can retry before deadline
+        assertTrue(buyerCanPayOrder(qrisOrder.copy(paymentStatus = "rejected"), nowMs))
+        // Paid, cancelled, cash, or past-deadline cannot pay
+        assertFalse(buyerCanPayOrder(qrisOrder.copy(paymentStatus = "paid"), nowMs))
+        assertFalse(buyerCanPayOrder(qrisOrder.copy(status = "cancelled"), nowMs))
+        assertFalse(buyerCanPayOrder(qrisOrder.copy(paymentMethod = "cash"), nowMs))
+        assertFalse(buyerCanPayOrder(qrisOrder.copy(expiresAt = afterDeadline), nowMs))
+    }
+
+    @Test
+    fun countdownAndActualPickupDateLabel_formatCleanly() {
+        assertEquals("00:00", formatCountdownMmSs(0))
+        assertEquals("05:09", formatCountdownMmSs(309))
+        assertEquals("24:00:00", formatCountdownMmSs(24 * 3600L))
+
+        val orderWithDate = AdminOrder(
+            id = "o3",
+            userId = "u1",
+            status = "pending",
+            totalIdr = 11000,
+            pickupCode = "2003",
+            createdAt = "2026-12-03T03:00:00Z",
+            items = emptyList(),
+            buyerName = "Siswa D",
+            timeLabel = "10:00",
+            orderMode = "same_day",
+            pickupDate = "2026-12-03",
+            pickupSession = "Istirahat 1",
+        )
+        assertEquals("Ambil Kam, 3 Des · Istirahat 1", orderWithDate.pickupScheduleLabel)
+        assertFalse(orderWithDate.pickupScheduleLabel.contains("Hari Ini"))
     }
 
     @Test

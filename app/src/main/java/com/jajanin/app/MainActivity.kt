@@ -23,7 +23,6 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
-import android.widget.Toast
 import com.jajanin.app.core.constants.LOCATION_OPTIONS
 import com.jajanin.app.core.constants.STATUS_CANCELLED
 import com.jajanin.app.core.constants.STATUS_COMPLETED
@@ -38,6 +37,9 @@ import com.jajanin.app.core.ui.ResponsiveLayout
 import com.jajanin.app.core.ui.adaptiveDialogWidthPx
 import com.jajanin.app.core.ui.components.AppIcon
 import com.jajanin.app.core.ui.components.InlineSearchOverlay
+import com.jajanin.app.core.ui.components.TopNotifBanner
+import com.jajanin.app.core.ui.components.dismissTopNotif
+import com.jajanin.app.core.ui.components.showTopNotif
 import com.jajanin.app.core.ui.isTerminalStatus
 import com.jajanin.app.core.ui.showThemedInfo
 import com.jajanin.app.core.ui.showThemedOptions
@@ -91,6 +93,7 @@ class MainActivity : Activity() {
     internal fun isDarkMode(): Boolean = ui.darkMode
     internal val authScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     internal var inlineSearch: InlineSearchOverlay? = null
+    internal var topNotifBanner: TopNotifBanner? = null
     internal lateinit var loginOverlay: NativeLoginOverlay
     internal lateinit var productFormOverlay: NativeProductFormOverlay
     private var rootFrame: FrameLayout? = null
@@ -424,7 +427,7 @@ class MainActivity : Activity() {
                     if (role == "seller") sellerUnlocked = true else developerUnlocked = true
                     onGranted()
                 } else {
-                    Toast.makeText(this, "Kode akses salah.", Toast.LENGTH_SHORT).show()
+                    this.showTopNotif("Kode akses salah.")
                 }
             }
             .setNegativeButton("Batal", null)
@@ -538,10 +541,14 @@ class MainActivity : Activity() {
         // langsung dari root tanpa double-padding.
         loginOverlay = NativeLoginOverlay(this, root)
         productFormOverlay = NativeProductFormOverlay(this, root)
+        topNotifBanner = TopNotifBanner(this, root)
         ui.screenChangedListener = { screen ->
             inlineSearch?.dismiss()
             val isLogin = screen == Screen.LOGIN
             val isProductForm = screen == Screen.PRODUCT_FORM
+            if (isLogin) {
+                dismissTopNotif(immediate = true)
+            }
             loginOverlay.setVisible(isLogin)
             productFormOverlay.setVisible(isProductForm)
             ResponsiveLayout.configureSystemBars(window, ui.darkMode, ui.kit.bg)
@@ -552,6 +559,7 @@ class MainActivity : Activity() {
             ResponsiveLayout.configureSystemBars(window, dark, ui.kit.bg)
             loginOverlay.applyTheme(dark)
             productFormOverlay.applyTheme(dark)
+            topNotifBanner?.applyTheme(dark)
             safeOuter.invalidate()
         }
         @Suppress("DEPRECATION")
@@ -582,6 +590,7 @@ class MainActivity : Activity() {
     /** Menyesuaikan padding safe-area & lebar kanvas adaptif untuk ponsel, tablet, dan landscape. */
     private fun applyAdaptiveCanvasLayout() {
         runCatching {
+            topNotifBanner?.updateDefaultTopInset(safeInsets.top)
             val outer = outerSafeBox ?: return
             val inner = safeCanvasFrame ?: return
             if (outer.paddingLeft != safeInsets.left ||
@@ -666,11 +675,7 @@ class MainActivity : Activity() {
     internal suspend fun routeSignedInUser() {
         val lookup = SupabaseRepository.fetchMyAccountProfileResult()
         if (lookup is SupabaseRepository.AccountProfileLookup.NetworkError) {
-            Toast.makeText(
-                this,
-                "Koneksi lambat/offline. Memuat dengan sesi tersimpan...",
-                Toast.LENGTH_SHORT,
-            ).show()
+            this.showTopNotif("Koneksi lambat/offline. Memuat dengan sesi tersimpan...")
             if (ui.myRole == null) {
                 ui.myRole = "buyer"
                 ui.showHome()
@@ -976,6 +981,8 @@ class MainActivity : Activity() {
         chatListJob?.cancel()
         runCatching { activeSnapDialog?.dismiss() }
         activeSnapDialog = null
+        topNotifBanner?.destroy()
+        topNotifBanner = null
         runCatching { activeChatDialog?.dismiss() }
         activeChatDialog = null
         runCatching { setNewPasswordDialog?.dismiss() }
@@ -1014,7 +1021,7 @@ class MainActivity : Activity() {
                     showSetNewPasswordDialog()
                 } else if (SupabaseRepository.hasSession()) {
                     routeSignedInUser()
-                    Toast.makeText(this@MainActivity, "Berhasil masuk", Toast.LENGTH_SHORT).show()
+                    this@MainActivity.showTopNotif("Berhasil masuk")
                 }
             }
         }
@@ -1110,11 +1117,11 @@ class MainActivity : Activity() {
         dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
             val emailVal = emailInput.text.toString().trim()
             if (!android.util.Patterns.EMAIL_ADDRESS.matcher(emailVal).matches()) {
-                Toast.makeText(self, "Masukkan email yang valid.", Toast.LENGTH_SHORT).show()
+                self.showTopNotif("Masukkan email yang valid.")
                 return@setOnClickListener
             }
             if (!SupabaseRepository.isConfigured()) {
-                Toast.makeText(self, "Supabase belum dikonfigurasi.", Toast.LENGTH_LONG).show()
+                self.showTopNotif("Supabase belum dikonfigurasi.", long = true)
                 return@setOnClickListener
             }
             val btn = dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE)
@@ -1125,18 +1132,14 @@ class MainActivity : Activity() {
                     try {
                         pendingPasswordRecovery = true
                         SupabaseRepository.sendPasswordReset(emailVal)
-                        Toast.makeText(
-                            self,
-                            "Email reset dikirim ke $emailVal. Cek inbox atau folder Spam.",
-                            Toast.LENGTH_LONG
-                        ).show()
+                        self.showTopNotif("Email reset dikirim ke $emailVal. Cek inbox atau folder Spam.", long = true)
                         applyOtpMode(true)
                         btn.isEnabled = true
                     } catch (e: Throwable) {
                         pendingPasswordRecovery = false
                         btn.isEnabled = true
                         btn.text = "Kirim Email Reset"
-                        Toast.makeText(self, SupabaseRepository.errorMessage(e), Toast.LENGTH_LONG).show()
+                        self.showTopNotif(SupabaseRepository.errorMessage(e), long = true)
                     }
                 }
             } else {
@@ -1144,15 +1147,15 @@ class MainActivity : Activity() {
                 val newPass = newPassInput.text.toString()
                 val confirmPass = confirmPassInput.text.toString()
                 if (otpVal.length < 6) {
-                    Toast.makeText(self, "Masukkan kode reset minimal 6 digit.", Toast.LENGTH_SHORT).show()
+                    self.showTopNotif("Masukkan kode reset minimal 6 digit.")
                     return@setOnClickListener
                 }
                 if (newPass.length < 6) {
-                    Toast.makeText(self, "Kata sandi baru minimal 6 karakter.", Toast.LENGTH_SHORT).show()
+                    self.showTopNotif("Kata sandi baru minimal 6 karakter.")
                     return@setOnClickListener
                 }
                 if (newPass != confirmPass) {
-                    Toast.makeText(self, "Konfirmasi kata sandi tidak cocok.", Toast.LENGTH_SHORT).show()
+                    self.showTopNotif("Konfirmasi kata sandi tidak cocok.")
                     return@setOnClickListener
                 }
                 btn.isEnabled = false
@@ -1162,12 +1165,12 @@ class MainActivity : Activity() {
                         SupabaseRepository.verifyRecoveryOtpAndSetPassword(emailVal, otpVal, newPass)
                         pendingPasswordRecovery = false
                         dialog.dismiss()
-                        Toast.makeText(self, "Kata sandi berhasil diperbarui!", Toast.LENGTH_LONG).show()
+                        self.showTopNotif("Kata sandi berhasil diperbarui!", long = true)
                         routeSignedInUser()
                     } catch (e: Throwable) {
                         btn.isEnabled = true
                         btn.text = "Simpan Sandi Baru"
-                        Toast.makeText(self, SupabaseRepository.errorMessage(e), Toast.LENGTH_LONG).show()
+                        self.showTopNotif(SupabaseRepository.errorMessage(e), long = true)
                     }
                 }
             }
@@ -1223,11 +1226,11 @@ class MainActivity : Activity() {
             val p1 = newPass.text.toString()
             val p2 = confirmPass.text.toString()
             if (p1.length < 6) {
-                Toast.makeText(self, "Kata sandi minimal 6 karakter.", Toast.LENGTH_SHORT).show()
+                self.showTopNotif("Kata sandi minimal 6 karakter.")
                 return@setOnClickListener
             }
             if (p1 != p2) {
-                Toast.makeText(self, "Konfirmasi kata sandi tidak cocok.", Toast.LENGTH_SHORT).show()
+                self.showTopNotif("Konfirmasi kata sandi tidak cocok.")
                 return@setOnClickListener
             }
             val btn = dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE)
@@ -1237,11 +1240,11 @@ class MainActivity : Activity() {
                     SupabaseRepository.updatePassword(p1)
                     pendingPasswordRecovery = false
                     dialog.dismiss()
-                    Toast.makeText(self, "Kata sandi baru berhasil disimpan!", Toast.LENGTH_LONG).show()
+                    self.showTopNotif("Kata sandi baru berhasil disimpan!", long = true)
                     routeSignedInUser()
                 } catch (e: Throwable) {
                     btn.isEnabled = true
-                    Toast.makeText(self, SupabaseRepository.errorMessage(e), Toast.LENGTH_LONG).show()
+                    self.showTopNotif(SupabaseRepository.errorMessage(e), long = true)
                 }
             }
         }
@@ -1333,7 +1336,7 @@ class MainActivity : Activity() {
             themePrefs().edit().putString(PREF_THEME_MODE, mode).apply()
             ui.setDarkMode(resolveTheme())
             ui.themeLabel = themeModeLabel()
-            Toast.makeText(this, "Tema ${options[which].lowercase()} aktif.", Toast.LENGTH_SHORT).show()
+            this.showTopNotif("Tema ${options[which].lowercase()} aktif.")
         }
     }
 
@@ -1341,7 +1344,7 @@ class MainActivity : Activity() {
     fun setTheme(dark: Boolean) {
         themePrefs().edit().putString(PREF_THEME_MODE, if (dark) "dark" else "light").apply()
         ui.setDarkMode(dark)
-        Toast.makeText(this, if (dark) "Tema gelap aktif." else "Tema terang aktif.", Toast.LENGTH_SHORT).show()
+        this.showTopNotif(if (dark) "Tema gelap aktif." else "Tema terang aktif.")
     }
 
     fun showLocationForm() {
@@ -1423,7 +1426,7 @@ class MainActivity : Activity() {
                 }
                 SupabaseRepository.logout()
             } catch (e: Throwable) {
-                Toast.makeText(this@MainActivity, SupabaseRepository.errorMessage(e), Toast.LENGTH_LONG).show()
+                this@MainActivity.showTopNotif(SupabaseRepository.errorMessage(e), long = true)
             } finally {
                 ChatDraftStore.clearAll()
                 adminObserver?.close()
@@ -1453,7 +1456,7 @@ class MainActivity : Activity() {
                 ui.showLogin()
                 syncMaintenanceOverlay()
                 loggingOut = false
-                Toast.makeText(this@MainActivity, "Berhasil keluar", Toast.LENGTH_SHORT).show()
+                this@MainActivity.showTopNotif("Berhasil keluar")
             }
         }
     }
@@ -1549,7 +1552,7 @@ class MainActivity : Activity() {
                     setColor(android.graphics.Color.rgb(37, 99, 235))
                 }
                 setOnClickListener {
-                    Toast.makeText(this@MainActivity, "Memeriksa status server...", Toast.LENGTH_SHORT).show()
+                    this@MainActivity.showTopNotif("Memeriksa status server...")
                     refreshMaintenanceStatus()
                 }
             }

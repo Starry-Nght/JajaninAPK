@@ -130,6 +130,7 @@ internal class LiquidGlassNavHost(
         content.themeChangedListener = {
             root.setBackgroundColor(content.kit.bg)
             bar.selectedTintColor = brandSelectionTint()
+            bar.glassTint = if (content.darkMode) 0xEB151E34.toInt() else 0xEEF8FAFC.toInt()
             hero.selectedTintColor = heroSelectionTint()
             bar.refreshBackdrop()
             hero.refreshBackdrop()
@@ -148,31 +149,29 @@ internal class LiquidGlassNavHost(
     private fun configureBar() {
         bar.apply {
             visibility = View.GONE
-            setPadding(dp(6), dp(5), dp(6), dp(5))
+            setPadding(dp(6), dp(4), dp(6), dp(4))
             setLensBackdropSource(content)
             enableDynamicBackground = false
             material = GlassMaterial.CLEAR
-            // Minimalkan blur agar permukaan seperti kaca kristal basah (bukan frosted buram),
-            // dan naikkan refraksi + bevel + chromatic dispersion di resolusi penuh.
+            // Lebih solid, ringkas, dan jelas dibaca tanpa mengorbankan sentuhan kaca.
             enableBackdropBlur = true
-            blurAmount = 0.006f
+            blurAmount = 0.08f
             cornerRadius = GLASS_R * content.resources.displayMetrics.widthPixels / 390f
             adaptiveLensScale = true
-            bevelWidth = dpF(28f)
-            refractionHeight = dpF(26f)
+            bevelWidth = dpF(18f)
+            refractionHeight = dpF(16f)
             refractionFalloff = 1.65f
-            edgeSoftness = dpF(0.55f)
-            dispersionStrength = 0.24f
-            enableChromaticDispersion = true
+            edgeSoftness = dpF(0.6f)
+            dispersionStrength = 0.12f
+            enableChromaticDispersion = false
             enableChromaticAberration = false
             enableEdgeHighlight = true
-            edgeHighlightOpacity = 155f
-            enableSensorHighlight = true
+            edgeHighlightOpacity = 130f
+            enableSensorHighlight = false
             enableAdaptiveTint = false
-            // Tint sangat bening supaya refraksi kaca di belakang terlihat jelas.
-            glassTint = 0x100066FF
+            glassTint = if (content.darkMode) 0xEB151E34.toInt() else 0xEEF8FAFC.toInt()
             selectedTintColor = brandSelectionTint()
-            saturation = 142f
+            saturation = 120f
             downsampleScale = 1
             collectFrameStats = false
             blurMethod = BlurMethod.SMART
@@ -222,8 +221,8 @@ internal class LiquidGlassNavHost(
 
         val heroModeKey = spec.prefix + "|" + spec.items.joinToString("|") { it.label }
         val useHero = spec.variant == NavVariant.HERO &&
-            spec.items.size >= 5 &&
-            heroFailedModeKey != heroModeKey
+                spec.items.size >= 5 &&
+                heroFailedModeKey != heroModeKey
         if (useHero) {
             bar.visibility = View.GONE
             badge.visibility = View.GONE
@@ -349,7 +348,7 @@ internal class LiquidGlassNavHost(
             }
             return
         }
-        val height = (GLASS_H * scale).toInt().coerceAtLeast(dp(56))
+        val height = (GLASS_H * scale).toInt().coerceAtLeast(dp(52))
         if (height != barHeight) {
             barHeight = height
             val lp = bar.layoutParams as FrameLayout.LayoutParams
@@ -392,8 +391,8 @@ internal class LiquidGlassNavHost(
 
     private fun iconFor(label: String): Drawable? {
         val res = when (label) {
-            "Home" -> R.drawable.ic_nav_home
-            "Explore" -> R.drawable.ic_nav_explore
+            "Home", "Beranda" -> R.drawable.ic_nav_home
+            "Explore", "Jelajah" -> R.drawable.ic_nav_explore
             "Orders" -> R.drawable.ic_nav_orders
             "Pesanan" -> R.drawable.ic_nav_receipt
             "Profile", "Profil", "Users" -> R.drawable.ic_nav_profile

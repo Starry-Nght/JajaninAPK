@@ -1,5 +1,6 @@
 package com.jajanin.app.feature.seller
 
+import com.jajanin.app.core.ui.components.showTopNotif
 import android.app.Dialog
 import android.graphics.Color
 import android.graphics.Typeface
@@ -16,7 +17,6 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import android.widget.Toast
 import com.jajanin.app.MainActivity
 import com.jajanin.app.core.ui.adaptiveDialogWidthPx
 import com.jajanin.app.data.repository.PhoneRepository
@@ -31,12 +31,12 @@ import kotlinx.coroutines.launch
 /** Beralih dari Mode Pembeli ke Mode Penjual (tanpa kode developer, tanpa logout). */
 internal fun MainActivity.switchToSellerMode() {
     if (!SupabaseRepository.hasSession()) {
-        Toast.makeText(this, "Masuk dulu untuk membuka Mode Penjual.", Toast.LENGTH_SHORT).show()
+        this.showTopNotif("Masuk dulu untuk membuka Mode Penjual.")
         showAuthForm(false)
         return
     }
     if (ui.myAccountStatus == "suspended") {
-        Toast.makeText(this, "Akun ditangguhkan. Tidak dapat membuka Mode Penjual.", Toast.LENGTH_LONG).show()
+        this.showTopNotif("Akun ditangguhkan. Tidak dapat membuka Mode Penjual.", long = true)
         return
     }
     if (!ui.myIsSellerVerified) {
@@ -55,7 +55,7 @@ internal fun MainActivity.switchToSellerMode() {
     startChatObserver()
     registerMyDevice()
     ensureOnlinePresence("seller")
-    Toast.makeText(this, "Beralih ke Mode Penjual", Toast.LENGTH_SHORT).show()
+    this.showTopNotif("Beralih ke Mode Penjual")
 }
 
 /** Beralih dari Mode Penjual kembali ke Mode Pembeli (1 akun dual-mode). */
@@ -74,7 +74,7 @@ internal fun MainActivity.switchToBuyerMode() {
     startChatObserver()
     registerMyDevice()
     ensureOnlinePresence("buyer")
-    Toast.makeText(this, "Beralih ke Mode Pembeli", Toast.LENGTH_SHORT).show()
+    this.showTopNotif("Beralih ke Mode Pembeli")
 }
 
 private val WA_MOBILE_REGEX = Regex("^\\+628[0-9]{7,13}$")
@@ -85,7 +85,7 @@ private val WA_MOBILE_REGEX = Regex("^\\+628[0-9]{7,13}$")
  */
 internal fun MainActivity.showSellerOtpActivationDialog() {
     if (ui.myAccountStatus == "suspended") {
-        Toast.makeText(this, "Akun ditangguhkan. Tidak dapat mengaktifkan Mode Penjual.", Toast.LENGTH_LONG).show()
+        this.showTopNotif("Akun ditangguhkan. Tidak dapat mengaktifkan Mode Penjual.", long = true)
         return
     }
     val self = this
@@ -388,7 +388,7 @@ internal fun MainActivity.showSellerOtpActivationDialog() {
                 ui.myStallName = stallVal
                 ui.myPhone = normalizedPhone
                 dialog.dismiss()
-                Toast.makeText(self, "Mode Penjual aktif! Selamat berjualan.", Toast.LENGTH_LONG).show()
+                self.showTopNotif("Mode Penjual aktif! Selamat berjualan.", long = true)
                 switchToSellerMode()
             } catch (t: Throwable) {
                 showStatus(SupabaseRepository.errorMessage(t), true)

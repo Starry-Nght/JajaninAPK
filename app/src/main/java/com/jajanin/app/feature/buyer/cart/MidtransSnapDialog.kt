@@ -23,8 +23,8 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
-import android.widget.Toast
 import com.jajanin.app.MainActivity
+import com.jajanin.app.core.ui.components.showTopNotif
 import com.jajanin.app.core.util.formatRupiah
 import com.jajanin.app.data.repository.OrderRepository
 import com.jajanin.app.data.repository.SupabaseRepository
@@ -55,6 +55,7 @@ internal class MidtransSnapDialog(
     private val isSandbox: Boolean,
 ) {
     private var dialog: Dialog? = null
+    private var dialogHostFrame: FrameLayout? = null
     private var webView: WebView? = null
     private var pollingJob: Job? = null
     private var simBusy: Boolean = false
@@ -248,7 +249,22 @@ internal class MidtransSnapDialog(
         }
         root.addView(footer)
 
-        dlg.setContentView(root)
+        val hostFrame = FrameLayout(activity).apply {
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            )
+            addView(
+                root,
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                ),
+            )
+        }
+        dialogHostFrame = hostFrame
+
+        dlg.setContentView(hostFrame)
         dlg.window?.apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
@@ -258,6 +274,7 @@ internal class MidtransSnapDialog(
         }
         dialog = dlg
         dlg.show()
+        activity.topNotifBanner?.pushHost(hostFrame)
 
         wv.loadUrl(snapUrl)
         startBackgroundPoller()
@@ -329,11 +346,9 @@ internal class MidtransSnapDialog(
                     onExpiredOrCancelled()
                 } else {
                     btnView?.text = if (isSandbox) "Bayar Lunas Sekarang (Simulasi Sandbox)" else "Saya Sudah Membayar · Cek Status"
-                    Toast.makeText(
-                        activity,
+                    activity.showTopNotif(
                         res.message?.takeIf { it.isNotBlank() } ?: "Pembayaran masih menunggu konfirmasi Midtrans.",
-                        Toast.LENGTH_SHORT,
-                    ).show()
+                    )
                 }
             } catch (e: CancellationException) {
                 simBusy = false
@@ -342,7 +357,7 @@ internal class MidtransSnapDialog(
                 simBusy = false
                 btnView?.text = if (isSandbox) "Bayar Lunas Sekarang (Simulasi Sandbox)" else "Saya Sudah Membayar · Cek Status"
                 val msg = (e as? IllegalStateException)?.message ?: SupabaseRepository.errorMessage(e)
-                Toast.makeText(activity, msg, Toast.LENGTH_LONG).show()
+                activity.showTopNotif(msg, long = true)
             }
         }
     }
@@ -375,6 +390,8 @@ internal class MidtransSnapDialog(
     }
 
     private fun cleanup() {
+        dialogHostFrame?.let { activity.topNotifBanner?.popHost(it) }
+        dialogHostFrame = null
         pollingJob?.cancel()
         pollingJob = null
         runCatching {

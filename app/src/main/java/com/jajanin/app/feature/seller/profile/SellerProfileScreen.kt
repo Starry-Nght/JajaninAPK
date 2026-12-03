@@ -337,12 +337,12 @@ internal fun JajaninView.drawSellerProfile(c: Canvas, w: Float, h: Float) {
         c.save()
         c.translate(-slideX, 0f)
         kit.rect(c, -100f, 0f, 490f, STICKY_HEADER_H, kit.bg)
-        kit.text(c, "Profil Warung", 22f, 35f, 18f, kit.ink, true)
-        kit.line(c, 20f, STICKY_HEADER_H, 370f, STICKY_HEADER_H, kit.divider)
+        kit.text(c, "Profil Warung", 16f, 35f, 18f, kit.ink, true)
+        kit.line(c, 16f, STICKY_HEADER_H, 374f, STICKY_HEADER_H, kit.divider)
         c.restore()
     }
 
-    contentHeight = (verY + 12f) - off + GLASS_TOP_OFFSET + 20f
+    contentHeight = (verY + 12f) - off + com.jajanin.app.core.ui.components.UiGrid.NAV_CLEAR
     drawAdminNav(c, w, h, "Profil")
 }
 

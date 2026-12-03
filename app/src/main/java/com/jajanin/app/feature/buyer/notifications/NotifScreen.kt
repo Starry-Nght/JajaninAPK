@@ -5,6 +5,8 @@ import android.graphics.RectF
 import com.jajanin.app.JajaninView
 import com.jajanin.app.core.constants.STATUS_CONFIRMED
 import com.jajanin.app.core.constants.STATUS_PENDING
+import com.jajanin.app.core.ui.components.UiGrid
+import com.jajanin.app.core.ui.components.unifiedStatusStyle
 import com.jajanin.app.core.ui.drawBottomNav
 import com.jajanin.app.core.ui.isTerminalStatus
 import com.jajanin.app.core.util.formatRupiah
@@ -59,33 +61,22 @@ internal fun JajaninView.drawNotif(c: Canvas, w: Float, h: Float) {
         kit.text(c, "STATUS PESANAN (${myOrders.size})", 20f, y + 14f, 11f, kit.muted, true)
         y += 28f
         myOrders.take(10).forEach { order ->
-            val rowH = 66f
-            if (y + rowH >= 78f && y <= h - 82f) {
+            val rowH = 72f
+            if (y + rowH >= UiGrid.HEADER_H && y <= h - UiGrid.NAV_CLEAR) {
                 val st = order.status.lowercase()
+                val stStyle = unifiedStatusStyle(kit, st)
                 val isCancelled = st == "cancelled"
                 val isReady = st == "ready"
-                val cardRect = RectF(20f, y, 370f, y + rowH)
+                val cardRect = RectF(UiGrid.PAD, y, UiGrid.RIGHT, y + rowH)
                 if (!isTerminalStatus(order.status)) {
-                    kit.rounded(c, cardRect, kit.tint, 12f)
+                    kit.rounded(c, cardRect, kit.tint, UiGrid.CARD_RADIUS, stStyle.accent)
                 } else {
-                    kit.card(c, cardRect, 12f)
+                    kit.card(c, cardRect, UiGrid.CARD_RADIUS)
                 }
-                val title = when (st) {
-                    STATUS_PENDING -> "Pesanan #${order.pickupCode} · Menunggu Konfirmasi"
-                    STATUS_CONFIRMED -> "Pesanan #${order.pickupCode} · Dikonfirmasi Penjual"
-                    "preparing", "processing" -> "Pesanan #${order.pickupCode} · Sedang Disiapkan"
-                    "ready" -> "Pesanan #${order.pickupCode} · Siap Diambil!"
-                    "completed" -> "Pesanan #${order.pickupCode} · Selesai"
-                    "cancelled" -> "Pesanan #${order.pickupCode} · Dibatalkan"
-                    else -> "Pesanan #${order.pickupCode} · ${statusLabelShort(order.status)}"
-                }
-                val titleColor = when {
-                    isCancelled -> kit.danger
-                    isReady -> kit.success
-                    else -> kit.ink
-                }
-                kit.textEllipsized(c, title, 34f, y + 25f, 260f, 12.5f, titleColor, true)
-                kit.textRight(c, order.timeLabel, 356f, y + 25f, 60f, 10.5f, kit.muted)
+                val title = "Pesanan #${order.pickupCode} · ${stStyle.label}"
+                val titleColor = if (isTerminalStatus(order.status) && st != "completed" && !isCancelled) kit.ink else stStyle.accent
+                kit.textEllipsized(c, title, 30f, y + 26f, 260f, UiGrid.TEXT_BODY, titleColor, true)
+                kit.textRight(c, order.timeLabel, 360f, y + 26f, 64f, UiGrid.TEXT_LABEL, kit.muted)
                 val subtitle = when {
                     isCancelled && order.cancelReason.isNotBlank() ->
                         "Alasan: ${order.cancelReason} · Kuota dikembalikan"
@@ -99,12 +90,12 @@ internal fun JajaninView.drawNotif(c: Canvas, w: Float, h: Float) {
                 kit.textEllipsized(
                     c,
                     subtitle,
-                    34f,
-                    y + 47f,
-                    322f,
-                    11f,
-                    if (isCancelled) kit.danger else kit.blue,
-                    isCancelled || isReady,
+                    30f,
+                    y + 50f,
+                    330f,
+                    UiGrid.TEXT_LABEL,
+                    if (isCancelled) kit.danger else kit.muted,
+                    isCancelled,
                 )
                 bounds["buyerOrder:${order.id}"] = cardRect
             }
@@ -112,38 +103,38 @@ internal fun JajaninView.drawNotif(c: Canvas, w: Float, h: Float) {
         }
     }
 
-    kit.text(c, "LAINNYA", 20f, y + 14f, 11f, kit.muted, true)
+    kit.text(c, "LAINNYA", UiGrid.PAD, y + 14f, UiGrid.TEXT_LABEL, kit.muted, true)
     y += 28f
     val warnRows = myWarnings.sortedByDescending { it.createdAt }.take(20)
     if (warnRows.isEmpty() && myAnnouncements.isEmpty()) {
-        kit.centerText(c, "Belum ada notifikasi.", RectF(20f, y, 370f, y + 60f), 13f, kit.muted)
+        kit.centerText(c, "Belum ada notifikasi.", RectF(UiGrid.PAD, y, UiGrid.RIGHT, y + 60f), UiGrid.TEXT_BODY, kit.muted)
         y += 60f
     }
     warnRows.forEach { warn ->
-        val rowH = 62f
-        if (y + rowH >= 78f && y <= h - 82f) {
-            if (!warn.isRead) kit.rounded(c, RectF(20f, y, 370f, y + rowH), kit.tint, 12f)
-            else kit.card(c, RectF(20f, y, 370f, y + rowH), 12f)
+        val rowH = 66f
+        if (y + rowH >= UiGrid.HEADER_H && y <= h - UiGrid.NAV_CLEAR) {
+            if (!warn.isRead) kit.rounded(c, RectF(UiGrid.PAD, y, UiGrid.RIGHT, y + rowH), kit.tint, UiGrid.CARD_RADIUS)
+            else kit.card(c, RectF(UiGrid.PAD, y, UiGrid.RIGHT, y + rowH), UiGrid.CARD_RADIUS)
             val dot = if (warn.isRead) kit.muted else kit.danger
-            kit.rounded(c, RectF(34f, y + 18f, 41f, y + 25f), dot, 3.5f)
-            kit.text(c, warn.title.take(24), 50f, y + 25f, 13f, kit.ink, true)
-            kit.text(c, "${warn.message.take(34)} · ${warn.createdAt.take(10)}", 50f, y + 47f, 11f, kit.muted)
-            bounds["notifWarn:${warn.id}"] = RectF(20f, y, 370f, y + rowH)
+            kit.rounded(c, RectF(30f, y + 20f, 37f, y + 27f), dot, 3.5f)
+            kit.textEllipsized(c, warn.title, 46f, y + 27f, 312f, UiGrid.TEXT_BODY, kit.ink, true)
+            kit.textEllipsized(c, "${warn.message} · ${warn.createdAt.take(10)}", 46f, y + 49f, 312f, UiGrid.TEXT_LABEL, kit.muted)
+            bounds["notifWarn:${warn.id}"] = RectF(UiGrid.PAD, y, UiGrid.RIGHT, y + rowH)
         }
         y += rowH + 10f
     }
     myAnnouncements.take(10).forEach { ann ->
-        val rowH = 62f
-        if (y + rowH >= 78f && y <= h - 82f) {
-            kit.card(c, RectF(20f, y, 370f, y + rowH), 12f)
-            kit.text(c, ann.title.take(26), 34f, y + 25f, 13f, kit.ink, true)
-            kit.text(c, "${ann.message.take(34)} · ${ann.createdAt.take(10)}", 34f, y + 47f, 11f, kit.muted)
-            bounds["notifAnn:${ann.id}"] = RectF(20f, y, 370f, y + rowH)
+        val rowH = 66f
+        if (y + rowH >= UiGrid.HEADER_H && y <= h - UiGrid.NAV_CLEAR) {
+            kit.card(c, RectF(UiGrid.PAD, y, UiGrid.RIGHT, y + rowH), UiGrid.CARD_RADIUS)
+            kit.textEllipsized(c, ann.title, 30f, y + 27f, 328f, UiGrid.TEXT_BODY, kit.ink, true)
+            kit.textEllipsized(c, "${ann.message} · ${ann.createdAt.take(10)}", 30f, y + 49f, 328f, UiGrid.TEXT_LABEL, kit.muted)
+            bounds["notifAnn:${ann.id}"] = RectF(UiGrid.PAD, y, UiGrid.RIGHT, y + rowH)
         }
         y += rowH + 10f
     }
 
-    contentHeight = y - off + 40f
+    contentHeight = y - off + UiGrid.NAV_CLEAR
     if (seller) drawAdminNav(c, w, h, "Notifikasi")
     else if (myRole != "developer") drawBottomNav(c, w, h, "")
     // Developer: tanpa nav bawah (navigasinya tab atas); kembali via toolbar.

@@ -1,5 +1,6 @@
 package com.jajanin.app.core.update
 
+import com.jajanin.app.core.ui.components.showTopNotif
 import android.app.Dialog
 import android.content.Intent
 import android.graphics.Color
@@ -17,7 +18,6 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
-import android.widget.Toast
 import androidx.core.content.FileProvider
 import com.jajanin.app.BuildConfig
 import com.jajanin.app.MainActivity
@@ -137,11 +137,11 @@ private suspend fun MainActivity.installedApkSha256(): String? = withContext(Dis
 /** Checks Supabase `app_releases` for a newer APK and prompts for in-place update. */
 internal fun MainActivity.checkForOtaUpdate(silent: Boolean) {
     if (!SupabaseRepository.isConfigured()) {
-        if (!silent) Toast.makeText(this, "Supabase belum dikonfigurasi.", Toast.LENGTH_SHORT).show()
+        if (!silent) this.showTopNotif("Supabase belum dikonfigurasi.")
         return
     }
     if (!silent) {
-        Toast.makeText(this, "Memeriksa pembaruan...", Toast.LENGTH_SHORT).show()
+        this.showTopNotif("Memeriksa pembaruan...")
     }
     otaCheckJob?.cancel()
     otaCheckJob = authScope.launch {
@@ -152,7 +152,7 @@ internal fun MainActivity.checkForOtaUpdate(silent: Boolean) {
         if (result.isFailure) {
             if (!silent) {
                 val msg = result.exceptionOrNull()?.message?.take(120) ?: "Gagal memeriksa pembaruan"
-                Toast.makeText(this@checkForOtaUpdate, msg, Toast.LENGTH_LONG).show()
+                this@checkForOtaUpdate.showTopNotif(msg, long = true)
             }
             return@launch
         }
@@ -162,11 +162,7 @@ internal fun MainActivity.checkForOtaUpdate(silent: Boolean) {
             ui.otaLatestChangelog = null
             ui.invalidate()
             if (!silent) {
-                Toast.makeText(
-                    this@checkForOtaUpdate,
-                    "Aplikasi sudah versi terbaru (v$installedName)",
-                    Toast.LENGTH_SHORT,
-                ).show()
+                this@checkForOtaUpdate.showTopNotif("Aplikasi sudah versi terbaru (v$installedName)")
             }
             return@launch
         }
@@ -183,11 +179,7 @@ internal fun MainActivity.checkForOtaUpdate(silent: Boolean) {
         if (!hasNewer) {
             prefs.edit().putInt(PREF_LAST_PROMPTED_CODE, maxOf(installedCode, release.versionCode)).apply()
             if (!silent) {
-                Toast.makeText(
-                    this@checkForOtaUpdate,
-                    "Aplikasi sudah versi terbaru (v$installedName)",
-                    Toast.LENGTH_SHORT,
-                ).show()
+                this@checkForOtaUpdate.showTopNotif("Aplikasi sudah versi terbaru (v$installedName)")
             }
             return@launch
         }
@@ -411,11 +403,7 @@ internal fun MainActivity.startOtaDownloadAndInstall(release: OtaRelease) {
         if (err is CancellationException) return@launch
         val apkFile = result.getOrNull()
         if (apkFile == null) {
-            Toast.makeText(
-                this@startOtaDownloadAndInstall,
-                "Gagal mengunduh update: ${err?.message ?: "unknown error"}",
-                Toast.LENGTH_LONG,
-            ).show()
+            this@startOtaDownloadAndInstall.showTopNotif("Gagal mengunduh update: ${err?.message ?: "unknown error"}", long = true)
             if (release.mandatory && !isFinishing && !isDestroyed) {
                 showOtaAvailableDialog(release)
             }
@@ -437,7 +425,7 @@ private fun MainActivity.launchInPlaceApkInstaller(apkFile: File) {
     }
     runCatching { startActivity(installIntent) }
         .onFailure {
-            Toast.makeText(this, "Tidak bisa membuka installer: ${it.message}", Toast.LENGTH_LONG).show()
+            this.showTopNotif("Tidak bisa membuka installer: ${it.message}", long = true)
         }
 }
 
@@ -623,7 +611,7 @@ internal fun MainActivity.showDevOtaPublishForm() {
             val code = codeField.text.toString().trim().toIntOrNull()
             val name = nameField.text.toString().trim()
             if (code == null || code <= 0 || name.isEmpty()) {
-                Toast.makeText(this, "Isi version code dan version name yang valid.", Toast.LENGTH_SHORT).show()
+                this.showTopNotif("Isi version code dan version name yang valid.")
                 return@otaTextButton
             }
             pendingOtaPublishDraft = OtaPublishDraft(
@@ -654,7 +642,7 @@ internal fun MainActivity.showDevOtaPublishForm() {
 internal fun MainActivity.publishOtaApkFromUri(uri: Uri) {
     val draft = pendingOtaPublishDraft ?: return
     pendingOtaPublishDraft = null
-    Toast.makeText(this, "Mengunggah APK v${draft.versionName}...", Toast.LENGTH_SHORT).show()
+    this.showTopNotif("Mengunggah APK v${draft.versionName}...")
     authScope.launch {
         val result = runCatching {
             val (jwt, uid) = SupabaseRepository.requireFreshSessionAuth()
@@ -721,18 +709,10 @@ internal fun MainActivity.publishOtaApkFromUri(uri: Uri) {
             }
         }
         result.onSuccess {
-            Toast.makeText(
-                this@publishOtaApkFromUri,
-                "OTA v${draft.versionName} berhasil dirilis!",
-                Toast.LENGTH_LONG,
-            ).show()
+            this@publishOtaApkFromUri.showTopNotif("OTA v${draft.versionName} berhasil dirilis!", long = true)
             checkForOtaUpdate(silent = true)
         }.onFailure {
-            Toast.makeText(
-                this@publishOtaApkFromUri,
-                "Gagal merilis OTA: ${it.message}",
-                Toast.LENGTH_LONG,
-            ).show()
+            this@publishOtaApkFromUri.showTopNotif("Gagal merilis OTA: ${it.message}", long = true)
         }
     }
 }

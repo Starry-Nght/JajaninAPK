@@ -406,9 +406,9 @@ internal fun JajaninView.drawCheckout(c: Canvas, w: Float, h: Float) {
     kit.line(c, 22f, totalY + 98f, 368f, totalY + 98f)
     summaryRow(c, "Total", formatRupiah(subtotal + SERVICE_FEE), totalY + 126f, true)
     val noteLine = if (activeMode == "pre_order") {
-        "Pesanan Pre-Order bersifat final dan tidak dapat dibatalkan oleh pembeli."
+        "Pesanan belum lunas dapat dibatalkan; setelah dibayar lunas tidak dapat dibatalkan."
     } else {
-        "Harga final dihitung ulang server dari database."
+        "Harga final termasuk biaya layanan & dihitung ulang server."
     }
     kit.textEllipsized(c, noteLine, 22f, totalY + 148f, 346f, 10f, if (activeMode == "pre_order") poAccent else kit.muted, activeMode == "pre_order")
     kit.text(c, "Jam server: ${serverClockLabel()} · live", 22f, totalY + 168f, 11f, kit.muted)

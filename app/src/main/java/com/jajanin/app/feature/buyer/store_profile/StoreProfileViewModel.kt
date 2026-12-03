@@ -1,5 +1,6 @@
 package com.jajanin.app.feature.buyer.store_profile
 
+import com.jajanin.app.core.ui.components.showTopNotif
 import com.jajanin.app.MainActivity
 import com.jajanin.app.core.navigation.Screen
 import com.jajanin.app.data.repository.SupabaseRepository
@@ -20,7 +21,7 @@ internal object StoreProfileViewModel {
         val cleanId = stallId.trim()
         if (cleanId.isBlank()) return
         if (!SupabaseRepository.hasSession()) {
-            android.widget.Toast.makeText(activity, "Masuk dulu untuk melihat profil warung.", android.widget.Toast.LENGTH_SHORT).show()
+            activity.showTopNotif("Masuk dulu untuk melihat profil warung.")
             activity.showAuthForm(false)
             return
         }

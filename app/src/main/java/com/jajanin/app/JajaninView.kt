@@ -1,5 +1,6 @@
 package com.jajanin.app
 
+import com.jajanin.app.core.ui.components.showTopNotif
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
@@ -126,6 +127,7 @@ internal class JajaninView(context: Context) : View(context) {
     internal var adminError: String? = null
     internal var adminFilter = "Semua"
     internal var adminScheduleFilter = "Semua"
+    internal var buyerOrdersFilter = "Aktif"
     internal var sellerTab = "Dashboard"
     internal var sellerMenuFilter = "Semua"
     internal var adminDetailOrder: AdminOrder? = null
@@ -780,7 +782,14 @@ internal class JajaninView(context: Context) : View(context) {
     }
 
     /** Logika tab pembeli (dulu hidup di dalam onTouchEvent). */
-    internal fun selectBuyerTab(nextTab: String) {
+    internal fun selectBuyerTab(rawTab: String) {
+        val nextTab = when (rawTab) {
+            "Beranda" -> "Home"
+            "Jelajah" -> "Explore"
+            "Pesanan" -> "Orders"
+            "Profil" -> "Profile"
+            else -> rawTab
+        }
         navAnimAt = SystemClock.uptimeMillis()
         // Arah geser mengikuti urutan tab (kiri/kanan).
         val tabOrder = listOf("Home", "Explore", "Chat", "Orders", "Profile")
@@ -815,7 +824,7 @@ internal class JajaninView(context: Context) : View(context) {
                     tab = "Chat"
                     activity()?.openChatList()
                 } else {
-                    android.widget.Toast.makeText(context, "Masuk dulu untuk membuka chat.", android.widget.Toast.LENGTH_SHORT).show()
+                    context.showTopNotif("Masuk dulu untuk membuka chat.")
                     activity()?.showAuthForm(false)
                 }
             }
@@ -825,7 +834,7 @@ internal class JajaninView(context: Context) : View(context) {
                 isSellerProfile = false
                 if (SupabaseRepository.hasSession()) go(Screen.PROFILE)
                 else {
-                    android.widget.Toast.makeText(context, "Masuk dulu untuk membuka profil.", android.widget.Toast.LENGTH_SHORT).show()
+                    context.showTopNotif("Masuk dulu untuk membuka profil.")
                     activity()?.showAuthForm(false)
                 }
             }
@@ -892,7 +901,7 @@ internal class JajaninView(context: Context) : View(context) {
                     activity()?.refreshSellerSettings()
                     activity()?.refreshSellerProducts()
                 } else {
-                    android.widget.Toast.makeText(context, "Masuk dulu untuk membuka profil.", android.widget.Toast.LENGTH_SHORT).show()
+                    context.showTopNotif("Masuk dulu untuk membuka profil.")
                     activity()?.showAuthForm(false)
                 }
             }
@@ -1051,32 +1060,32 @@ internal class JajaninView(context: Context) : View(context) {
             }
             Screen.STORE_SEARCH -> {
                 StoreSearchViewModel.triggerSearch(act, immediate = true)
-                android.widget.Toast.makeText(context, "Daftar warung diperbarui", android.widget.Toast.LENGTH_SHORT).show()
+                context.showTopNotif("Daftar warung diperbarui")
             }
             Screen.STORE_PROFILE -> {
                 StoreProfileViewModel.loadStoreProfile(act)
-                android.widget.Toast.makeText(context, "Profil warung diperbarui", android.widget.Toast.LENGTH_SHORT).show()
+                context.showTopNotif("Profil warung diperbarui")
             }
             Screen.ORDERS, Screen.READY -> {
                 act.refreshMyOrders()
                 act.refreshProducts()
-                android.widget.Toast.makeText(context, "Pesanan diperbarui", android.widget.Toast.LENGTH_SHORT).show()
+                context.showTopNotif("Pesanan diperbarui")
             }
             Screen.ADMIN -> {
                 act.refreshAdminOrders()
                 act.refreshSellerProducts()
-                android.widget.Toast.makeText(context, "Antrean diperbarui", android.widget.Toast.LENGTH_SHORT).show()
+                context.showTopNotif("Antrean diperbarui")
             }
             Screen.ADMIN_DETAIL -> {
                 adminDetailId?.let { act.loadAdminOrderDetail(it) }
             }
             Screen.SELLER_MENU -> {
                 act.refreshSellerProducts()
-                android.widget.Toast.makeText(context, "Menu dagangan diperbarui", android.widget.Toast.LENGTH_SHORT).show()
+                context.showTopNotif("Menu dagangan diperbarui")
             }
             Screen.CHAT_LIST -> {
                 act.refreshChatList(silent = false)
-                android.widget.Toast.makeText(context, "Daftar chat diperbarui", android.widget.Toast.LENGTH_SHORT).show()
+                context.showTopNotif("Daftar chat diperbarui")
             }
             else -> {}
         }
@@ -1364,7 +1373,7 @@ internal class JajaninView(context: Context) : View(context) {
                     hit.startsWith("fav:") -> activity()?.toggleFavorite(hit.substringAfter(':'))
                     hit == "cartCheckout" || hit == "cartCheckoutBar" -> {
                         if (cart.isEmpty()) {
-                            android.widget.Toast.makeText(context, "Keranjang masih kosong.", android.widget.Toast.LENGTH_SHORT).show()
+                            context.showTopNotif("Keranjang masih kosong.")
                         } else {
                             activity()?.openCheckout()
                         }
@@ -1426,7 +1435,7 @@ internal class JajaninView(context: Context) : View(context) {
                         val storeOpen = prod?.stallId?.let { sid -> storeDirectoryById[sid]?.isOpen } ?: true
                         if (prod != null && !prod.isPurchasable(inv, storeOpen)) {
                             val badge = prod.buyerUnavailableBadge(inv, storeOpen) ?: "HABIS"
-                            android.widget.Toast.makeText(context, "$badge — ${prod.name} tidak dapat dipesan saat ini.", android.widget.Toast.LENGTH_SHORT).show()
+                            context.showTopNotif("$badge — ${prod.name} tidak dapat dipesan saat ini.")
                         } else {
                             val mode = hit.substringAfter(':')
                             detailSheetMode = if (mode == "buy") "buy" else "cart"
@@ -1608,6 +1617,11 @@ internal class JajaninView(context: Context) : View(context) {
                         selectedBuyerOrderId = hit.substringAfter(':')
                         go(Screen.READY)
                     }
+                    hit.startsWith("ordersTab:") -> {
+                        buyerOrdersFilter = hit.substringAfter(':')
+                        scroll = 0f
+                        invalidate()
+                    }
                     // --- Profil, EXP, dan pengaturan warung ---
                     hit == "profileAvatar" -> activity()?.showBuyerAvatarOptions()
                     hit == "profilePhone" -> activity()?.showPhoneEditor()
@@ -1624,7 +1638,7 @@ internal class JajaninView(context: Context) : View(context) {
                         if (sid != null) {
                             activity()?.let { StoreProfileViewModel.openStoreProfile(it, sid) }
                         } else {
-                            android.widget.Toast.makeText(context, "Lengkapi nama warung terlebih dahulu.", android.widget.Toast.LENGTH_SHORT).show()
+                            context.showTopNotif("Lengkapi nama warung terlebih dahulu.")
                         }
                     }
                     hit == "profileStoreOpenToggle" -> activity()?.toggleMyStoreOpenStatus()
@@ -1650,7 +1664,7 @@ internal class JajaninView(context: Context) : View(context) {
                             activity()?.refreshSellerSettings()
                     activity()?.refreshSellerProducts()
                         } else {
-                            android.widget.Toast.makeText(context, "Masuk dulu untuk membuka profil.", android.widget.Toast.LENGTH_SHORT).show()
+                            context.showTopNotif("Masuk dulu untuk membuka profil.")
                             activity()?.showAuthForm(false)
                         }
                     }
@@ -1680,7 +1694,7 @@ internal class JajaninView(context: Context) : View(context) {
                         if (detail != null) {
                             val lockMsg = sellerPoAdvanceBlockReason(detail, status)
                             if (lockMsg != null) {
-                                android.widget.Toast.makeText(context, lockMsg, android.widget.Toast.LENGTH_LONG).show()
+                                context.showTopNotif(lockMsg, long = true)
                             } else {
                                 activity()?.setAdminOrderStatus(detail.id, status)
                             }
@@ -1693,7 +1707,7 @@ internal class JajaninView(context: Context) : View(context) {
                         if (current != null && next != null) {
                             val lockMsg = sellerPoAdvanceBlockReason(current, next)
                             if (lockMsg != null) {
-                                android.widget.Toast.makeText(context, lockMsg, android.widget.Toast.LENGTH_LONG).show()
+                                context.showTopNotif(lockMsg, long = true)
                                 if (lockMsg.contains("QRIS", ignoreCase = true)) {
                                     activity()?.openOrderDetail(orderId)
                                 }
@@ -1869,12 +1883,12 @@ internal class JajaninView(context: Context) : View(context) {
                             } else {
                                 "Stok produk ini habis atau sudah penuh di keranjang."
                             }
-                            android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
+                            context.showTopNotif(msg)
                         } else if (quantity < remaining) {
                             quantity++
                             invalidate()
                         } else {
-                            android.widget.Toast.makeText(context, "Maksimal $remaining porsi lagi yang tersedia.", android.widget.Toast.LENGTH_SHORT).show()
+                            context.showTopNotif("Maksimal $remaining porsi lagi yang tersedia.")
                         }
                     }
                     hit == "minus" -> { quantity = (quantity - 1).coerceAtLeast(1); invalidate() }

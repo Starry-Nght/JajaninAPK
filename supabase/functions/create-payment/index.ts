@@ -88,7 +88,7 @@ Deno.serve(async (req: Request) => {
 
   const { data: order, error: orderErr } = await db
     .from("orders")
-    .select("id, user_id, stall_id, status, total_idr, payment_method, payment_status, pickup_code, payment_expires_at")
+    .select("id, user_id, stall_id, status, total_idr, payment_method, payment_status, pickup_code, expires_at, payment_expires_at")
     .eq("id", orderId)
     .maybeSingle();
 
@@ -140,8 +140,9 @@ Deno.serve(async (req: Request) => {
     });
   }
 
-  // Enforce the original order payment window (prevent infinite stock-hold extension)
-  const orderExpMs = order.payment_expires_at ? Date.parse(order.payment_expires_at) : Date.now() + 15 * 60_000;
+  // Enforce the original order deadline (expires_at / payment_expires_at) without infinite extension
+  const rawDeadline = order.expires_at ?? order.payment_expires_at;
+  const orderExpMs = rawDeadline ? Date.parse(rawDeadline) : Date.now() + 24 * 3600_000;
   const remainingMs = orderExpMs - Date.now();
   if (!Number.isFinite(remainingMs) || remainingMs <= 30_000) {
     await db.rpc("expire_unpaid_qris_orders");
@@ -213,8 +214,9 @@ Deno.serve(async (req: Request) => {
   const suffix = crypto.randomUUID().replace(/-/g, "").slice(0, 6).toUpperCase();
   const snapOrderId = `JJN-${String(order.pickup_code ?? "000").slice(0, 6)}-${order.id.slice(0, 8)}-${suffix}`;
 
-  const durationMinutes = Math.max(1, Math.min(15, Math.floor(remainingMs / 60_000)));
-  const expiresAtIso = new Date(Math.min(orderExpMs, Date.now() + durationMinutes * 60_000)).toISOString();
+  // Match Midtrans expiry duration to the order's database deadline (expires_at)
+  const durationMinutes = Math.max(1, Math.floor(remainingMs / 60_000));
+  const expiresAtIso = new Date(orderExpMs).toISOString();
 
   const snapPayload = {
     transaction_details: {

@@ -1,5 +1,6 @@
 package com.jajanin.app.feature.buyer
 
+import com.jajanin.app.core.ui.components.showTopNotif
 import android.app.Dialog
 import android.content.Intent
 import android.graphics.BitmapFactory
@@ -17,7 +18,6 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import android.widget.Toast
 import com.jajanin.app.MainActivity
 import com.jajanin.app.core.ui.ProductImageCache
 import com.jajanin.app.core.ui.adaptiveDialogMaxHeightPx
@@ -74,7 +74,7 @@ internal fun MainActivity.refreshMyAvatarUrl() {
 internal fun MainActivity.showBuyerAvatarOptions() {
     val self = this
     if (!SupabaseRepository.hasSession()) {
-        Toast.makeText(this, "Masuk terlebih dahulu untuk mengubah foto profil.", Toast.LENGTH_SHORT).show()
+        this.showTopNotif("Masuk terlebih dahulu untuk mengubah foto profil.")
         return
     }
     val currentUrl = ui.myAvatarUrl.trim()
@@ -107,9 +107,9 @@ internal fun MainActivity.showBuyerAvatarOptions() {
                             FeedbackRepository.updateMyAvatar("")
                             ui.myAvatarUrl = ""
                             ui.invalidate()
-                            Toast.makeText(self, "Foto profil dihapus.", Toast.LENGTH_SHORT).show()
+                            self.showTopNotif("Foto profil dihapus.")
                         } catch (error: Throwable) {
-                            Toast.makeText(self, SupabaseRepository.errorMessage(error), Toast.LENGTH_LONG).show()
+                            self.showTopNotif(SupabaseRepository.errorMessage(error), long = true)
                         }
                     }
                 }
@@ -120,7 +120,7 @@ internal fun MainActivity.showBuyerAvatarOptions() {
 
 internal fun MainActivity.uploadBuyerAvatar(uri: Uri) {
     val self = this
-    Toast.makeText(this, "Mengunggah foto profil...", Toast.LENGTH_SHORT).show()
+    this.showTopNotif("Mengunggah foto profil...")
     authScope.launch(Dispatchers.IO) {
         try {
             val raw = contentResolver.openInputStream(uri)?.use { it.readBytes() }
@@ -136,11 +136,11 @@ internal fun MainActivity.uploadBuyerAvatar(uri: Uri) {
             launch(Dispatchers.Main) {
                 ui.myAvatarUrl = publicUrl
                 ui.invalidate()
-                Toast.makeText(self, "Foto profil berhasil diperbarui.", Toast.LENGTH_SHORT).show()
+                self.showTopNotif("Foto profil berhasil diperbarui.")
             }
         } catch (error: Throwable) {
             launch(Dispatchers.Main) {
-                Toast.makeText(self, SupabaseRepository.errorMessage(error), Toast.LENGTH_LONG).show()
+                self.showTopNotif(SupabaseRepository.errorMessage(error), long = true)
             }
         }
     }
@@ -160,7 +160,7 @@ internal fun MainActivity.refreshMyOrderRatings() {
 internal fun MainActivity.showOrderRatingDialogById(orderId: String) {
     val order = ui.myOrders.firstOrNull { it.id == orderId }
     if (order == null) {
-        Toast.makeText(this, "Data pesanan sedang dimuat, coba lagi sebentar.", Toast.LENGTH_SHORT).show()
+        this.showTopNotif("Data pesanan sedang dimuat, coba lagi sebentar.")
         return
     }
     showOrderRatingDialog(order)
@@ -170,12 +170,12 @@ internal fun MainActivity.showOrderRatingDialog(order: AdminOrder) {
     val self = this
     if (!SupabaseRepository.hasSession()) return
     if (order.status.equals("cancelled", ignoreCase = true)) {
-        Toast.makeText(this, "Pesanan dibatalkan tidak bisa diberi rating.", Toast.LENGTH_SHORT).show()
+        this.showTopNotif("Pesanan dibatalkan tidak bisa diberi rating.")
         return
     }
     val canRate = order.status.equals("completed", ignoreCase = true)
     if (!canRate) {
-        Toast.makeText(this, "Rating hanya bisa diberikan setelah penjual menyelesaikan pesanan.", Toast.LENGTH_SHORT).show()
+        this.showTopNotif("Rating hanya bisa diberikan setelah penjual menyelesaikan pesanan.")
         return
     }
 
@@ -430,11 +430,11 @@ internal fun MainActivity.showOrderRatingDialog(order: AdminOrder) {
                     StoreProfileViewModel.loadStoreProfile(self, saved.stallId)
                 }
                 dialog.dismiss()
-                Toast.makeText(self, "Terima kasih atas ratingmu!", Toast.LENGTH_SHORT).show()
+                self.showTopNotif("Terima kasih atas ratingmu!")
             } catch (error: Throwable) {
                 submitBtn.isEnabled = true
                 submitBtn.text = if (existing != null) "Simpan Rating" else "Kirim Rating"
-                Toast.makeText(self, SupabaseRepository.errorMessage(error), Toast.LENGTH_LONG).show()
+                self.showTopNotif(SupabaseRepository.errorMessage(error), long = true)
             }
         }
     }
@@ -459,7 +459,7 @@ internal fun MainActivity.showOrderRatingDialog(order: AdminOrder) {
 internal fun MainActivity.showReportSellerFromOrder(orderId: String) {
     val order = ui.myOrders.firstOrNull { it.id == orderId }
     if (order == null) {
-        Toast.makeText(this, "Pesanan tidak ditemukan.", Toast.LENGTH_SHORT).show()
+        this.showTopNotif("Pesanan tidak ditemukan.")
         return
     }
     val stallId = order.stallId.ifBlank {
@@ -468,7 +468,7 @@ internal fun MainActivity.showReportSellerFromOrder(orderId: String) {
             .orEmpty()
     }
     if (stallId.isBlank()) {
-        Toast.makeText(this, "Data warung tidak ditemukan.", Toast.LENGTH_SHORT).show()
+        this.showTopNotif("Data warung tidak ditemukan.")
         return
     }
     showReportSellerDialog(
@@ -486,7 +486,7 @@ internal fun MainActivity.showReportSellerFromStore(stallId: String) {
     val stallName = detail?.name ?: summary?.name ?: "Warung"
     val ownerId = detail?.ownerId
     if (!ownerId.isNullOrBlank() && ownerId == SupabaseRepository.currentUid()) {
-        Toast.makeText(this, "Kamu tidak dapat melaporkan warung milik sendiri.", Toast.LENGTH_SHORT).show()
+        this.showTopNotif("Kamu tidak dapat melaporkan warung milik sendiri.")
         return
     }
     showReportSellerDialog(
@@ -535,7 +535,7 @@ internal fun MainActivity.showReportSellerDialog(
 ) {
     val self = this
     if (!SupabaseRepository.hasSession()) {
-        Toast.makeText(this, "Masuk dulu untuk melaporkan penjual.", Toast.LENGTH_SHORT).show()
+        this.showTopNotif("Masuk dulu untuk melaporkan penjual.")
         return
     }
     val kit = ui.kit
@@ -760,15 +760,15 @@ internal fun MainActivity.showReportSellerDialog(
         val u1 = holder.uri1
         val u2 = holder.uri2
         if (desc.length < 10) {
-            Toast.makeText(self, "Jelaskan kronologi masalah minimal 10 karakter.", Toast.LENGTH_SHORT).show()
+            self.showTopNotif("Jelaskan kronologi masalah minimal 10 karakter.")
             return@setOnClickListener
         }
         if (u1 == null || u2 == null) {
-            Toast.makeText(self, "Wajib melampirkan 2 foto bukti (Bukti 1 dan Bukti 2).", Toast.LENGTH_LONG).show()
+            self.showTopNotif("Wajib melampirkan 2 foto bukti (Bukti 1 dan Bukti 2).", long = true)
             return@setOnClickListener
         }
         if (u1 == u2) {
-            Toast.makeText(self, "Pilih 2 foto bukti yang berbeda untuk Bukti 1 dan Bukti 2.", Toast.LENGTH_LONG).show()
+            self.showTopNotif("Pilih 2 foto bukti yang berbeda untuk Bukti 1 dan Bukti 2.", long = true)
             return@setOnClickListener
         }
         submitBtn.isEnabled = false
@@ -798,18 +798,14 @@ internal fun MainActivity.showReportSellerDialog(
                 )
                 launch(Dispatchers.Main) {
                     dialog.dismiss()
-                    Toast.makeText(
-                        self,
-                        "Laporan berhasil dikirim dan langsung masuk ke Developer.",
-                        Toast.LENGTH_LONG,
-                    ).show()
+                    self.showTopNotif("Laporan berhasil dikirim dan langsung masuk ke Developer.", long = true)
                 }
             } catch (error: Throwable) {
                 launch(Dispatchers.Main) {
                     submitBtn.isEnabled = true
                     cancelBtn.isEnabled = true
                     submitBtn.text = "Kirim Laporan"
-                    Toast.makeText(self, SupabaseRepository.errorMessage(error), Toast.LENGTH_LONG).show()
+                    self.showTopNotif(SupabaseRepository.errorMessage(error), long = true)
                 }
             }
         }

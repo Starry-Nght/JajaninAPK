@@ -50,7 +50,9 @@ internal data class OrderRow(
     @SerialName("payment_status") val paymentStatus: String = "unpaid",
     @SerialName("payment_reference") val paymentReference: String? = null,
     @SerialName("payment_proof_url") val paymentProofUrl: String? = null,
+    @SerialName("expires_at") val expiresAt: String? = null,
     @SerialName("payment_expires_at") val paymentExpiresAt: String? = null,
+    @SerialName("needs_refund") val needsRefund: Boolean = false,
     @SerialName("stock_deducted") val stockDeducted: Boolean = true,
     @SerialName("order_mode") val orderMode: String = "same_day",
     @SerialName("pickup_date") val pickupDate: String = "",
@@ -131,7 +133,9 @@ internal data class RealtimeOrderPatch(
     @SerialName("payment_status") val paymentStatus: String? = null,
     @SerialName("payment_reference") val paymentReference: String? = null,
     @SerialName("payment_proof_url") val paymentProofUrl: String? = null,
+    @SerialName("expires_at") val expiresAt: String? = null,
     @SerialName("payment_expires_at") val paymentExpiresAt: String? = null,
+    @SerialName("needs_refund") val needsRefund: Boolean? = null,
     @SerialName("stock_deducted") val stockDeducted: Boolean? = null,
 )
 
@@ -159,7 +163,9 @@ internal data class AdminOrder(
     val pickupSession: String = "Istirahat 1",
     val stallId: String = "",
     val paymentProofUrl: String = "",
+    val expiresAt: String? = null,
     val paymentExpiresAt: String? = null,
+    val needsRefund: Boolean = false,
     val stockDeducted: Boolean = true,
 ) {
     val itemCount: Int
@@ -171,17 +177,17 @@ internal data class AdminOrder(
     val isPreOrder: Boolean
         get() = orderMode.equals("pre_order", ignoreCase = true)
 
-    /** Label ringkas jadwal ambil, mis. "Ambil Hari Ini · Istirahat 1" atau "PO Kam, 26 Nov · Istirahat 2". */
+    /** Deadline pembayaran efektif (prioritas expires_at, fallback payment_expires_at). */
+    val effectiveDeadlineIso: String?
+        get() = expiresAt?.takeIf { it.isNotBlank() } ?: paymentExpiresAt?.takeIf { it.isNotBlank() }
+
+    /** Label ringkas jadwal ambil dengan tanggal aktual, mis. "Ambil Kam, 3 Des · Istirahat 1" atau "PO Jum, 4 Des · Istirahat 2". */
     val pickupScheduleLabel: String
         get() {
-            val today = OrderRepository.todayWibDateString()
-            val tomorrow = OrderRepository.tomorrowWibDateString()
             val dateTag = when {
-                pickupDate == today -> "Hari Ini"
-                pickupDate == tomorrow -> "Besok (${formatShortIdDate(pickupDate)})"
                 pickupDate.isNotBlank() -> formatCalendarShortChip(pickupDate)
-                isPreOrder -> "Besok"
-                else -> "Hari Ini"
+                isPreOrder -> "PO Terjadwal"
+                else -> formatCalendarShortChip(OrderRepository.todayWibDateString())
             }
             val prefix = if (isPreOrder) "PO $dateTag" else "Ambil $dateTag"
             val sess = pickupSession.trim()
@@ -234,6 +240,7 @@ internal data class PlacedOrder(
     @SerialName("order_mode") val orderMode: String = "same_day",
     @SerialName("pickup_date") val pickupDate: String = "",
     @SerialName("pickup_session") val pickupSession: String = "Istirahat 1",
+    @SerialName("expires_at") val expiresAt: String? = null,
     @SerialName("payment_expires_at") val paymentExpiresAt: String? = null,
     @SerialName("stock_deducted") val stockDeducted: Boolean = true,
 )
@@ -365,6 +372,7 @@ internal data class GatewayStatusResult(
     @SerialName("qr_url") val qrUrl: String? = null,
     @SerialName("redirect_url") val redirectUrl: String? = null,
     @SerialName("expires_at") val expiresAt: String? = null,
+    @SerialName("can_retry") val canRetry: Boolean = false,
     val message: String? = null,
     val error: String? = null,
 )
@@ -397,7 +405,7 @@ internal object OrderRepository {
     // tak dikenal dan daftar order tidak memicu N+1 query per item.
     private val orderColumns = Columns.raw(
         "id,user_id,stall_id,status,total_idr,pickup_code,created_at,payment_method,payment_status,payment_reference," +
-            "payment_proof_url,payment_expires_at,stock_deducted," +
+            "payment_proof_url,expires_at,payment_expires_at,needs_refund,stock_deducted," +
             "order_mode,pickup_date,pickup_session," +
             "order_items(id,menu_item_id,item_name,variant_label,unit_price_idr,quantity)"
     )
@@ -891,27 +899,20 @@ internal object OrderRepository {
     }
 
     /**
-     * Pembeli membatalkan pesanannya sendiri sebelum dikonfirmasi penjual (`status = 'pending'`).
-     * Hanya melakukan soft-cancel via UPDATE status agar trigger `guard_order_mutation` memvalidasi
-     * aturan Pre-Order / pembayaran lunas dan mengembalikan stok secara atomik.
+     * Pembeli membatalkan pesanannya sendiri sebelum dibayar & sebelum dikonfirmasi penjual.
+     * Memanggil RPC atomik `buyer_cancel_order` (row lock FOR UPDATE + anti double stock restore + tolok jika lunas).
      */
     suspend fun cancelBuyerPendingOrder(orderId: String) {
-        val uid = SupabaseRepository.currentUid() ?: error("Silakan masuk terlebih dahulu.")
-        val result = try {
-            client.postgrest.from("orders")
-                .update(StatusPatch(STATUS_CANCELLED)) {
-                    select(Columns.raw("id"))
-                    filter {
-                        eq("id", orderId)
-                        eq("user_id", uid)
-                        eq("status", STATUS_PENDING)
-                    }
-                }
+        SupabaseRepository.currentUid() ?: error("Silakan masuk terlebih dahulu.")
+        try {
+            client.postgrest.rpc(
+                "buyer_cancel_order",
+                buildJsonObject {
+                    put("p_order_id", orderId)
+                },
+            )
         } catch (t: Throwable) {
             throw IllegalStateException(parseDbError(t), t)
-        }
-        if (result.decodeList<IdRow>().isEmpty()) {
-            error("Pesanan tidak dapat dibatalkan. Mungkin sudah dikonfirmasi penjual atau sudah dibatalkan.")
         }
     }
 
@@ -1258,7 +1259,9 @@ internal object OrderRepository {
                 pickupSession = row.pickupSession,
                 stallId = resolvedStallId,
                 paymentProofUrl = row.paymentProofUrl?.trim().orEmpty(),
+                expiresAt = row.expiresAt?.trim()?.takeIf { it.isNotBlank() },
                 paymentExpiresAt = row.paymentExpiresAt?.trim()?.takeIf { it.isNotBlank() },
+                needsRefund = row.needsRefund,
                 stockDeducted = row.stockDeducted,
             )
         }
@@ -1500,14 +1503,27 @@ internal fun sellerCanCancelOrder(order: AdminOrder): Boolean {
 }
 
 /**
- * Pembeli hanya boleh membatalkan pesanan hari-ini yang masih pending & belum dibayar/diunggah bukti QRIS.
+ * Pembeli dapat membatalkan pesanan selama berstatus pending, belum dibayar lunas,
+ * dan belum melewati batas waktu pembayaran.
  */
-internal fun buyerCanCancelOrder(order: AdminOrder): Boolean {
-    if (order.isPreOrder) return false
+internal fun buyerCanCancelOrder(order: AdminOrder, nowMs: Long = System.currentTimeMillis()): Boolean {
     if (!order.status.equals(STATUS_PENDING, ignoreCase = true)) return false
     val pay = order.paymentStatus.lowercase()
     if (pay == "paid" || pay == "waiting_verification") return false
     if (order.paymentMethod.equals("qris", ignoreCase = true) && order.paymentProofUrl.isNotBlank()) return false
+    val rem = remainingPaymentSeconds(order.effectiveDeadlineIso, nowMs)
+    if (rem != null && rem <= 0L) return false
+    return true
+}
+
+/** Pembeli hanya boleh membayar pesanan pending Midtrans yang belum lunas dan belum kedaluwarsa. */
+internal fun buyerCanPayOrder(order: AdminOrder, nowMs: Long = System.currentTimeMillis()): Boolean {
+    if (!order.status.equals(STATUS_PENDING, ignoreCase = true)) return false
+    if (!order.paymentMethod.equals("qris", ignoreCase = true)) return false
+    val pay = order.paymentStatus.lowercase()
+    if (pay == "paid") return false
+    val rem = remainingPaymentSeconds(order.effectiveDeadlineIso, nowMs)
+    if (rem != null && rem <= 0L) return false
     return true
 }
 
@@ -1522,15 +1538,20 @@ internal fun parseIsoInstantMillis(raw: String?): Long? {
     }.getOrNull()
 }
 
-/** Sisa detik pembayaran QRIS (<= 0 jika sudah lewat batas 10 menit), atau null bila tidak ada batas waktu. */
-internal fun remainingPaymentSeconds(expiresAtIso: String?): Long? {
+/** Sisa detik batas waktu pembayaran (<= 0 jika sudah lewat deadline), atau null bila tidak ada batas waktu. */
+internal fun remainingPaymentSeconds(expiresAtIso: String?, nowMs: Long = System.currentTimeMillis()): Long? {
     val expMs = parseIsoInstantMillis(expiresAtIso) ?: return null
-    return ((expMs - System.currentTimeMillis()) / 1000L)
+    return ((expMs - nowMs) / 1000L)
 }
 
 internal fun formatCountdownMmSs(seconds: Long): String {
     if (seconds <= 0L) return "00:00"
-    val m = seconds / 60L
+    val h = seconds / 3600L
+    val m = (seconds % 3600L) / 60L
     val s = seconds % 60L
-    return String.format(Locale.US, "%02d:%02d", m, s)
+    return if (h > 0L) {
+        String.format(Locale.US, "%02d:%02d:%02d", h, m, s)
+    } else {
+        String.format(Locale.US, "%02d:%02d", m, s)
+    }
 }

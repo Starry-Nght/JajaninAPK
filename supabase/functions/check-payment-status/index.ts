@@ -72,7 +72,7 @@ Deno.serve(async (req: Request) => {
 
   const { data: order, error: orderErr } = await db
     .from("orders")
-    .select("id, user_id, stall_id, status, payment_method, payment_status, payment_expires_at, total_idr")
+    .select("id, user_id, stall_id, status, payment_method, payment_status, expires_at, payment_expires_at, total_idr")
     .eq("id", orderId)
     .maybeSingle();
 
@@ -145,9 +145,9 @@ Deno.serve(async (req: Request) => {
   }
 
   if (body.simulate_pay === true) {
-    const allowSim = (Deno.env.get("ALLOW_SANDBOX_SIMULATION") ?? "").trim().toLowerCase() === "true";
-    if (!allowSim || env !== "sandbox" || serverEnv !== "sandbox" || !serverKey.startsWith("SB-")) {
-      return json({ error: "Simulasi pembayaran tidak diaktifkan di server ini." }, 403);
+    const simDisabled = (Deno.env.get("DISABLE_SANDBOX_SIMULATION") ?? "").trim().toLowerCase() === "true";
+    if (simDisabled || env !== "sandbox" || serverEnv !== "sandbox" || !serverKey.startsWith("SB-")) {
+      return json({ error: "Simulasi pembayaran hanya tersedia pada mode Midtrans Sandbox." }, 403);
     }
     if (order.user_id !== userId) {
       return json({ error: "Hanya pembeli pemilik pesanan yang dapat melakukan simulasi pembayaran." }, 403);
@@ -167,9 +167,10 @@ Deno.serve(async (req: Request) => {
     ) {
       return json({ error: "Pesanan sudah tidak aktif atau kedaluwarsa." }, 400);
     }
+    const orderDeadline = order.expires_at ?? order.payment_expires_at;
     const expMs = Math.min(
       tx.expires_at ? Date.parse(tx.expires_at) : Number.POSITIVE_INFINITY,
-      order.payment_expires_at ? Date.parse(order.payment_expires_at) : Number.POSITIVE_INFINITY,
+      orderDeadline ? Date.parse(orderDeadline) : Number.POSITIVE_INFINITY,
     );
     if (Number.isFinite(expMs) && expMs <= Date.now()) {
       await db.rpc("expire_unpaid_qris_orders");
@@ -250,7 +251,7 @@ Deno.serve(async (req: Request) => {
 
   if (
     statusCode === "200" &&
-    (txStatus === "settlement" || (txStatus === "capture" && (!fraudStatus || fraudStatus === "accept")))
+    (txStatus === "settlement" || (txStatus === "capture" && fraudStatus === "accept"))
   ) {
     if (
       respOrderId !== tx.gateway_order_id ||
@@ -320,12 +321,17 @@ Deno.serve(async (req: Request) => {
       console.error("expire_gateway_payment failed:", error?.message ?? JSON.stringify(rpcData));
       return json({ error: "Gagal memperbarui status kedaluwarsa." }, 500);
     }
+    const expPayload = (rpcData ?? {}) as Record<string, unknown>;
+    const canRetry = expPayload.can_retry === true;
     return json({
       order_id: order.id,
       gateway_order_id: tx.gateway_order_id,
-      status: txStatus === "capture" ? "deny" : txStatus,
-      payment_status: "unpaid",
-      message: "Pembayaran telah kedaluwarsa atau dibatalkan.",
+      status: canRetry ? "deny" : (txStatus === "capture" ? "deny" : txStatus),
+      payment_status: canRetry ? "rejected" : "unpaid",
+      can_retry: canRetry,
+      message: canRetry
+        ? "Pembayaran ditolak oleh gateway. Silakan coba bayar lagi sebelum batas waktu."
+        : "Pembayaran telah kedaluwarsa atau dibatalkan.",
     });
   }
 

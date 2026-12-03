@@ -129,7 +129,7 @@ Deno.serve(async (req: Request) => {
 
   if (
     statusCode === "200" &&
-    (txStatus === "settlement" || (txStatus === "capture" && (!fraudStatus || fraudStatus === "accept")))
+    (txStatus === "settlement" || (txStatus === "capture" && fraudStatus === "accept"))
   ) {
     // Fast-path idempotency: repeated settlement/capture delivery never re-deducts stock or fails on gateway re-fetch
     if (String(txRow.status ?? "").toLowerCase() === "paid") {
@@ -182,7 +182,7 @@ Deno.serve(async (req: Request) => {
       vCurrency !== "IDR" ||
       !Number.isFinite(vAmount) ||
       vAmount !== Number(txRow.gross_amount) ||
-      !(vStatus === "settlement" || (vStatus === "capture" && (!vFraud || vFraud === "accept")))
+      !(vStatus === "settlement" || (vStatus === "capture" && vFraud === "accept"))
     ) {
       console.warn(`Midtrans authoritative verification rejected settlement for ${orderId}: status=${vStatus}, code=${vCode}, fraud=${vFraud}`);
       return json({ error: "Settlement verification mismatch" }, 403);
@@ -236,6 +236,15 @@ Deno.serve(async (req: Request) => {
       return json({ error: "Failed to expire payment" }, 500);
     }
     return json({ ok: true, action: txStatus, result: data });
+  }
+
+  if (String(txRow.status ?? "").toLowerCase() === "paid") {
+    return json({
+      ok: true,
+      action: "already_settled",
+      idempotent: true,
+      order_id: txRow.order_id,
+    });
   }
 
   const { error: updErr } = await db

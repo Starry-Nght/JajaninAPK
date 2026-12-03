@@ -1,5 +1,6 @@
 package com.jajanin.app.feature.auth
 
+import com.jajanin.app.core.ui.components.showTopNotif
 import android.app.Dialog
 import android.graphics.Color
 import android.graphics.Typeface
@@ -15,7 +16,6 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import android.widget.Toast
 import com.jajanin.app.MainActivity
 import com.jajanin.app.core.ui.adaptiveDialogWidthPx
 import com.jajanin.app.core.ui.showThemedOptions
@@ -30,11 +30,11 @@ import kotlinx.coroutines.launch
  */
 internal fun MainActivity.showDeleteAccountFlow(fromSellerProfile: Boolean) {
     if (!SupabaseRepository.hasSession()) {
-        Toast.makeText(this, "Masuk dulu untuk mengelola akun.", Toast.LENGTH_SHORT).show()
+        this.showTopNotif("Masuk dulu untuk mengelola akun.")
         return
     }
     if (ui.myRole == "developer") {
-        Toast.makeText(this, "Akun developer tidak dapat dihapus dari aplikasi.", Toast.LENGTH_LONG).show()
+        this.showTopNotif("Akun developer tidak dapat dihapus dari aplikasi.", long = true)
         return
     }
     val hasSellerMode = ui.myIsSellerVerified || fromSellerProfile
@@ -234,9 +234,9 @@ private fun MainActivity.showDeleteAccountConfirmDialog(mode: String) {
                     ui.adminDetailOrder = null
                     ui.isSellerProfile = false
                     switchToBuyerMode()
-                    Toast.makeText(self, msg, Toast.LENGTH_LONG).show()
+                    self.showTopNotif(msg, long = true)
                 } else {
-                    Toast.makeText(self, msg, Toast.LENGTH_LONG).show()
+                    self.showTopNotif(msg, long = true)
                     doLogout()
                 }
             } catch (t: Throwable) {

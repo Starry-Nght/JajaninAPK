@@ -11,21 +11,24 @@ import com.jajanin.app.core.constants.STATUS_PENDING
 import com.jajanin.app.core.constants.STATUS_PREPARING
 import com.jajanin.app.core.constants.STATUS_PROCESSING_LEGACY
 import com.jajanin.app.core.constants.STATUS_READY
+import com.jajanin.app.core.ui.components.UiGrid
+import com.jajanin.app.core.ui.components.drawUnifiedStatusBadgeAt
+import com.jajanin.app.core.ui.components.unifiedStatusStyle
 
 internal fun paymentLabel(status: String): Pair<String, Int> = when (status.lowercase()) {
-    "paid" -> "Lunas" to Color.rgb(31, 158, 95)
-    "waiting_verification" -> "Verifikasi bukti" to Color.rgb(183, 116, 0)
-    "rejected" -> "Bukti ditolak" to Color.rgb(206, 60, 60)
-    else -> "Belum bayar" to Color.rgb(112, 120, 137)
+    "paid" -> "Lunas" to Color.rgb(22, 163, 74)
+    "waiting_verification" -> "Verifikasi" to Color.rgb(217, 119, 6)
+    "rejected" -> "Pembayaran ditolak" to Color.rgb(214, 48, 48)
+    else -> "Belum bayar" to Color.rgb(217, 119, 6)
 }
 
 internal fun statusLabel(status: String): Pair<String, Int> = when (status.lowercase()) {
-    STATUS_PENDING -> "Menunggu" to Color.rgb(183, 116, 0)
+    STATUS_PENDING -> "Menunggu" to Color.rgb(217, 119, 6)
     STATUS_CONFIRMED -> "Dikonfirmasi" to Color.rgb(0, 99, 214)
     STATUS_PREPARING, STATUS_PROCESSING_LEGACY -> "Disiapkan" to Color.rgb(0, 99, 214)
-    STATUS_READY -> "Siap diambil" to Color.rgb(31, 158, 95)
-    STATUS_COMPLETED -> "Selesai" to Color.rgb(31, 158, 95)
-    STATUS_CANCELLED -> "Dibatalkan" to Color.rgb(206, 60, 60)
+    STATUS_READY -> "Siap diambil" to Color.rgb(22, 163, 74)
+    STATUS_COMPLETED -> "Selesai" to Color.rgb(22, 163, 74)
+    STATUS_CANCELLED -> "Dibatalkan" to Color.rgb(214, 48, 48)
     else -> status to Color.rgb(112, 120, 137)
 }
 
@@ -43,16 +46,30 @@ internal fun isTerminalStatus(status: String): Boolean {
 }
 
 internal fun statusPill(c: Canvas, kit: DrawKit, label: String, color: Int, left: Float, top: Float) {
-    val w = kit.measure(label, 10f, true) + 22f
-    val r = RectF(left, top, left + w, top + 26f)
-    val bg = when (color) {
-        Color.rgb(31, 158, 95) -> kit.successSoft
-        Color.rgb(206, 60, 60) -> Color.rgb(251, 235, 235)
-        Color.rgb(183, 116, 0) -> kit.warnBox
-        else -> kit.tint
+    val mappedStatus = when (label.lowercase()) {
+        "menunggu", "pending" -> STATUS_PENDING
+        "dikonfirmasi", "confirmed" -> STATUS_CONFIRMED
+        "disiapkan", "preparing" -> STATUS_PREPARING
+        "siap diambil", "siap", "ready" -> STATUS_READY
+        "selesai", "completed" -> STATUS_COMPLETED
+        "dibatalkan", "cancelled" -> STATUS_CANCELLED
+        else -> null
     }
-    kit.rounded(c, r, bg, 13f)
-    kit.centerText(c, label, r, 10f, color, true)
+    if (mappedStatus != null) {
+        drawUnifiedStatusBadgeAt(c, kit, mappedStatus, left, top, height = 26f)
+        return
+    }
+    val w = kit.measure(label, UiGrid.TEXT_LABEL, true) + 22f
+    val r = RectF(left, top, left + w, top + 26f)
+    val style = unifiedStatusStyle(kit, "")
+    val bg = when {
+        color == kit.success -> kit.successSoft
+        color == kit.danger -> kit.dangerBorder
+        color == kit.star -> kit.warnBox
+        else -> style.softBg
+    }
+    kit.rounded(c, r, bg, UiGrid.PILL_RADIUS)
+    kit.centerText(c, label, r, UiGrid.TEXT_LABEL, color, true)
 }
 
 internal fun JajaninView.adminActionableCount(): Int = adminOrders.count { order ->

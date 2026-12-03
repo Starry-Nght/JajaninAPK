@@ -27,9 +27,11 @@ internal fun JajaninView.drawHelp(c: Canvas, w: Float, h: Float) {
         c, w, h,
         listOf(
             "Jika ada masalah dengan akun anda" to kit.ink,
+            "dan ingin mengajukan diri sebagai penjual" to kit.ink,
             "silahkan hubungi nomor ini:" to kit.ink,
             "082329650282 (Athala DEV)" to kit.blue,
             "Instagram: athalamahogra" to kit.blue,
+            "github: Starry-Nght" to kit.blue,
         ),
     )
     contentHeight = 0f
@@ -42,7 +44,7 @@ internal fun JajaninView.drawAbout(c: Canvas, w: Float, h: Float) {
         c, w, h,
         listOf(
             "Apk sedang dalam kondisi BETA" to kit.ink,
-            "belum optimal sepenuhnya." to kit.muted,
+            "belum optimal sepenuhnya." to kit.muted
         ),
     )
     contentHeight = 0f

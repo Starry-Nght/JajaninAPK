@@ -4,22 +4,22 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.RectF
 import com.jajanin.app.JajaninView
-import com.jajanin.app.core.ui.GLASS_TOP_OFFSET
 import com.jajanin.app.core.ui.components.AppIcon
 import com.jajanin.app.core.ui.components.StoreVerifiedBadge
+import com.jajanin.app.core.ui.components.UiGrid
+import com.jajanin.app.core.ui.components.drawUnifiedStatusBadgeAt
 import com.jajanin.app.core.ui.drawBottomNav
 import com.jajanin.app.core.ui.drawIcon
 import com.jajanin.app.core.ui.press
 import com.jajanin.app.core.ui.putVisible
 import com.jajanin.app.core.util.formatRupiah
-import com.jajanin.app.core.util.statusLabelShort
 import com.jajanin.app.data.model.ConversationSummary
 import com.jajanin.app.data.model.formatChatPreviewBody
 import com.jajanin.app.data.repository.SupabaseRepository
 import com.jajanin.app.feature.seller.dashboard.drawAdminNav
 
-private const val HEADER_H = 60f
-private const val NAV_HEIGHT = 82f
+private const val HEADER_H = UiGrid.HEADER_H
+private const val NAV_HEIGHT = UiGrid.NAV_CLEAR
 
 internal fun JajaninView.drawChatList(c: Canvas, w: Float, h: Float) {
     c.drawColor(kit.bg)
@@ -33,14 +33,14 @@ internal fun JajaninView.drawChatList(c: Canvas, w: Float, h: Float) {
     val bodySave = c.save()
     c.clipRect(0f, HEADER_H, w, h)
 
-    var y = 72f + off
+    var y = HEADER_H + 12f + off
 
-    // 1. Deduplikasi berdasarkan id percakapan & Filter Chips ("Semua", "Belum Dibaca", "Pesanan")
+    // 1. Filter Chips ("Semua", "Belum Dibaca", "Pesanan")
     val unifiedConversations = chatConversations.distinctBy { it.id }
     val filters = listOf("Semua", "Belum Dibaca", "Pesanan")
     val activeFilter = if (chatListFilter in filters) chatListFilter else "Semua"
 
-    var chipX = 20f
+    var chipX = UiGrid.PAD
     filters.forEach { filter ->
         val count = when (filter) {
             "Belum Dibaca" -> unifiedConversations.count { it.unreadCount > 0 }
@@ -48,22 +48,33 @@ internal fun JajaninView.drawChatList(c: Canvas, w: Float, h: Float) {
             else -> unifiedConversations.size
         }
         val label = if (count > 0) "$filter ($count)" else filter
-        val chipW = kit.measure(label, 10f, true) + 18f
-        if (chipX > 20f && chipX + chipW > 370f) {
-            chipX = 20f
-            y += 30f
+        val chipW = kit.measure(label, UiGrid.TEXT_LABEL, true) + 20f
+        if (chipX > UiGrid.PAD && chipX + chipW > UiGrid.RIGHT) {
+            chipX = UiGrid.PAD
+            y += 38f
         }
-        val chipRect = RectF(chipX, y, chipX + chipW, y + 26f)
+        val chipRect = RectF(chipX, y, chipX + chipW, y + 32f)
         val isSel = activeFilter == filter
         if (visible(chipRect.top, chipRect.bottom)) {
-            kit.rounded(c, chipRect, if (isSel) kit.blue else kit.card, 6f, if (isSel) null else kit.border)
-            kit.centerText(c, label, chipRect, 10f, if (isSel) Color.WHITE else kit.muted, true)
-            bounds.putVisible("chatFilter:$filter", chipRect, HEADER_H, bottomClip)
-            press(c, "chatFilter:$filter", chipRect, 6f)
+            kit.rounded(
+                c,
+                chipRect,
+                if (isSel) kit.blue else kit.card,
+                UiGrid.PILL_RADIUS,
+                if (isSel) null else kit.border,
+            )
+            kit.centerText(c, label, chipRect, UiGrid.TEXT_LABEL, if (isSel) Color.WHITE else kit.muted, true)
+            bounds.putVisible(
+                "chatFilter:$filter",
+                RectF(chipRect.left, chipRect.top - 8f, chipRect.right, chipRect.bottom + 8f),
+                HEADER_H,
+                bottomClip,
+            )
+            press(c, "chatFilter:$filter", chipRect, UiGrid.PILL_RADIUS)
         }
-        chipX += chipW + 6f
+        chipX += chipW + 8f
     }
-    y += 36f
+    y += 42f
 
     val filtered = unifiedConversations.filter { convo ->
         when (activeFilter) {
@@ -75,24 +86,24 @@ internal fun JajaninView.drawChatList(c: Canvas, w: Float, h: Float) {
 
     when {
         chatListLoading && chatConversations.isEmpty() -> {
-            kit.centerText(c, "Memuat daftar percakapan...", RectF(24f, 240f, 366f, 290f), 13f, kit.muted)
+            kit.centerText(c, "Memuat daftar percakapan...", RectF(24f, 240f, 366f, 290f), UiGrid.TEXT_BODY, kit.muted)
             contentHeight = 0f
         }
         chatListError != null && chatConversations.isEmpty() -> {
-            kit.centerText(c, "Gagal memuat percakapan", RectF(24f, 224f, 366f, 258f), 14f, kit.danger, true)
-            kit.centerText(c, (chatListError ?: "").take(64), RectF(24f, 256f, 366f, 286f), 11f, kit.muted)
-            val retry = RectF(125f, 300f, 265f, 338f)
-            kit.rounded(c, retry, kit.blue, 8f)
-            kit.centerText(c, "Coba Lagi", retry, 12.5f, Color.WHITE, true)
+            kit.centerText(c, "Gagal memuat percakapan", RectF(24f, 224f, 366f, 258f), UiGrid.TEXT_SUBTITLE, kit.danger, true)
+            kit.centerText(c, (chatListError ?: "").take(64), RectF(24f, 256f, 366f, 286f), UiGrid.TEXT_LABEL, kit.muted)
+            val retry = RectF(120f, 300f, 270f, 348f)
+            kit.rounded(c, retry, kit.blue, UiGrid.BTN_RADIUS)
+            kit.centerText(c, "Coba Lagi", retry, UiGrid.TEXT_BODY, Color.WHITE, true)
             bounds.putVisible("chatRetry", retry, HEADER_H, bottomClip)
-            press(c, "chatRetry", retry, 8f)
+            press(c, "chatRetry", retry, UiGrid.BTN_RADIUS)
             contentHeight = 0f
         }
         filtered.isEmpty() -> {
-            val emptyCard = RectF(24f, y + 28f, 366f, y + 168f)
+            val emptyCard = RectF(UiGrid.PAD, y + 24f, UiGrid.RIGHT, y + 174f)
             if (visible(emptyCard.top, emptyCard.bottom)) {
-                kit.rounded(c, emptyCard, kit.card, 12f, kit.border)
-                val iconCircle = RectF(173f, emptyCard.top + 18f, 217f, emptyCard.top + 62f)
+                kit.rounded(c, emptyCard, kit.card, UiGrid.CARD_RADIUS, kit.border)
+                val iconCircle = RectF(173f, emptyCard.top + 20f, 217f, emptyCard.top + 64f)
                 kit.rounded(c, iconCircle, kit.tint, 22f)
                 drawIcon(c, "chat", iconCircle.centerX(), iconCircle.centerY(), 20f, kit.blue)
                 val emptyTitle = if (activeFilter == "Semua") {
@@ -100,13 +111,22 @@ internal fun JajaninView.drawChatList(c: Canvas, w: Float, h: Float) {
                 } else {
                     "Tidak ada chat di kategori '$activeFilter'"
                 }
-                kit.centerText(c, emptyTitle, RectF(36f, emptyCard.top + 72f, 354f, emptyCard.top + 96f), 13.5f, kit.ink, true)
+                kit.centerText(c, emptyTitle, RectF(32f, emptyCard.top + 74f, 358f, emptyCard.top + 98f), UiGrid.TEXT_BODY, kit.ink, true)
                 val emptyHint = if (viewerIsSeller) {
                     "Pertanyaan produk & chat pesanan dari pembeli akan muncul di sini."
                 } else {
                     "Ketuk 'Tanya Penjual' di detail produk atau 'Chat Penjual' di pesananmu."
                 }
-                kit.centerText(c, emptyHint, RectF(32f, emptyCard.top + 98f, 358f, emptyCard.top + 132f), 10.5f, kit.muted)
+                val hintLines = kit.wrap(emptyHint, 310f, UiGrid.TEXT_LABEL, maxLines = 2)
+                hintLines.forEachIndexed { idx, line ->
+                    kit.centerText(
+                        c,
+                        line,
+                        RectF(32f, emptyCard.top + 102f + idx * 18f, 358f, emptyCard.top + 122f + idx * 18f),
+                        UiGrid.TEXT_LABEL,
+                        kit.muted,
+                    )
+                }
             }
             contentHeight = 0f
         }
@@ -117,46 +137,46 @@ internal fun JajaninView.drawChatList(c: Canvas, w: Float, h: Float) {
             }
 
             if (chatHasMore && activeFilter == "Semua") {
-                val moreBtn = RectF(95f, y + 4f, 295f, y + 38f)
+                val moreBtn = RectF(95f, y + 4f, 295f, y + 48f)
                 if (visible(moreBtn.top, moreBtn.bottom)) {
-                    kit.rounded(c, moreBtn, kit.card, 8f, kit.border)
+                    kit.rounded(c, moreBtn, kit.card, UiGrid.BTN_RADIUS, kit.border)
                     val moreText = if (chatLoadingMore) "Memuat..." else "Muat percakapan lama"
-                    kit.centerText(c, moreText, moreBtn, 11.5f, kit.blue, true)
+                    kit.centerText(c, moreText, moreBtn, UiGrid.TEXT_LABEL, kit.blue, true)
                     if (!chatLoadingMore) {
                         bounds.putVisible("chatLoadMore", moreBtn, HEADER_H, bottomClip)
-                        press(c, "chatLoadMore", moreBtn, 8f)
+                        press(c, "chatLoadMore", moreBtn, UiGrid.BTN_RADIUS)
                     }
                 }
-                y += 48f
+                y += 56f
             }
-            contentHeight = (y - off) + GLASS_TOP_OFFSET + 20f
+            contentHeight = (y - off) + NAV_HEIGHT
         }
     }
 
     c.restoreToCount(bodySave)
 
-    // Fixed Top Header
+    // Header Tetap
     c.save()
     c.translate(-slideX, 0f)
     kit.rect(c, -100f, 0f, 490f, HEADER_H, kit.bg)
     val headerTitle = if (viewerIsSeller) "Chat Pembeli" else "Chat Penjual"
-    kit.text(c, headerTitle, 20f, 38f, 19f, kit.ink, true)
+    kit.text(c, headerTitle, UiGrid.PAD, 38f, UiGrid.TEXT_TITLE, kit.ink, true)
 
     if (unreadChatTotal > 0) {
-        val badgeText = "$unreadChatTotal belum dibaca"
-        val bw = kit.measure(badgeText, 9.5f, true) + 16f
-        val titleW = kit.measure(headerTitle, 19f, true)
-        val pill = RectF(28f + titleW, 21f, 28f + titleW + bw, 41f)
-        kit.rounded(c, pill, kit.tint, 10f)
-        kit.centerText(c, badgeText, pill, 9.5f, kit.blue, true)
+        val badgeText = "$unreadChatTotal baru"
+        val bw = kit.measure(badgeText, UiGrid.TEXT_LABEL, true) + 18f
+        val titleW = kit.measure(headerTitle, UiGrid.TEXT_TITLE, true)
+        val pill = RectF(UiGrid.PAD + titleW + 10f, 19f, UiGrid.PAD + titleW + 10f + bw, 43f)
+        kit.rounded(c, pill, kit.tint, UiGrid.PILL_RADIUS)
+        kit.centerText(c, badgeText, pill, UiGrid.TEXT_LABEL, kit.blue, true)
     }
 
-    val refreshRect = RectF(336f, 14f, 372f, 50f)
-    drawIcon(c, "refresh", refreshRect.centerX(), refreshRect.centerY(), 16f, kit.ink)
+    val refreshRect = RectF(326f, 6f, UiGrid.RIGHT, 54f)
+    drawIcon(c, "refresh", refreshRect.centerX(), refreshRect.centerY(), 18f, kit.ink)
     bounds["chatRefresh"] = refreshRect
     press(c, "chatRefresh", refreshRect, 8f)
 
-    kit.line(c, 20f, HEADER_H, 370f, HEADER_H, kit.divider)
+    kit.line(c, UiGrid.PAD, HEADER_H, UiGrid.RIGHT, HEADER_H, kit.divider)
     c.restore()
 
     if (viewerIsSeller) {
@@ -175,8 +195,8 @@ private fun JajaninView.drawConversationItem(
     visible: (Float, Float) -> Boolean,
     bottomClip: Float,
 ): Float {
-    val cardH = 88f
-    val card = RectF(20f, top, 370f, top + cardH)
+    val cardH = 104f
+    val card = RectF(UiGrid.PAD, top, UiGrid.RIGHT, top + cardH)
     val hasUnread = convo.unreadCount > 0
     val isOnline = convo.counterpartyId.isNotBlank() && convo.counterpartyId in onlineUserIds
     val isSellerInConvo = if (myUid.isNotBlank() && convo.sellerId.isNotBlank()) convo.sellerId == myUid else viewerIsSeller
@@ -186,16 +206,16 @@ private fun JajaninView.drawConversationItem(
             c,
             card,
             kit.card,
-            10f,
+            UiGrid.CARD_RADIUS,
             if (hasUnread) kit.blue else kit.border,
         )
         if (hasUnread) {
-            kit.rect(c, 20f, top + 10f, 23.5f, top + cardH - 10f, kit.blue)
+            kit.rounded(c, RectF(card.left, top + 10f, card.left + 4f, top + cardH - 10f), kit.blue, 2f)
         }
 
-        // Avatar + Online Dot
-        val av = RectF(32f, top + 16f, 74f, top + 58f)
-        kit.rounded(c, av, kit.tint, 11f)
+        // Avatar + Indikator Online
+        val av = RectF(30f, top + 16f, 74f, top + 60f)
+        kit.rounded(c, av, kit.tint, 12f)
         val title = convo.displayTitle(isSellerInConvo)
         val initial = title.trim().firstOrNull { it.isLetterOrDigit() }?.uppercaseChar()?.toString() ?: "J"
         kit.centerText(c, initial, av, 16f, kit.blue, true)
@@ -209,10 +229,10 @@ private fun JajaninView.drawConversationItem(
             )
         }
 
-        // Row 1: Counterparty Title (+ Verified / Dev badge) + Time Label
+        // Baris 1: Nama Pembeli (untuk penjual) / Nama Warung (untuk pembeli) + Waktu
         val timeText = convo.timeLabel
-        val timeW = kit.measure(timeText, 10f, hasUnread)
-        val titleMaxW = (356f - 86f - timeW - 10f).coerceAtLeast(110f)
+        val timeW = kit.measure(timeText, UiGrid.TEXT_LABEL, hasUnread)
+        val titleMaxW = (360f - 84f - timeW - 8f).coerceAtLeast(110f)
         val peerStallId = if (!isSellerInConvo) convo.stallId.orEmpty() else ""
         val peerStoreVerified = peerStallId.isNotBlank() && storeDirectoryById[peerStallId]?.isVerified == true
         val peerIsDev = StoreVerifiedBadge.isDevIdentity(
@@ -226,10 +246,10 @@ private fun JajaninView.drawConversationItem(
             c = c,
             storeName = title,
             isVerified = peerStoreVerified || peerIsDev,
-            x = 86f,
-            baselineY = top + 27f,
+            x = 84f,
+            baselineY = top + 28f,
             maxTotalWidth = titleMaxW,
-            textSize = 13.5f,
+            textSize = UiGrid.TEXT_BODY,
             textColor = kit.ink,
             bold = true,
             isDev = peerIsDev,
@@ -239,80 +259,109 @@ private fun JajaninView.drawConversationItem(
         kit.textRight(
             c,
             timeText,
-            356f,
-            top + 26f,
+            360f,
+            top + 27f,
             timeW + 8f,
-            10f,
+            UiGrid.TEXT_LABEL,
             if (hasUnread) kit.blue else kit.muted,
             hasUnread,
         )
 
-        // Row 2: Order or Product Context Pill
+        // Baris 2: Nomor Pesanan + Lencana Status Bahasa Indonesia berwarna konsisten
         val orderCtx = convo.orderContext
         val prodCtx = convo.productContext
-        val (ctxLabel, ctxBg, ctxFg) = when {
-            orderCtx != null -> {
-                val stShort = statusLabelShort(orderCtx.status)
-                val summary = orderCtx.itemsSummary.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
-                Triple("Pesanan #${orderCtx.pickupCode} ($stShort)$summary", kit.tint, kit.blue)
-            }
-            prodCtx != null -> {
-                val statusPrefix = when {
-                    prodCtx.deleted -> "Produk dihapus: "
-                    !prodCtx.available -> "Stok habis: "
-                    else -> "Tanya Produk: "
-                }
-                val priceSuffix = if (prodCtx.priceIdr > 0) " · ${formatRupiah(prodCtx.priceIdr)}" else ""
-                val fg = if (prodCtx.deleted || !prodCtx.available) kit.danger else kit.blue
-                val bg = if (prodCtx.deleted || !prodCtx.available) kit.dangerBorder else kit.tint
-                Triple("$statusPrefix${prodCtx.name}$priceSuffix", bg, fg)
-            }
-            else -> Triple(convo.displaySubtitle(isSellerInConvo), kit.tint, kit.muted)
-        }
-        val pillMaxW = 262f
-        val clippedCtx = ctxLabel.take(44)
-        val pillW = (kit.measure(clippedCtx, 9.5f, true) + 12f).coerceAtMost(pillMaxW)
-        val ctxRect = RectF(86f, top + 34f, 86f + pillW, top + 51f)
-        kit.rounded(c, ctxRect, ctxBg, 4.5f)
-        kit.textEllipsized(c, ctxLabel, ctxRect.left + 6f, ctxRect.top + 12f, pillW - 12f, 9.5f, ctxFg, true)
+        if (orderCtx != null) {
+            val codeText = "#${orderCtx.pickupCode}"
+            val codeW = kit.measure(codeText, UiGrid.TEXT_LABEL, true) + 14f
+            val codeRect = RectF(84f, top + 38f, 84f + codeW, top + 60f)
+            kit.rounded(c, codeRect, kit.tint, 6f)
+            kit.centerText(c, codeText, codeRect, UiGrid.TEXT_LABEL, kit.blue, true)
 
-        // Row 3: Last Message Preview + Read Receipt Vector Icon + Unread Counter Badge
-        val rawPreview = formatChatPreviewBody(convo.lastMessageBody, convo.lastMessageType)
+            val stBadge = drawUnifiedStatusBadgeAt(
+                c = c,
+                kit = kit,
+                status = orderCtx.status,
+                left = codeRect.right + 6f,
+                top = top + 38f,
+                height = 22f,
+            )
+            val summaryText = orderCtx.itemsSummary.takeIf { it.isNotBlank() }.orEmpty()
+            if (summaryText.isNotBlank() && 360f - stBadge.right > 56f) {
+                kit.textEllipsized(
+                    c,
+                    summaryText,
+                    stBadge.right + 6f,
+                    top + 53f,
+                    360f - stBadge.right - 6f,
+                    UiGrid.TEXT_LABEL,
+                    kit.muted,
+                )
+            }
+        } else if (prodCtx != null) {
+            val statusPrefix = when {
+                prodCtx.deleted -> "Produk dihapus: "
+                !prodCtx.available -> "Stok habis: "
+                else -> "Tanya Produk: "
+            }
+            val priceSuffix = if (prodCtx.priceIdr > 0) " · ${formatRupiah(prodCtx.priceIdr)}" else ""
+            val fg = if (prodCtx.deleted || !prodCtx.available) kit.danger else kit.blue
+            val bg = if (prodCtx.deleted || !prodCtx.available) kit.dangerBorder else kit.tint
+            val label = "$statusPrefix${prodCtx.name}$priceSuffix"
+            val pillW = (kit.measure(label.take(34), UiGrid.TEXT_LABEL, true) + 14f).coerceAtMost(276f)
+            val ctxRect = RectF(84f, top + 38f, 84f + pillW, top + 60f)
+            kit.rounded(c, ctxRect, bg, 6f)
+            kit.textEllipsized(c, label, ctxRect.left + 7f, ctxRect.top + 15f, pillW - 14f, UiGrid.TEXT_LABEL, fg, true)
+        } else {
+            kit.textEllipsized(c, convo.displaySubtitle(isSellerInConvo), 84f, top + 53f, 276f, UiGrid.TEXT_LABEL, kit.muted)
+        }
+
+        // Baris 3: Pratinjau pesan terakhir (sembunyikan pesan terima kasih lawas jika pesanan dibatalkan/belum dibayar)
+        var rawPreview = formatChatPreviewBody(convo.lastMessageBody, convo.lastMessageType)
+        if (orderCtx != null && rawPreview.contains("terima kasih atas pembelian", ignoreCase = true)) {
+            val stLow = orderCtx.status.lowercase()
+            val matchedAdmin = adminOrders.firstOrNull { it.id == orderCtx.id }
+            val matchedBuyer = myOrders.firstOrNull { it.id == orderCtx.id }
+            val paySt = (matchedAdmin?.paymentStatus ?: matchedBuyer?.paymentStatus).orEmpty().lowercase()
+            val isUnpaidOrCancelled = stLow == "cancelled" || (paySt.isNotBlank() && paySt != "paid") || (paySt.isBlank() && stLow == "pending")
+            if (isUnpaidOrCancelled) {
+                rawPreview = "Ringkasan pesanan #${orderCtx.pickupCode}"
+            }
+        }
         val sentByMe = rawPreview.isNotEmpty() && convo.lastMessageSenderId == myUid
-        var previewStartX = 86f
+        var previewStartX = 84f
         if (sentByMe) {
             val iconKey = if (convo.lastMessageIsRead) "checkDouble" else "check"
             val iconClr = if (convo.lastMessageIsRead) kit.blue else kit.muted
-            AppIcon.draw(c, iconKey, 92.5f, top + 67f, 13f, iconClr)
-            previewStartX = 103f
+            AppIcon.draw(c, iconKey, 90f, top + 82f, 14f, iconClr)
+            previewStartX = 102f
         }
         val previewText = when {
             rawPreview.isEmpty() -> "Belum ada pesan · Ketuk untuk mulai chat"
             sentByMe -> "Anda: $rawPreview"
             else -> rawPreview
         }
-        val previewMaxW = (if (hasUnread) 318f else 352f) - previewStartX
+        val previewMaxW = (if (hasUnread) 320f else 358f) - previewStartX
         kit.textEllipsized(
             c,
             previewText,
             previewStartX,
-            top + 71f,
+            top + 86f,
             previewMaxW,
-            11.5f,
+            UiGrid.TEXT_LABEL,
             if (hasUnread) kit.ink else kit.muted,
             hasUnread,
         )
 
         if (hasUnread) {
             val badgeLabel = if (convo.unreadCount > 99) "99+" else convo.unreadCount.toString()
-            val bw = (kit.measure(badgeLabel, 9.5f, true) + 12f).coerceAtLeast(20f)
-            val badgeRect = RectF(356f - bw, top + 56f, 356f, top + 76f)
-            kit.rounded(c, badgeRect, kit.blue, 10f)
-            kit.centerText(c, badgeLabel, badgeRect, 9.5f, Color.WHITE, true)
+            val bw = (kit.measure(badgeLabel, UiGrid.TEXT_LABEL, true) + 12f).coerceAtLeast(22f)
+            val badgeRect = RectF(360f - bw, top + 70f, 360f, top + 92f)
+            kit.rounded(c, badgeRect, kit.blue, 11f)
+            kit.centerText(c, badgeLabel, badgeRect, UiGrid.TEXT_LABEL, Color.WHITE, true)
         }
 
         bounds.putVisible("chatConvo:${convo.id}", card, HEADER_H, bottomClip)
-        press(c, "chatConvo:${convo.id}", card, 10f)
+        press(c, "chatConvo:${convo.id}", card, UiGrid.CARD_RADIUS)
     }
 
     return top + cardH

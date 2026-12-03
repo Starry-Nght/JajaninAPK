@@ -508,6 +508,7 @@ internal class JajaninGlassTabBar(context: Context) : FrameLayout(context) {
                 private var canceled = false
                 override fun onAnimationCancel(animation: Animator) {
                     canceled = true
+
                 }
 
                 override fun onAnimationEnd(animation: Animator) {
