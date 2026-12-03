@@ -7,7 +7,6 @@ import com.jajanin.app.core.constants.STATUS_PENDING
 import com.jajanin.app.core.constants.STATUS_PREPARING
 import com.jajanin.app.core.constants.STATUS_READY
 import com.jajanin.app.core.ui.ResponsiveLayout
-import com.jajanin.app.core.ui.components.UiGrid
 import com.jajanin.app.data.repository.AdminOrder
 import com.jajanin.app.data.repository.buyerCanCancelOrder
 import com.jajanin.app.data.repository.buyerCanPayOrder
@@ -290,25 +289,15 @@ class OrderCancellationAndUiPolicyTest {
     }
 
     @Test
-    fun compactPhoneLayoutAndUiGridInvariants_fitWithoutOverflowOrClipping() {
-        // 320dp & 360dp compact phone checks
+    fun compactPhoneLayoutInvariants_fitWithoutOverflowOrClipping() {
         val phone320 = ResponsiveLayout.computeAdaptiveViewport(safeWidthPx = 640, safeHeightPx = 1040, density = 2.0f)
         val phone360 = ResponsiveLayout.computeAdaptiveViewport(safeWidthPx = 720, safeHeightPx = 1136, density = 2.0f)
 
         assertFalse(phone320.isCenteredColumn)
         assertFalse(phone360.isCenteredColumn)
-        assertEquals(390f, UiGrid.PAD + UiGrid.WIDTH + (390f - UiGrid.RIGHT), 0.001f)
-        assertEquals(16f, UiGrid.PAD, 0.001f)
-        assertTrue(UiGrid.TOUCH_H >= 48f)
-        assertTrue(UiGrid.TEXT_BODY >= 14f)
-        assertTrue(UiGrid.TEXT_LABEL >= 12f)
-        assertTrue(UiGrid.NAV_CLEAR >= 80f)
+        assertTrue(phone320.virtualHeight >= 520f)
+        assertTrue(phone360.virtualHeight >= 520f)
 
-        // Verify all key screens leave generous vertical room above floating bottom nav on compact phones
-        assertTrue(phone320.virtualHeight - UiGrid.HEADER_H - UiGrid.NAV_CLEAR >= 450f)
-        assertTrue(phone360.virtualHeight - UiGrid.HEADER_H - UiGrid.NAV_CLEAR >= 450f)
-
-        // All canonical statuses remain valid
         val canonicalStatuses = listOf(STATUS_PENDING, STATUS_CONFIRMED, STATUS_PREPARING, STATUS_READY, STATUS_COMPLETED, STATUS_CANCELLED)
         assertEquals(6, canonicalStatuses.distinct().size)
     }

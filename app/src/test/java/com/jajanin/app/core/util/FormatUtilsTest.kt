@@ -35,16 +35,16 @@ class FormatUtilsTest {
 
     @Test
     fun statusLabelShort_mapsAllKnownCaseInsensitiveAndUnknown() {
-        assertEquals("Menunggu", statusLabelShort("pending"))
-        assertEquals("Menunggu", statusLabelShort("PENDING"))
-        assertEquals("Dikonfirmasi", statusLabelShort("confirmed"))
-        assertEquals("Dikonfirmasi", statusLabelShort("Confirmed"))
-        assertEquals("Disiapkan", statusLabelShort("preparing"))
-        assertEquals("Disiapkan", statusLabelShort("processing"))
-        assertEquals("Disiapkan", statusLabelShort("PROCESSING"))
-        assertEquals("Siap diambil", statusLabelShort("ready"))
-        assertEquals("Selesai", statusLabelShort("completed"))
-        assertEquals("Dibatalkan", statusLabelShort("cancelled"))
+        assertEquals("Pending", statusLabelShort("pending"))
+        assertEquals("Pending", statusLabelShort("PENDING"))
+        assertEquals("Confirmed", statusLabelShort("confirmed"))
+        assertEquals("Confirmed", statusLabelShort("Confirmed"))
+        assertEquals("Preparing", statusLabelShort("preparing"))
+        assertEquals("Preparing", statusLabelShort("processing"))
+        assertEquals("Preparing", statusLabelShort("PROCESSING"))
+        assertEquals("Ready", statusLabelShort("ready"))
+        assertEquals("Completed", statusLabelShort("completed"))
+        assertEquals("Cancelled", statusLabelShort("cancelled"))
         assertEquals("custom_state", statusLabelShort("custom_state"))
         assertEquals("", statusLabelShort(""))
     }

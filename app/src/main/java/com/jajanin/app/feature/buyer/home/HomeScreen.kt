@@ -8,16 +8,14 @@ import com.jajanin.app.core.navigation.Screen
 import com.jajanin.app.core.ui.components.AppIcon
 import com.jajanin.app.core.ui.components.InlineSearchOverlay
 import com.jajanin.app.core.ui.components.StoreVerifiedBadge
-import com.jajanin.app.core.ui.components.UiGrid
-import com.jajanin.app.core.ui.components.drawOrderCardSurface
 import com.jajanin.app.core.ui.components.drawTrailingActionWithArrow
-import com.jajanin.app.core.ui.components.drawUnifiedStatusBadge
 import com.jajanin.app.core.ui.drawBottomNav
 import com.jajanin.app.core.ui.drawIcon
 import com.jajanin.app.core.ui.drawProductImage
 import com.jajanin.app.core.ui.isTerminalStatus
 import com.jajanin.app.core.ui.press
 import com.jajanin.app.core.ui.putVisible
+import com.jajanin.app.core.ui.statusLabel
 import com.jajanin.app.core.util.formatRupiah
 import com.jajanin.app.data.model.ProductRow
 import com.jajanin.app.data.repository.SalesStat
@@ -25,225 +23,226 @@ import com.jajanin.app.feature.buyer.store_discovery.drawHomeStoreDiscoverySecti
 import com.jajanin.app.feature.developer.inboxUnreadCount
 import com.jajanin.app.feature.seller.loadProductImage
 
-private const val HEADER_H = UiGrid.HEADER_H
-private const val NAV_CLEAR = UiGrid.NAV_CLEAR
+private const val NAV_HEIGHT = 82f
+private const val HEADER_H = 60f
 
 internal fun JajaninView.drawHome(c: Canvas, w: Float, h: Float) {
     c.drawColor(kit.bg)
 
     val off = -scroll
-    val bottomClip = if (cart.isNotEmpty()) h - NAV_CLEAR - 56f else h - NAV_CLEAR
+    val bottomClip = if (cart.isNotEmpty()) h - NAV_HEIGHT - 54f else h - NAV_HEIGHT
     fun isVisible(top: Float, bottom: Float): Boolean = bottom >= HEADER_H && top <= bottomClip
 
     val bodySave = c.save()
     c.clipRect(0f, HEADER_H, w, h)
 
-    var y = HEADER_H + UiGrid.GAP_SM + 4f + off
+    var y = 72f + off
 
-    // 1. Minimal Status Bar
+    // 1. Minimal Inline Status Row (No Box)
     val suspended = myAccountStatus == "suspended"
     if (isVisible(y, y + 20f)) {
         val dotColor = if (suspended) kit.danger else kit.success
-        kit.rounded(c, RectF(UiGrid.PAD, y + 5f, UiGrid.PAD + 7f, y + 12f), dotColor, 3.5f)
-        kit.text(c, "${serverClockLabel()} WIB · Buka", UiGrid.PAD + 13f, y + 13f, UiGrid.TEXT_LABEL, kit.muted, true)
+        kit.rounded(c, RectF(20f, y + 5f, 26f, y + 11f), dotColor, 3f)
+        kit.text(c, "${serverClockLabel()} · live", 32f, y + 12f, 11f, kit.muted)
 
-        val rightText = if (suspended) "Akun ditangguhkan" else "Hari Ini & Pre-Order"
+        val rightText = if (suspended) "Akun ditangguhkan" else "Buka · Hari Ini & PO"
         val rightColor = if (suspended) kit.danger else kit.success
-        kit.textRight(c, rightText, UiGrid.RIGHT, y + 13f, 180f, UiGrid.TEXT_LABEL, rightColor, true)
+        kit.textRight(c, rightText, 370f, y + 12f, 180f, 11f, rightColor, true)
     }
     if (currentScreen == Screen.HOME) postInvalidateDelayed(1000)
     y += 24f
 
-    // 2. Active Order Banner (Clear, readable, status-color striped)
+    // 2. Active Order Strip (Left accent bar + hairline, no heavy box)
     val activeOrder = myOrders.firstOrNull { !isTerminalStatus(it.status) }
     if (activeOrder != null) {
-        val bannerRect = RectF(UiGrid.PAD, y, UiGrid.RIGHT, y + 66f)
-        if (isVisible(bannerRect.top, bannerRect.bottom)) {
-            drawOrderCardSurface(c, kit, bannerRect, activeOrder.status)
-            val badgeRect = drawUnifiedStatusBadge(c, kit, activeOrder.status, bannerRect.right - 12f, y + 10f, height = 24f)
-            val codeText = "#${activeOrder.pickupCode}"
-            kit.text(c, codeText, UiGrid.PAD + 14f, y + 26f, UiGrid.TEXT_BODY, kit.blue, true)
-            val codeW = kit.measure(codeText, UiGrid.TEXT_BODY, true)
-            val summaryMaxW = (badgeRect.left - (UiGrid.PAD + 14f + codeW + 8f) - 8f).coerceAtLeast(90f)
+        val stripRect = RectF(20f, y, 370f, y + 48f)
+        if (isVisible(stripRect.top, stripRect.bottom)) {
+            kit.rounded(c, stripRect, kit.tint, 8f)
+            kit.rect(c, 20f, y + 8f, 23.5f, y + 40f, kit.blue)
+            val (stLabel, _) = statusLabel(activeOrder.status)
+            kit.text(c, "#${activeOrder.pickupCode}", 32f, y + 21f, 13f, kit.blue, true)
             kit.textEllipsized(
                 c,
-                activeOrder.itemsSummary.ifBlank { "Pesanan Aktif" },
-                UiGrid.PAD + 14f + codeW + 8f,
-                y + 26f,
-                summaryMaxW,
-                UiGrid.TEXT_BODY,
+                "$stLabel  ·  ${activeOrder.itemsSummary.ifBlank { "Pantau pesanan" }}",
+                32f + kit.measure("#${activeOrder.pickupCode}", 13f, true) + 10f,
+                y + 21f,
+                220f,
+                12f,
                 kit.ink,
-                true,
+                true
             )
-            val remSec = if (com.jajanin.app.data.repository.buyerCanPayOrder(activeOrder)) {
-                com.jajanin.app.data.repository.remainingPaymentSeconds(activeOrder.effectiveDeadlineIso)
-            } else {
-                null
-            }
-            val subHint = if (remSec != null && remSec > 0L) {
-                "Bayar dalam ${com.jajanin.app.data.repository.formatCountdownMmSs(remSec)} · Ketuk untuk detail"
-            } else {
-                "Ketuk untuk melihat detail & status pesanan"
-            }
-            kit.textEllipsized(
-                c,
-                subHint,
-                UiGrid.PAD + 14f,
-                y + 50f,
-                UiGrid.WIDTH - 46f,
-                UiGrid.TEXT_LABEL,
-                if (remSec != null && remSec <= 120L) kit.danger else kit.muted,
-                remSec != null,
-            )
-            drawIcon(c, "chevronRight", bannerRect.right - 18f, y + 48f, 14f, kit.blue)
-            press(c, "orders", bannerRect, UiGrid.CARD_RADIUS)
+            kit.text(c, "Ketuk untuk lihat detail pesanan", 32f, y + 38f, 10.5f, kit.muted)
+            drawIcon(c, "chevronRight", 356f, stripRect.centerY(), 14f, kit.blue)
+            press(c, "orders", stripRect, 8f)
         }
-        bounds.putVisible("orders", bannerRect, topLimit = HEADER_H, bottomLimit = bottomClip)
-        y += 78f
+        bounds.putVisible("orders", stripRect, topLimit = HEADER_H, bottomLimit = bottomClip)
+        y += 58f
     }
 
-    // 3. Inline Search Field + Warung Shortcut
-    val search = RectF(UiGrid.PAD, y, 276f, y + 48f)
-    val storeBtn = RectF(284f, y, UiGrid.RIGHT, y + 48f)
+    // 3. Crisp Inline Search Field + Store Discovery Button (Direct in-box typing, no popup)
+    val search = RectF(20f, y, 290f, y + 42f)
+    val storeBtn = RectF(298f, y, 370f, y + 42f)
     val menuSearchFocused = inlineSearchActiveTarget == InlineSearchOverlay.TARGET_MENU
     if (isVisible(search.top, search.bottom)) {
         val searchActive = menuSearchFocused || query.isNotBlank()
-        kit.rounded(c, search, kit.card, UiGrid.BTN_RADIUS, if (searchActive) kit.blue else kit.border)
-        AppIcon.draw(c, "search", search.left + 18f, search.centerY(), 16f, if (searchActive) kit.blue else kit.muted)
+        kit.rounded(c, search, kit.card, 8f, if (searchActive) kit.blue else kit.border)
+        AppIcon.draw(c, "search", 35f, search.centerY(), 15f, if (searchActive) kit.blue else kit.muted)
         if (menuSearchFocused) {
             setInlineSearchFieldBounds(
-                left = search.left + 34f,
+                left = 52f,
                 top = search.top,
-                right = if (query.isNotBlank()) 240f else 268f,
+                right = if (query.isNotBlank()) 256f else 282f,
                 bottom = search.bottom,
-                textSize = UiGrid.TEXT_BODY,
+                textSize = 13f,
             )
         } else {
             val searchText = if (query.isBlank()) "Cari menu atau minuman..." else query
             kit.textEllipsized(
                 c,
                 searchText,
-                search.left + 36f,
-                search.centerY() + 5f,
-                if (query.isBlank()) 214f else 190f,
-                UiGrid.TEXT_BODY,
+                52f,
+                y + 26f,
+                if (query.isBlank()) 228f else 202f,
+                13f,
                 if (query.isBlank()) kit.muted else kit.ink,
-                query.isNotBlank(),
+                query.isNotBlank()
             )
         }
         if (query.isNotBlank()) {
-            val clearRect = RectF(242f, search.top + 8f, 272f, search.bottom - 8f)
-            AppIcon.draw(c, "close", clearRect.centerX(), clearRect.centerY(), 13f, kit.muted)
+            val clearRect = RectF(258f, y + 7f, 286f, y + 35f)
+            AppIcon.draw(c, "close", clearRect.centerX(), clearRect.centerY(), 12f, kit.muted)
             bounds.putVisible("clearSearch", clearRect, topLimit = HEADER_H, bottomLimit = bottomClip)
         }
 
-        kit.rounded(c, storeBtn, kit.tint, UiGrid.BTN_RADIUS, kit.blue)
-        AppIcon.draw(c, "store", storeBtn.left + 17f, storeBtn.centerY(), 15f, kit.blue)
-        kit.text(c, "Warung", storeBtn.left + 30f, storeBtn.centerY() + 4.5f, 12.5f, kit.blue, true)
-        press(c, "openStoreSearch", storeBtn, UiGrid.BTN_RADIUS)
+        kit.rounded(c, storeBtn, kit.tint, 8f, kit.blue)
+        AppIcon.draw(c, "store", storeBtn.left + 15f, storeBtn.centerY(), 13.5f, kit.blue)
+        kit.text(c, "Warung", storeBtn.left + 26f, y + 26f, 11f, kit.blue, true)
+        press(c, "openStoreSearch", storeBtn, 8f)
     }
-    bounds.putVisible("search", RectF(UiGrid.PAD, y, if (query.isNotBlank()) 240f else 276f, y + 48f), topLimit = HEADER_H, bottomLimit = bottomClip)
+    bounds.putVisible("search", RectF(20f, y, if (query.isNotBlank()) 256f else 290f, y + 42f), topLimit = HEADER_H, bottomLimit = bottomClip)
     bounds.putVisible("openStoreSearch", storeBtn, topLimit = HEADER_H, bottomLimit = bottomClip)
-    y += 60f
+    y += 54f
 
     // 3b. Store Discovery Showcase ("Jelajahi Warung")
     if (activeCategory == "All" && query.isBlank()) {
         y = drawHomeStoreDiscoverySection(c, y, ::isVisible, HEADER_H, bottomClip)
     }
 
-    // 4. "Paling Laris · Penjualan terbanyak"
+    // 4. "Paling Laris · Penjualan terbanyak" (Hanya menu yang benar-benar sudah pernah terjual)
     val rankedTrending = computeTrendingTop3(products, topSellingStats)
     if (rankedTrending.isNotEmpty() && activeCategory == "All" && query.isBlank()) {
-        if (isVisible(y, y + 24f)) {
-            kit.text(c, "Paling Laris", UiGrid.PAD, y + 16f, 16f, kit.ink, true)
-            kit.textRight(c, "Terlaris minggu ini", UiGrid.RIGHT, y + 16f, 160f, UiGrid.TEXT_LABEL, kit.muted)
+        if (isVisible(y, y + 22f)) {
+            kit.text(c, "Paling Laris", 20f, y + 15f, 15f, kit.ink, true)
+            kit.textRight(c, "Penjualan terbanyak", 370f, y + 15f, 150f, 11f, kit.muted)
         }
-        y += 28f
+        y += 24f
 
-        val tileW = (UiGrid.WIDTH - 16f) / 3f
-        val imgH = 88f
-        val tileH = imgH + 74f
+        val tileW = (350f - 20f) / 3f // 3 open tiles across 350f
+        val imgH = 86f
+        val tileH = imgH + 68f
         if (isVisible(y, y + tileH)) {
             rankedTrending.forEachIndexed { idx, (product, stat) ->
-                val left = UiGrid.PAD + idx * (tileW + 8f)
-                val cardRect = RectF(left, y, left + tileW, y + tileH)
-                kit.rounded(c, cardRect, kit.card, UiGrid.CARD_RADIUS, kit.border)
-
-                val imgRect = RectF(left + 4f, y + 4f, left + tileW - 4f, y + 4f + imgH)
+                val left = 20f + idx * (tileW + 10f)
+                val imgRect = RectF(left, y, left + tileW, y + imgH)
                 drawProductImage(c, product, imgRect, 8f)
 
                 val trendInv = catalogInventory[product.id]
                 val trendStoreOpen = product.stallId?.let { storeDirectoryById[it]?.isOpen } ?: true
                 val trendBadge = product.buyerUnavailableBadge(trendInv, trendStoreOpen)
                 if (trendBadge != null) {
-                    kit.rounded(c, imgRect, Color.argb(120, 12, 16, 25), 8f)
-                    val bRect = RectF(imgRect.left + 6f, imgRect.centerY() - 12f, imgRect.right - 6f, imgRect.centerY() + 12f)
-                    kit.rounded(c, bRect, Color.argb(230, 214, 48, 48), 6f)
-                    kit.centerText(c, if (trendBadge == "KUOTA PO HABIS") "PO Habis" else "Habis", bRect, 11f, Color.WHITE, true)
+                    val bRect = RectF(imgRect.left, imgRect.bottom - 18f, imgRect.right, imgRect.bottom)
+                    kit.rounded(c, bRect, Color.argb(215, 220, 38, 38), 6f)
+                    kit.centerText(c, trendBadge, bRect, 8.5f, Color.WHITE, true)
                 }
 
-                val rankRect = RectF(imgRect.left + 4f, imgRect.top + 4f, imgRect.left + 28f, imgRect.top + 22f)
-                kit.rounded(c, rankRect, kit.blue, 5f)
-                kit.centerText(c, "#${idx + 1}", rankRect, 10.5f, Color.WHITE, true)
+                // Crisp architectural rank tag (#1, #2, #3)
+                val rankRect = RectF(left + 5f, y + 5f, left + 27f, y + 21f)
+                kit.rounded(c, rankRect, kit.blue, 4f)
+                kit.centerText(c, "#${idx + 1}", rankRect, 9.5f, Color.WHITE, true)
 
+                // Minimal heart toggle on photo corner
                 val isFav = favoriteIds.contains(product.id)
-                val favRect = RectF(imgRect.right - 26f, imgRect.top + 4f, imgRect.right - 4f, imgRect.top + 26f)
-                kit.rounded(c, favRect, Color.argb(220, 255, 255, 255), 6f)
+                val favRect = RectF(imgRect.right - 25f, imgRect.top + 4f, imgRect.right - 3f, imgRect.top + 26f)
+                kit.rounded(c, favRect, Color.argb(210, 255, 255, 255), 6f)
                 drawIcon(
                     c,
                     if (isFav) "heartFill" else "heart",
                     favRect.centerX(),
                     favRect.centerY(),
-                    12f,
-                    if (isFav) kit.danger else kit.ink,
+                    11.5f,
+                    if (isFav) kit.danger else kit.ink
                 )
 
-                val tx = left + 8f
-                val tw = tileW - 16f
-                kit.textEllipsized(c, product.name, tx, imgRect.bottom + 18f, tw, 12.5f, kit.ink, true)
-                kit.textEllipsized(c, formatRupiah(product.priceIdr), tx, imgRect.bottom + 36f, tw, 12.5f, kit.blue, true)
-                kit.textEllipsized(c, "${stat.totalQty}x terjual", tx, imgRect.bottom + 54f, tw, 11.5f, kit.muted)
+                // Open typography below image (no card box!)
+                kit.textEllipsized(c, product.name, left, y + imgH + 16f, tileW, 12.5f, kit.ink, true)
+                val storeInfo = product.stallId?.let { storeDirectoryById[it] }
+                if (storeInfo != null) {
+                    StoreVerifiedBadge.drawInlineWithStoreName(
+                        view = this,
+                        c = c,
+                        storeName = storeInfo.name,
+                        isVerified = storeInfo.isVerified,
+                        x = left,
+                        baselineY = y + imgH + 31f,
+                        maxTotalWidth = tileW,
+                        textSize = 10f,
+                        textColor = kit.muted,
+                        bold = false,
+                    )
+                } else {
+                    kit.textEllipsized(c, "${stat.totalQty}x terjual", left, y + imgH + 31f, tileW, 10f, kit.muted)
+                }
+                kit.textEllipsized(c, formatRupiah(product.priceIdr), left, y + imgH + 48f, tileW, 12f, kit.blue, true)
+                if (storeInfo != null) {
+                    kit.textEllipsized(c, "${stat.totalQty}x terjual", left, y + imgH + 62f, tileW, 9.5f, kit.muted)
+                }
 
-                bounds.putVisible("item:${product.id}", cardRect, topLimit = HEADER_H, bottomLimit = bottomClip)
+                // Register tile hit BEFORE heart toggle so heart wins back-to-front hit-testing
+                val tileHit = RectF(left, y, left + tileW, y + tileH)
+                bounds.putVisible("item:${product.id}", tileHit, topLimit = HEADER_H, bottomLimit = bottomClip)
                 bounds.putVisible("fav:${product.id}", favRect, topLimit = HEADER_H, bottomLimit = bottomClip)
             }
         }
-        y += tileH + UiGrid.GAP_MD
+        y += tileH + 16f
+        if (isVisible(y - 6f, y)) {
+            kit.line(c, 20f, y - 4f, 370f, y - 4f, kit.divider)
+        }
+        y += 8f
     }
 
-    // 5. Category Underline Tabs
+    // 5. Category Underline Tabs (No boxy chips — clean typographic tabs + 2f blue indicator)
     val categorySpecs = listOf(
         "All" to "Semua",
         "Favorites" to if (favoriteIds.isNotEmpty()) "Favorit (${favoriteIds.size})" else "Favorit",
         "Food" to "Makanan",
-        "Drinks" to "Minuman",
+        "Drinks" to "Minuman"
     )
-    if (isVisible(y, y + 38f)) {
-        kit.line(c, UiGrid.PAD, y + 36f, UiGrid.RIGHT, y + 36f, kit.divider)
-        var tx = UiGrid.PAD
+    if (isVisible(y, y + 34f)) {
+        kit.line(c, 20f, y + 32f, 370f, y + 32f, kit.divider)
+        var tx = 20f
         categorySpecs.forEach { (catKey, catLabel) ->
             val active = activeCategory == catKey
-            val labelW = kit.measure(catLabel, UiGrid.TEXT_BODY, true)
-            val tabRect = RectF(tx, y, tx + labelW + 14f, y + 38f)
+            val labelW = kit.measure(catLabel, 13f, true)
+            val tabRect = RectF(tx, y, tx + labelW + 16f, y + 32f)
             kit.text(
                 c,
                 catLabel,
                 tx,
-                y + 24f,
-                UiGrid.TEXT_BODY,
+                y + 21f,
+                13f,
                 if (active) kit.blue else kit.muted,
-                active,
+                active
             )
             if (active) {
-                kit.rect(c, tx, y + 33.5f, tx + labelW, y + 36.5f, kit.blue)
+                kit.rect(c, tx, y + 30f, tx + labelW, y + 32.5f, kit.blue)
             }
             bounds.putVisible("cat:$catKey", tabRect, topLimit = HEADER_H, bottomLimit = bottomClip)
-            tx += labelW + 22f
+            tx += labelW + 24f
         }
     }
-    y += 48f
+    y += 42f
 
-    // 6. Product Cards List with prominent, fully visible "+ Tambah" button
+    // 6. Filtered Menu Rows (Clean borderless rows with hairline dividers — NO boxes per item)
     val matches = products.filter { product ->
         val categoryMatch = when (activeCategory) {
             "All" -> true
@@ -258,12 +257,12 @@ internal fun JajaninView.drawHome(c: Canvas, w: Float, h: Float) {
 
     when {
         productsLoading && products.isEmpty() -> {
-            kit.centerText(c, "Memuat menu...", RectF(UiGrid.PAD, y + 20f, UiGrid.RIGHT, y + 80f), UiGrid.TEXT_BODY, kit.muted)
-            y += 96f
+            kit.centerText(c, "Memuat menu...", RectF(20f, y + 20f, 370f, y + 80f), 13.5f, kit.muted)
+            y += 90f
         }
         productsError != null && products.isEmpty() -> {
-            kit.centerText(c, "Menu gagal dimuat. Coba lagi sebentar.", RectF(UiGrid.PAD, y + 20f, UiGrid.RIGHT, y + 80f), UiGrid.TEXT_BODY, kit.danger)
-            y += 96f
+            kit.centerText(c, "Menu gagal dimuat. Coba lagi sebentar.", RectF(20f, y + 20f, 370f, y + 80f), 13.5f, kit.danger)
+            y += 90f
         }
         matches.isEmpty() -> {
             val emptyMsg = if (activeCategory == "Favorites") {
@@ -273,56 +272,70 @@ internal fun JajaninView.drawHome(c: Canvas, w: Float, h: Float) {
             } else {
                 "Menu tidak ditemukan."
             }
-            kit.centerText(c, emptyMsg, RectF(UiGrid.PAD, y + 24f, UiGrid.RIGHT, y + 76f), UiGrid.TEXT_BODY, kit.muted)
+            kit.centerText(c, emptyMsg, RectF(20f, y + 24f, 370f, y + 76f), 13f, kit.muted)
             y += 88f
         }
         else -> {
-            val cardH = 132f
-            matches.forEach { product ->
+            val rowH = 122f
+            matches.forEachIndexed { index, product ->
                 val rowTop = y
-                val rowBottom = y + cardH
-                val cardRect = RectF(UiGrid.PAD, rowTop, UiGrid.RIGHT, rowBottom)
+                val rowBottom = y + rowH
                 if (isVisible(rowTop, rowBottom)) {
+                    // Register full-row product detail hitbox first so specific inline controls
+                    // (heart, store link, add/stepper) registered after it always take priority.
+                    bounds.putVisible(
+                        "item:${product.id}",
+                        RectF(20f, rowTop, 370f, rowBottom),
+                        topLimit = HEADER_H,
+                        bottomLimit = bottomClip
+                    )
+
+                    val imgRect = RectF(20f, rowTop + 16f, 98f, rowTop + 94f)
+                    drawProductImage(c, product, imgRect, 8f)
+
                     val rowInv = catalogInventory[product.id]
                     val storeSummary = product.stallId?.let { storeDirectoryById[it] }
                     val storeOpen = storeSummary?.isOpen != false
                     val unavailBadge = product.buyerUnavailableBadge(rowInv, storeOpen)
                     val available = unavailBadge == null
-
-                    kit.rounded(c, cardRect, kit.card, UiGrid.CARD_RADIUS, kit.border)
-
-                    // Register card hitbox first so inline fav / add / stepper buttons win priority
-                    bounds.putVisible("item:${product.id}", cardRect, topLimit = HEADER_H, bottomLimit = bottomClip)
-
-                    val imgRect = RectF(cardRect.left + 12f, rowTop + 14f, cardRect.left + 96f, rowTop + 98f)
-                    drawProductImage(c, product, imgRect, 10f)
-                    if (!available) {
-                        kit.rounded(c, imgRect, Color.argb(135, 12, 16, 25), 10f)
-                        val bRect = RectF(imgRect.left + 6f, imgRect.centerY() - 12f, imgRect.right - 6f, imgRect.centerY() + 12f)
-                        kit.rounded(c, bRect, Color.argb(230, 214, 48, 48), 6f)
-                        val label = when {
-                            unavailBadge == "WARUNG TUTUP" -> "Tutup"
-                            unavailBadge == "KUOTA PO HABIS" -> "PO Habis"
-                            else -> "Habis"
-                        }
-                        kit.centerText(c, label, bRect, 11f, Color.WHITE, true)
+                    if (unavailBadge != null) {
+                        val bRect = RectF(imgRect.left, imgRect.bottom - 20f, imgRect.right, imgRect.bottom)
+                        kit.rounded(c, bRect, Color.argb(215, 220, 38, 38), 6f)
+                        kit.centerText(c, if (unavailBadge == "KUOTA PO HABIS") "PO HABIS" else unavailBadge, bRect, 8.5f, Color.WHITE, true)
                     }
 
-                    val textLeft = imgRect.right + 12f
+                    // Dish Name + Heart icon inline on the right
                     val isFav = favoriteIds.contains(product.id)
-                    val favHit = RectF(cardRect.right - 40f, rowTop + 6f, cardRect.right - 4f, rowTop + 42f)
-                    kit.textEllipsized(c, product.name, textLeft, rowTop + 29f, favHit.left - textLeft - 4f, UiGrid.TEXT_BODY, kit.ink, true)
+                    kit.textEllipsized(c, product.name, 110f, rowTop + 25f, 224f, 14.5f, kit.ink, true)
+
+                    val favHit = RectF(342f, rowTop + 8f, 372f, rowTop + 36f)
                     drawIcon(
                         c,
                         if (isFav) "heartFill" else "heart",
                         favHit.centerX(),
                         favHit.centerY(),
-                        15f,
-                        if (isFav) kit.danger else kit.muted,
+                        13.5f,
+                        if (isFav) kit.danger else kit.muted
                     )
                     bounds.putVisible("fav:${product.id}", favHit, topLimit = HEADER_H, bottomLimit = bottomClip)
 
-                    // Store + stock metadata line (12sp)
+                    // Store Name + Verified Badge (display-only inside menu row so tapping row opens Detail Produk)
+                    if (storeSummary != null) {
+                        StoreVerifiedBadge.drawInlineWithStoreName(
+                            view = this,
+                            c = c,
+                            storeName = storeSummary.name,
+                            isVerified = storeSummary.isVerified,
+                            x = 110f,
+                            baselineY = rowTop + 42f,
+                            maxTotalWidth = 226f,
+                            textSize = 11f,
+                            textColor = kit.muted,
+                            bold = false,
+                        )
+                    }
+
+                    // Subtle subtitle (description or category + live stock)
                     val catName = if (normalizeCategory(product.category) == "Food") "Makanan" else "Minuman"
                     val liveStock = product.effectiveAvailableStock(rowInv)
                     val stockInfo = when {
@@ -330,63 +343,87 @@ internal fun JajaninView.drawHome(c: Canvas, w: Float, h: Float) {
                         liveStock != null -> "Stok $liveStock"
                         else -> "Tersedia"
                     }
-                    val metaStr = if (storeSummary != null) "${storeSummary.name} · $stockInfo" else "$catName · $stockInfo"
-                    kit.textEllipsized(c, metaStr, textLeft, rowTop + 49f, cardRect.right - 14f - textLeft, UiGrid.TEXT_LABEL, kit.muted)
+                    val descLine = product.description.takeIf { it.isNotBlank() } ?: "$catName · $stockInfo"
+                    val descY = if (storeSummary != null) rowTop + 57f else rowTop + 44f
+                    kit.textEllipsized(c, descLine, 110f, descY, 250f, 11f, kit.muted)
 
-                    // Schedule pill (12sp)
+                    // Pre-Order / Same-Day schedule pill
                     val schedLabel = product.scheduleBadgeLabel
-                    val schedW = (kit.measure(schedLabel, UiGrid.TEXT_LABEL, true) + 14f).coerceAtMost(156f)
-                    val schedPill = RectF(textLeft, rowTop + 58f, textLeft + schedW, rowTop + 78f)
+                    val schedW = (kit.measure(schedLabel, 9.5f, true) + 14f).coerceAtMost(150f)
+                    val schedTop = if (storeSummary != null) rowTop + 63f else rowTop + 52f
+                    val schedPill = RectF(110f, schedTop, 110f + schedW, schedTop + 16f)
                     val isNextOnly = product.orderSchedule == "next_day"
-                    kit.rounded(c, schedPill, if (isNextOnly) kit.warnBox else kit.tint, 6f)
-                    kit.centerText(c, schedLabel, schedPill, 11.5f, if (isNextOnly) kit.star else kit.blue, true)
+                    val pillBg = if (isNextOnly) kit.warnBox else kit.tint
+                    val pillFg = if (isNextOnly) Color.rgb(183, 116, 0) else kit.blue
+                    kit.rounded(c, schedPill, pillBg, 4f)
+                    kit.centerText(c, schedLabel, schedPill, 9.5f, pillFg, true)
+                    if (product.hasVariants) {
+                        val firstSec = product.activeVariantSections.first()
+                        val varLabel = if (product.activeVariantSections.size == 1) {
+                            "${firstSec.name}: ${firstSec.options.size} pilihan"
+                        } else {
+                            "${product.activeVariantSections.size} opsi varian"
+                        }
+                        val varLeft = schedPill.right + 6f
+                        val availW = 370f - varLeft
+                        if (availW >= 54f) {
+                            val varW = (kit.measure(varLabel, 9.5f, true) + 12f).coerceAtMost(availW)
+                            val varPill = RectF(varLeft, schedTop, varLeft + varW, schedTop + 16f)
+                            kit.rounded(c, varPill, kit.bg, 4f, kit.border)
+                            kit.textEllipsized(c, varLabel, varPill.left + 6f, varPill.top + 11.2f, varW - 12f, 9.5f, kit.ink, true)
+                        }
+                    }
 
-                    // Price (bottom-left) + Full "+ Tambah" CTA (bottom-right) inside card
-                    kit.text(c, formatRupiah(product.priceIdr), textLeft, rowTop + 111f, 15f, kit.ink, true)
+                    // Price on the left, clean 8f radius action on the right
+                    kit.text(c, formatRupiah(product.priceIdr), 110f, rowTop + 103f, 14.5f, kit.ink, true)
 
                     val inCartQty = com.jajanin.app.data.model.totalQtyForProductInCart(cart, product.id)
-                    val btnTop = rowTop + 82f
-                    val btnBot = rowTop + 120f
                     if (available) {
                         if (product.hasVariants) {
                             val label = if (inCartQty > 0) "${inCartQty}x · Pilih" else "+ Pilih"
-                            val addBtn = RectF(cardRect.right - 114f, btnTop, cardRect.right - 12f, btnBot)
-                            kit.rounded(c, addBtn, if (inCartQty > 0) kit.tint else kit.blue, UiGrid.BTN_RADIUS, if (inCartQty > 0) kit.blue else null)
-                            kit.centerText(c, label, addBtn, 12.5f, if (inCartQty > 0) kit.blue else Color.WHITE, true)
+                            val addBtn = RectF(286f, rowTop + 79f, 370f, rowTop + 109f)
+                            kit.rounded(c, addBtn, if (inCartQty > 0) kit.tint else kit.blue, 7f, if (inCartQty > 0) kit.blue else null)
+                            kit.centerText(c, label, addBtn, 10.5f, if (inCartQty > 0) kit.blue else Color.WHITE, true)
                             bounds.putVisible("add:${product.id}", addBtn, topLimit = HEADER_H, bottomLimit = bottomClip)
                         } else if (inCartQty > 0) {
-                            val stepper = RectF(cardRect.right - 108f, btnTop, cardRect.right - 12f, btnBot)
-                            kit.rounded(c, stepper, kit.tint, UiGrid.BTN_RADIUS, kit.blue)
-                            val minusHit = RectF(stepper.left, stepper.top, stepper.left + 34f, stepper.bottom)
-                            val plusHit = RectF(stepper.right - 34f, stepper.top, stepper.right, stepper.bottom)
-                            AppIcon.draw(c, "minus", minusHit.centerX(), minusHit.centerY(), 13f, kit.blue)
-                            kit.centerText(c, "$inCartQty", stepper, 13.5f, kit.ink, true)
-                            AppIcon.draw(c, "plus", plusHit.centerX(), plusHit.centerY(), 13f, kit.blue)
+                            val stepper = RectF(286f, rowTop + 79f, 370f, rowTop + 109f)
+                            kit.rounded(c, stepper, kit.tint, 7f, kit.blue)
+                            val minusHit = RectF(stepper.left, stepper.top, stepper.left + 28f, stepper.bottom)
+                            val plusHit = RectF(stepper.right - 28f, stepper.top, stepper.right, stepper.bottom)
+                            AppIcon.draw(c, "minus", minusHit.centerX(), minusHit.centerY(), 12f, kit.blue)
+                            kit.centerText(c, "$inCartQty", stepper, 12f, kit.ink, true)
+                            AppIcon.draw(c, "plus", plusHit.centerX(), plusHit.centerY(), 12f, kit.blue)
                             bounds.putVisible("cartMinus:${product.id}", minusHit, topLimit = HEADER_H, bottomLimit = bottomClip)
                             bounds.putVisible("cartPlus:${product.id}", plusHit, topLimit = HEADER_H, bottomLimit = bottomClip)
                         } else {
-                            val addBtn = RectF(cardRect.right - 110f, btnTop, cardRect.right - 12f, btnBot)
-                            kit.rounded(c, addBtn, kit.blue, UiGrid.BTN_RADIUS)
-                            kit.centerText(c, "+ Tambah", addBtn, 12.5f, Color.WHITE, true)
-                            press(c, "add:${product.id}", addBtn, UiGrid.BTN_RADIUS)
+                            val addBtn = RectF(296f, rowTop + 79f, 370f, rowTop + 109f)
+                            kit.rounded(c, addBtn, kit.blue, 7f)
+                            kit.centerText(c, "+ Tambah", addBtn, 11f, Color.WHITE, true)
                             bounds.putVisible("add:${product.id}", addBtn, topLimit = HEADER_H, bottomLimit = bottomClip)
                         }
                     } else {
-                        val soldOutPill = RectF(cardRect.right - 92f, btnTop + 4f, cardRect.right - 12f, btnBot - 4f)
-                        kit.rounded(c, soldOutPill, kit.dangerBorder, UiGrid.PILL_RADIUS)
-                        kit.centerText(c, "Habis", soldOutPill, UiGrid.TEXT_LABEL, kit.danger, true)
+                        val badgeTxt = unavailBadge ?: "HABIS"
+                        val bw = (kit.measure(badgeTxt, 9.5f, true) + 16f).coerceIn(58f, 116f)
+                        val badgePill = RectF(370f - bw, rowTop + 82f, 370f, rowTop + 106f)
+                        kit.rounded(c, badgePill, kit.dangerBorder, 6f)
+                        kit.centerText(c, badgeTxt, badgePill, 9.5f, kit.danger, true)
+                    }
+
+                    // Hairline divider between rows
+                    if (index < matches.size - 1) {
+                        kit.line(c, 110f, rowBottom, 370f, rowBottom, kit.divider)
                     }
                 }
-                y += cardH + UiGrid.GAP_SM + 4f
+                y += rowH
             }
         }
     }
 
     c.restoreToCount(bodySave)
 
-    contentHeight = (y - off) + NAV_CLEAR + (if (cart.isNotEmpty()) 58f else 12f)
+    contentHeight = (y - off) + (if (cart.isNotEmpty()) 90f else 36f)
 
-    // 7. Floating Checkout Bar above compact Bottom Nav
+    // 7. Crisp Checkout Bar above Navbar when cart has items (Radius 10f)
     val cartCount = cart.values.sum()
     if (cartCount > 0) {
         val totalCartIdr = cart.entries.sumOf { (cartKey, qty) ->
@@ -397,27 +434,27 @@ internal fun JajaninView.drawHome(c: Canvas, w: Float, h: Float) {
         }
         c.save()
         c.translate(-slideX, 0f)
-        val floatBar = RectF(UiGrid.PAD, h - NAV_CLEAR - 44f, UiGrid.RIGHT, h - NAV_CLEAR + 4f)
-        kit.rounded(c, floatBar, kit.blue, UiGrid.BTN_RADIUS)
+        val floatBar = RectF(20f, h - NAV_HEIGHT - 48f, 370f, h - NAV_HEIGHT - 6f)
+        kit.rounded(c, floatBar, kit.blue, 10f)
         kit.text(
             c,
-            "$cartCount item · ${formatRupiah(totalCartIdr)}",
-            floatBar.left + 14f,
-            floatBar.centerY() + 5f,
-            UiGrid.TEXT_BODY,
+            "$cartCount item  ·  ${formatRupiah(totalCartIdr)}",
+            34f,
+            floatBar.centerY() + 4.5f,
+            13f,
             Color.WHITE,
-            true,
+            true
         )
-        drawTrailingActionWithArrow(c, "Checkout", floatBar.right - 14f, floatBar.centerY() + 5f, UiGrid.TEXT_BODY, Color.WHITE)
-        press(c, "cartCheckoutBar", floatBar, UiGrid.BTN_RADIUS)
+        drawTrailingActionWithArrow(c, "Checkout", 356f, floatBar.centerY() + 4.5f, 13f, Color.WHITE)
+        press(c, "cartCheckoutBar", floatBar, 10f)
         c.restore()
         bounds["cartCheckoutBar"] = floatBar
     }
 
-    // 8. Simplified Top Header (Logo + Title + Bell + Cart)
+    // 8. Flat Architectural Top Header (No dark floating box)
     drawCleanTopHeader(c, cartCount)
 
-    drawBottomNav(c, w, h, "Beranda")
+    drawBottomNav(c, w, h, "Home")
 }
 
 private fun JajaninView.drawCleanTopHeader(c: Canvas, cartCount: Int) {
@@ -425,42 +462,87 @@ private fun JajaninView.drawCleanTopHeader(c: Canvas, cartCount: Int) {
     c.translate(-slideX, 0f)
 
     kit.rect(c, -100f, 0f, 490f, HEADER_H, kit.bg)
-    kit.line(c, UiGrid.PAD, HEADER_H, UiGrid.RIGHT, HEADER_H, kit.divider)
+    kit.line(c, 20f, HEADER_H, 370f, HEADER_H, kit.divider)
 
-    val logoBox = RectF(UiGrid.PAD, 16f, UiGrid.PAD + 28f, 44f)
-    kit.rounded(c, logoBox, kit.blue, 8f)
-    kit.centerText(c, "J", logoBox, 16f, Color.WHITE, true)
-    kit.text(c, "Jajanin", logoBox.right + 10f, 37f, UiGrid.TEXT_TITLE, kit.ink, true)
+    // Brand Mark (Radius 6f) + Title
+    val logoBox = RectF(20f, 17f, 46f, 43f)
+    kit.rounded(c, logoBox, kit.blue, 6f)
+    kit.centerText(c, "J", logoBox, 15.5f, Color.WHITE, true)
+    kit.text(c, "Jajanin", 54f, 36.5f, 18f, kit.ink, true)
 
+    // Right 1: Cart Action
     val cartLabel = if (cartCount > 0) "Tas ($cartCount)" else "Tas"
-    val cartW = maxOf(64f, kit.measure(cartLabel, 12.5f, true) + 22f)
-    val cartBtn = RectF(UiGrid.RIGHT - cartW, 13f, UiGrid.RIGHT, 47f)
+    val cartW = kit.measure(cartLabel, 11.5f, true) + 22f
+    val cartBtn = RectF(370f - cartW, 16f, 370f, 44f)
     if (cartCount > 0) {
-        kit.rounded(c, cartBtn, kit.blue, UiGrid.PILL_RADIUS)
-        kit.centerText(c, cartLabel, cartBtn, 12.5f, Color.WHITE, true)
+        kit.rounded(c, cartBtn, kit.blue, 7f)
+        kit.centerText(c, cartLabel, cartBtn, 11.5f, Color.WHITE, true)
     } else {
-        kit.rounded(c, cartBtn, kit.card, UiGrid.PILL_RADIUS, kit.border)
-        kit.centerText(c, cartLabel, cartBtn, 12.5f, kit.ink, true)
+        kit.rounded(c, cartBtn, kit.card, 7f, kit.border)
+        kit.centerText(c, cartLabel, cartBtn, 11.5f, kit.ink, true)
     }
-    press(c, "cartCheckout", cartBtn, UiGrid.PILL_RADIUS)
+    press(c, "cartCheckout", cartBtn, 7f)
     bounds["cartCheckout"] = cartBtn
 
-    val inboxBtn = RectF(cartBtn.left - 44f, 8f, cartBtn.left - 4f, 52f)
-    drawIcon(c, "bell", inboxBtn.centerX(), inboxBtn.centerY(), 18f, kit.ink)
-    press(c, "inbox", inboxBtn, 10f)
+    // Right 2: Bell / Inbox Icon
+    val inboxBtn = RectF(cartBtn.left - 38f, 16f, cartBtn.left - 8f, 44f)
+    drawIcon(c, "bell", inboxBtn.centerX(), inboxBtn.centerY(), 16f, kit.ink)
+    press(c, "inbox", inboxBtn, 6f)
     bounds["inbox"] = inboxBtn
     val unread = inboxUnreadCount()
     if (unread > 0) {
-        val dot = RectF(inboxBtn.right - 13f, inboxBtn.top + 9f, inboxBtn.right - 5f, inboxBtn.top + 17f)
+        val dot = RectF(inboxBtn.right - 9f, inboxBtn.top + 4f, inboxBtn.right - 1f, inboxBtn.top + 12f)
         kit.rounded(c, dot, kit.danger, 4f)
     }
+
+    // Right 3: Profile Avatar + Short Name (+ Verified & Dev emblem for NIS 11855)
+    val rawName = myDisplayName.trim().ifBlank { "Profil" }
+    val shortName = rawName.substringBefore(' ').take(8)
+    val initial = (rawName.firstOrNull() ?: 'P').uppercaseChar().toString()
+    val profText = shortName
+    val isDevHeader = StoreVerifiedBadge.isDevIdentity(
+        view = this,
+        name = rawName,
+        nis = myNis,
+        stallId = myStallId.orEmpty(),
+    )
+    val badgeExtraW = if (isDevHeader) 30f else 0f
+    val profTextW = kit.measure(profText, 11.5f, true).coerceAtMost(72f)
+    val profW = 24f + 6f + profTextW + badgeExtraW
+    val profBtn = RectF(inboxBtn.left - 10f - profW, 16f, inboxBtn.left - 10f, 44f)
+    val avatar = RectF(profBtn.left, 18f, profBtn.left + 24f, 42f)
+    val avatarUrl = myAvatarUrl.takeIf { it.startsWith("https://") }
+    val avatarBmp = avatarUrl?.let { com.jajanin.app.core.ui.ProductImageCache.images[it] }
+    if (avatarBmp != null) {
+        com.jajanin.app.core.ui.drawBitmapCenterCrop(c, avatarBmp, avatar, 12f)
+        kit.rounded(c, avatar, Color.TRANSPARENT, 12f, kit.border)
+    } else {
+        kit.rounded(c, avatar, kit.tint, 12f)
+        kit.centerText(c, initial, avatar, 11f, kit.blue, true)
+        if (avatarUrl != null) activity()?.loadProductImage(avatarUrl)
+    }
+    StoreVerifiedBadge.drawInlineWithStoreName(
+        view = this,
+        c = c,
+        storeName = profText,
+        isVerified = isDevHeader,
+        x = avatar.right + 6f,
+        baselineY = 34.5f,
+        maxTotalWidth = 72f + badgeExtraW,
+        textSize = 11.5f,
+        textColor = kit.ink,
+        bold = true,
+        isDev = isDevHeader,
+        nis = myNis,
+    )
+    bounds["homeProfile"] = profBtn
 
     c.restore()
 }
 
 private fun computeTrendingTop3(
     products: List<ProductRow>,
-    stats: Map<String, SalesStat>,
+    stats: Map<String, SalesStat>
 ): List<Pair<ProductRow, SalesStat>> {
     if (products.isEmpty() || stats.isEmpty()) return emptyList()
     return products

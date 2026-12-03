@@ -29,25 +29,27 @@ internal class DrawKit(private val res: Resources, private val canvasScale: () -
     // semua role. Teks di atas tombol berwarna tetap Color.WHITE.
     var ink = Color.rgb(27, 35, 53); private set
     var blue = Color.rgb(0, 99, 214); private set
-    var muted = Color.rgb(86, 95, 114); private set
-    var bg = Color.rgb(245, 247, 251); private set
+    var muted = Color.rgb(112, 120, 137); private set
+    var bg = Color.rgb(247, 248, 252); private set
     var card = Color.WHITE; private set
-    var divider = Color.rgb(226, 230, 238); private set
+    var divider = Color.rgb(232, 234, 240); private set
     var tint = Color.rgb(232, 242, 255); private set
-    var border = Color.rgb(218, 224, 235); private set
-    var star = Color.rgb(217, 119, 6); private set
-    var danger = Color.rgb(214, 48, 48); private set
-    var dangerBorder = Color.rgb(252, 226, 226); private set
-    var success = Color.rgb(22, 163, 74); private set
-    var successSoft = Color.rgb(224, 247, 232); private set
-    var warnSoft = Color.rgb(255, 237, 213); private set
-    var warnBox = Color.rgb(255, 243, 224); private set
+    var border = Color.rgb(224, 228, 236); private set
+    var star = Color.rgb(225, 151, 0); private set
+    var danger = Color.rgb(206, 60, 60); private set
+    var dangerBorder = Color.rgb(240, 214, 214); private set
+    var success = Color.rgb(31, 158, 95); private set
+    var successSoft = Color.rgb(230, 248, 239); private set
+    var warnSoft = Color.rgb(211, 228, 251); private set
+    var warnBox = Color.rgb(255, 244, 224); private set
     var pressOverlay = Color.argb(32, 15, 25, 45); private set
-    // --- Kaca melayang (identitas navy Jajanin)
-    var glass = Color.argb(242, 20, 28, 48); private set
-    var glassBorder = Color.argb(56, 255, 255, 255); private set
-    var glassShadow = Color.argb(46, 5, 10, 25); private set
-    var bgTrans = Color.argb(232, 245, 247, 251); private set
+    // --- Kaca melayang (identitas navy Jajanin): dipakai nav bawah +
+    // header fixed di semua role. Navy gelap di kedua tema agar kontras
+    // di atas konten terang maupun gelap.
+    var glass = Color.argb(231, 22, 30, 52); private set
+    var glassBorder = Color.argb(46, 255, 255, 255); private set
+    var glassShadow = Color.argb(42, 5, 10, 25); private set
+    var bgTrans = Color.argb(222, 247, 248, 252); private set
 
     /** Terapkan palet terang/gelap. Berlaku untuk buyer, seller, dan developer. */
     fun applyTheme(dark: Boolean) {
@@ -55,45 +57,45 @@ internal class DrawKit(private val res: Resources, private val canvasScale: () -
         if (!dark) {
             ink = Color.rgb(27, 35, 53)
             blue = Color.rgb(0, 99, 214)
-            muted = Color.rgb(86, 95, 114)
-            bg = Color.rgb(245, 247, 251)
+            muted = Color.rgb(112, 120, 137)
+            bg = Color.rgb(247, 248, 252)
             card = Color.WHITE
-            divider = Color.rgb(226, 230, 238)
+            divider = Color.rgb(232, 234, 240)
             tint = Color.rgb(232, 242, 255)
-            border = Color.rgb(218, 224, 235)
-            star = Color.rgb(217, 119, 6)
-            danger = Color.rgb(214, 48, 48)
-            dangerBorder = Color.rgb(252, 226, 226)
-            success = Color.rgb(22, 163, 74)
-            successSoft = Color.rgb(224, 247, 232)
-            warnSoft = Color.rgb(255, 237, 213)
-            warnBox = Color.rgb(255, 243, 224)
+            border = Color.rgb(224, 228, 236)
+            star = Color.rgb(225, 151, 0)
+            danger = Color.rgb(206, 60, 60)
+            dangerBorder = Color.rgb(240, 214, 214)
+            success = Color.rgb(31, 158, 95)
+            successSoft = Color.rgb(230, 248, 239)
+            warnSoft = Color.rgb(211, 228, 251)
+            warnBox = Color.rgb(255, 244, 224)
             pressOverlay = Color.argb(32, 15, 25, 45)
-            glass = Color.argb(242, 20, 28, 48)
-            glassBorder = Color.argb(56, 255, 255, 255)
-            glassShadow = Color.argb(46, 5, 10, 25)
-            bgTrans = Color.argb(232, 245, 247, 251)
+            glass = Color.argb(231, 22, 30, 52)
+            glassBorder = Color.argb(46, 255, 255, 255)
+            glassShadow = Color.argb(42, 5, 10, 25)
+            bgTrans = Color.argb(222, 247, 248, 252)
         } else {
-            ink = Color.rgb(240, 244, 252)
+            ink = Color.rgb(235, 238, 245)
             blue = Color.rgb(80, 150, 255)
-            muted = Color.rgb(184, 193, 212)
-            bg = Color.rgb(12, 16, 25)
-            card = Color.rgb(24, 31, 48)
-            divider = Color.rgb(46, 56, 78)
-            tint = Color.rgb(28, 50, 92)
-            border = Color.rgb(46, 56, 78)
-            star = Color.rgb(251, 146, 60)
-            danger = Color.rgb(248, 113, 113)
-            dangerBorder = Color.rgb(74, 28, 34)
-            success = Color.rgb(52, 211, 153)
-            successSoft = Color.rgb(20, 62, 46)
-            warnSoft = Color.rgb(68, 44, 18)
-            warnBox = Color.rgb(62, 42, 18)
+            muted = Color.rgb(150, 158, 175)
+            bg = Color.rgb(13, 17, 26)
+            card = Color.rgb(26, 32, 48)
+            divider = Color.rgb(48, 56, 76)
+            tint = Color.rgb(30, 50, 90)
+            border = Color.rgb(48, 56, 76)
+            star = Color.rgb(225, 151, 0)
+            danger = Color.rgb(235, 110, 110)
+            dangerBorder = Color.rgb(90, 50, 50)
+            success = Color.rgb(60, 190, 120)
+            successSoft = Color.rgb(24, 60, 45)
+            warnSoft = Color.rgb(40, 60, 100)
+            warnBox = Color.rgb(64, 48, 20)
             pressOverlay = Color.argb(48, 255, 255, 255)
-            glass = Color.argb(242, 20, 28, 48)
-            glassBorder = Color.argb(62, 255, 255, 255)
-            glassShadow = Color.argb(72, 0, 0, 0)
-            bgTrans = Color.argb(236, 12, 16, 25)
+            glass = Color.argb(228, 24, 33, 58)
+            glassBorder = Color.argb(52, 255, 255, 255)
+            glassShadow = Color.argb(60, 0, 0, 0)
+            bgTrans = Color.argb(222, 13, 17, 26)
         }
     }
 

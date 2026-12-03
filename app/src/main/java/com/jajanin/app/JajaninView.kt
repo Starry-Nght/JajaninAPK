@@ -127,7 +127,6 @@ internal class JajaninView(context: Context) : View(context) {
     internal var adminError: String? = null
     internal var adminFilter = "Semua"
     internal var adminScheduleFilter = "Semua"
-    internal var buyerOrdersFilter = "Aktif"
     internal var sellerTab = "Dashboard"
     internal var sellerMenuFilter = "Semua"
     internal var adminDetailOrder: AdminOrder? = null
@@ -782,14 +781,7 @@ internal class JajaninView(context: Context) : View(context) {
     }
 
     /** Logika tab pembeli (dulu hidup di dalam onTouchEvent). */
-    internal fun selectBuyerTab(rawTab: String) {
-        val nextTab = when (rawTab) {
-            "Beranda" -> "Home"
-            "Jelajah" -> "Explore"
-            "Pesanan" -> "Orders"
-            "Profil" -> "Profile"
-            else -> rawTab
-        }
+    internal fun selectBuyerTab(nextTab: String) {
         navAnimAt = SystemClock.uptimeMillis()
         // Arah geser mengikuti urutan tab (kiri/kanan).
         val tabOrder = listOf("Home", "Explore", "Chat", "Orders", "Profile")
@@ -1616,11 +1608,6 @@ internal class JajaninView(context: Context) : View(context) {
                     hit.startsWith("buyerOrder:") -> {
                         selectedBuyerOrderId = hit.substringAfter(':')
                         go(Screen.READY)
-                    }
-                    hit.startsWith("ordersTab:") -> {
-                        buyerOrdersFilter = hit.substringAfter(':')
-                        scroll = 0f
-                        invalidate()
                     }
                     // --- Profil, EXP, dan pengaturan warung ---
                     hit == "profileAvatar" -> activity()?.showBuyerAvatarOptions()

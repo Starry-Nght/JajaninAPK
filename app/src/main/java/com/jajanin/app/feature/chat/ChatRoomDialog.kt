@@ -1,6 +1,5 @@
 package com.jajanin.app.feature.chat
 
-import com.jajanin.app.core.ui.components.showTopNotif
 import android.app.Dialog
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -27,6 +26,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
 import com.jajanin.app.MainActivity
 import com.jajanin.app.core.navigation.Screen
 import com.jajanin.app.core.ui.ProductImageCache
@@ -124,7 +124,6 @@ internal class ChatRoomDialog(
     private var quickChatExpanded = false
     private var realtimeStatus: RealtimeChannel.Status = RealtimeChannel.Status.SUBSCRIBING
 
-    private var dialogHostFrame: FrameLayout? = null
     private lateinit var subtitleView: TextView
     private lateinit var onlineDotView: View
     private lateinit var muteBtnView: TextView
@@ -150,22 +149,8 @@ internal class ChatRoomDialog(
         NotificationHelper.cancelChatNotification(activity, conversationId)
 
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
-        val content = buildContentView()
-        val hostFrame = FrameLayout(activity).apply {
-            layoutParams = ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT,
-            )
-            addView(
-                content,
-                FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                ),
-            )
-        }
-        dialogHostFrame = hostFrame
-        dialog.setContentView(hostFrame)
+        val root = buildContentView()
+        dialog.setContentView(root)
         dialog.window?.apply {
             setBackgroundDrawable(ColorDrawable(kit.bg))
             setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
@@ -177,8 +162,7 @@ internal class ChatRoomDialog(
             onDialogClosed()
         }
         dialog.show()
-        activity.topNotifBanner?.pushHost(hostFrame)
-        hostFrame.post {
+        root.post {
             dialog.window?.let { ResponsiveLayout.configureSystemBars(it, activity.ui.darkMode, kit.card) }
         }
 
@@ -202,8 +186,6 @@ internal class ChatRoomDialog(
     }
 
     private fun onDialogClosed() {
-        dialogHostFrame?.let { activity.topNotifBanner?.popHost(it) }
-        dialogHostFrame = null
         val draft = inputField.text?.toString().orEmpty()
         if (draft.isNotBlank()) {
             ChatDraftStore.saveDraft(conversationId, draft)
@@ -366,7 +348,7 @@ internal class ChatRoomDialog(
                 val muted = activity.toggleConversationMuted(conversationId)
                 updateMuteButtonUI()
                 val msg = if (muted) "Notifikasi percakapan ini dibisukan." else "Notifikasi percakapan ini diaktifkan."
-                activity.showTopNotif(msg)
+                Toast.makeText(activity, msg, Toast.LENGTH_SHORT).show()
             }
         }
         header.addView(muteBtnView)
@@ -849,10 +831,9 @@ internal class ChatRoomDialog(
             }
             val topLine = TextView(activity).apply {
                 val stLabel = statusLabelShort(liveStatus)
-                val (_, stColor) = formatIndonesianOrderStatus(liveStatus)
                 text = "Pesanan #${orderCtx.pickupCode} · $stLabel · ${formatRupiah(orderCtx.totalIdr)}"
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-                setTextColor(stColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                setTextColor(kit.blue)
                 typeface = Typeface.DEFAULT_BOLD
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
@@ -864,7 +845,7 @@ internal class ChatRoomDialog(
             }
             val subLine = TextView(activity).apply {
                 text = itemDisplay
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
                 setTextColor(kit.ink)
                 typeface = Typeface.DEFAULT_BOLD
                 maxLines = 3
@@ -882,7 +863,7 @@ internal class ChatRoomDialog(
             if (extraMeta.isNotBlank()) {
                 val metaTv = TextView(activity).apply {
                     text = extraMeta
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
                     setTextColor(kit.muted)
                     maxLines = 1
                     ellipsize = TextUtils.TruncateAt.END
@@ -893,15 +874,15 @@ internal class ChatRoomDialog(
 
             val actionBtn = TextView(activity).apply {
                 text = "Lihat Pesanan"
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
                 setTextColor(Color.WHITE)
                 typeface = Typeface.DEFAULT_BOLD
                 gravity = Gravity.CENTER_VERTICAL
                 val arrowIcon = AppIcon.drawable(activity, "arrowRight", 12f, Color.WHITE)
                 setCompoundDrawables(null, null, arrowIcon, null)
                 compoundDrawablePadding = dp(4)
-                background = roundedDrawable(kit.blue, dpF(8f))
-                setPadding(dp(10), dp(8), dp(10), dp(8))
+                background = roundedDrawable(kit.blue, dpF(7f))
+                setPadding(dp(9), dp(7), dp(9), dp(7))
                 setOnClickListener {
                     openOrderScreenFromChat(orderCtx.id)
                 }
@@ -1017,11 +998,11 @@ internal class ChatRoomDialog(
     private fun formatIndonesianOrderStatus(status: String): Pair<String, Int> {
         return when (status.lowercase()) {
             "confirmed" -> "Dikonfirmasi" to kit.blue
-            "preparing", "processing" -> "Disiapkan" to kit.blue
+            "preparing", "processing" -> "Sedang Disiapkan" to kit.blue
             "ready" -> "Siap Diambil" to kit.success
             "completed" -> "Selesai" to kit.success
             "cancelled" -> "Dibatalkan" to kit.danger
-            else -> "Menunggu" to kit.star
+            else -> "Menunggu Konfirmasi" to Color.rgb(183, 116, 0)
         }
     }
 
@@ -1041,25 +1022,11 @@ internal class ChatRoomDialog(
         val isOnline = summary.counterpartyId.isNotBlank() && summary.counterpartyId in activity.ui.onlineUserIds
         onlineDotView.visibility = if (isOnline) View.VISIBLE else View.GONE
 
-        val orderCtx = summary.orderContext
-        val baseSub = if (orderCtx != null) {
-            val liveSt = resolveLiveOrderStatus(orderCtx.id, orderCtx.status)
-            val (stLabel, _) = formatIndonesianOrderStatus(liveSt)
-            "Pesanan #${orderCtx.pickupCode} · $stLabel"
-        } else {
-            summary.displaySubtitle(viewerIsSeller)
-        }
-        val orderColor = orderCtx?.let {
-            formatIndonesianOrderStatus(resolveLiveOrderStatus(it.id, it.status)).second
-        }
+        val baseSub = summary.displaySubtitle(viewerIsSeller)
         when {
             partnerTyping -> {
                 subtitleView.text = "Sedang mengetik..."
                 subtitleView.setTextColor(kit.blue)
-            }
-            orderColor != null -> {
-                subtitleView.text = if (isOnline) "$baseSub · Online" else baseSub
-                subtitleView.setTextColor(orderColor)
             }
             isOnline -> {
                 subtitleView.text = "Online · $baseSub"
@@ -1157,7 +1124,7 @@ internal class ChatRoomDialog(
             } catch (ce: kotlinx.coroutines.CancellationException) {
                 throw ce
             } catch (t: Throwable) {
-                activity.showTopNotif(t.message ?: "Gagal memuat riwayat pesan.")
+                Toast.makeText(activity, t.message ?: "Gagal memuat riwayat pesan.", Toast.LENGTH_SHORT).show()
             } finally {
                 isLoadingOlder = false
                 if (dialog.isShowing) renderMessageList(scrollToBottom = false)
@@ -1423,7 +1390,11 @@ internal class ChatRoomDialog(
                     messagesById[key] = current.copy(deliveryState = MessageDeliveryState.FAILED)
                     renderMessageList(scrollToBottom = false)
                 }
-                activity.showTopNotif(t.message ?: "Gagal mengirim pesan. Ketuk pesan untuk coba lagi.")
+                Toast.makeText(
+                    activity,
+                    t.message ?: "Gagal mengirim pesan. Ketuk pesan untuk coba lagi.",
+                    Toast.LENGTH_SHORT,
+                ).show()
             }
         }
     }
@@ -1573,7 +1544,7 @@ internal class ChatRoomDialog(
                     setOnClickListener {
                         val cm = activity.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                         cm?.setPrimaryClip(ClipData.newPlainText("Nomor Pesanan", "#$copyableCode"))
-                        activity.showTopNotif("Nomor pesanan #$copyableCode disalin.")
+                        Toast.makeText(activity, "Nomor pesanan #$copyableCode disalin.", Toast.LENGTH_SHORT).show()
                     }
                 }
                 row.addView(copyPill)
@@ -1775,7 +1746,7 @@ internal class ChatRoomDialog(
                         activity.ui.quantity = 1
                         activity.ui.go(Screen.DETAIL)
                     } else {
-                        activity.showTopNotif(card.title.ifBlank { "Menu warung" })
+                        Toast.makeText(activity, card.title.ifBlank { "Menu warung" }, Toast.LENGTH_SHORT).show()
                     }
                 }
             }

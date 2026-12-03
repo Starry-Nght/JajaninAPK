@@ -187,18 +187,23 @@ BEGIN
     END IF;
 
     -- =========================================================================
-    -- SCENARIO 4: Pembayaran gagal/expire -> stok reservasi dilepaskan (3 -> 10)
+    -- SCENARIO 4: Pembayaran 'deny' sebelum deadline mengizinkan retry; 'expire' melepas reservasi (3 -> 10)
     -- =========================================================================
     v_ord_id2 := (v_res ->> 'id')::uuid;
     PERFORM set_config('request.jwt.claim.role', 'service_role', true);
     PERFORM set_config('request.jwt.claim.sub', '', true);
-    INSERT INTO public.payment_transactions (order_id, provider, environment, gateway_order_id, payment_channel, gross_amount, fee_idr, net_seller_amount, status)
-    VALUES (v_ord_id2, 'midtrans', 'sandbox', 'TEST-GW-4-' || v_ord_id2::text, 'snap', 71000, 1000, 70000, 'pending');
+    INSERT INTO public.payment_transactions (order_id, provider, environment, gateway_order_id, payment_channel, gross_amount, fee_idr, net_seller_amount, status, expires_at)
+    VALUES (v_ord_id2, 'midtrans', 'sandbox', 'TEST-GW-4-' || v_ord_id2::text, 'snap', 71000, 1000, 70000, 'pending', now() + interval '23 hours');
 
     v_res := public.expire_gateway_payment('TEST-GW-4-' || v_ord_id2::text, 'deny', '{"transaction_status":"deny"}'::jsonb);
+    IF coalesce((v_res ->> 'can_retry')::boolean, false) <> true THEN
+        RAISE EXCEPTION 'Scenario 4 FAIL (deny retry): expected can_retry=true before deadline, got %', v_res;
+    END IF;
+
+    v_res := public.expire_gateway_payment('TEST-GW-4-' || v_ord_id2::text, 'expire', '{"transaction_status":"expire"}'::jsonb);
     SELECT stock INTO v_stock FROM public.menu_items WHERE id = v_item_race;
     IF v_stock <> 10 THEN
-        RAISE EXCEPTION 'Scenario 4 FAIL: expected stock restored to 10 after payment failure, got %', v_stock;
+        RAISE EXCEPTION 'Scenario 4 FAIL (expire): expected stock restored to 10 after expiry, got %', v_stock;
     END IF;
 
     -- =========================================================================

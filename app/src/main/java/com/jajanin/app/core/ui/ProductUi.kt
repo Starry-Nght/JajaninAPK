@@ -90,42 +90,15 @@ internal fun drawBitmapCenterCrop(c: Canvas, bitmap: Bitmap, rect: RectF, radius
     c.restoreToCount(save)
 }
 
-/** Thumbnail produk bersama (Buyer & Seller): gambar URL center-crop atau placeholder ramah dengan ikon keranjang/makanan. */
+/** Thumbnail produk bersama (Buyer & Seller): gambar URL center-crop atau placeholder "J". */
 internal fun JajaninView.drawProductImage(c: Canvas, product: ProductRow, rect: RectF, radius: Float) {
     val url = product.imageUrl?.takeIf { it.startsWith("https://") }
     val bitmap = url?.let { ProductImageCache.images[it] }
     if (bitmap == null) {
-        drawFriendlyProductPlaceholder(c, rect, radius, product.name)
+        kit.rounded(c, rect, kit.tint, radius)
+        kit.centerText(c, "J", rect, 22f, kit.blue, true)
         if (url != null) activity()?.loadProductImage(url)
         return
     }
     drawBitmapCenterCrop(c, bitmap, rect, radius)
-}
-
-/** Placeholder gambar produk yang ramah dan konsisten agar kartu terlihat rapi tanpa foto. */
-internal fun JajaninView.drawFriendlyProductPlaceholder(
-    c: Canvas,
-    rect: RectF,
-    radius: Float,
-    name: String = "",
-) {
-    kit.rounded(c, rect, kit.tint, radius, kit.border)
-    val iconSize = minOf(rect.width(), rect.height()) * 0.34f
-    com.jajanin.app.core.ui.components.AppIcon.draw(
-        c,
-        "box",
-        rect.centerX(),
-        rect.centerY() - 5f,
-        iconSize.coerceIn(18f, 34f),
-        kit.blue,
-    )
-    val tag = name.trim().takeIf { it.isNotEmpty() }?.let { "Menu" } ?: "Foto"
-    kit.centerText(
-        c,
-        tag,
-        RectF(rect.left, rect.centerY() + 10f, rect.right, rect.bottom - 4f),
-        12f,
-        kit.blue,
-        true,
-    )
 }

@@ -6,7 +6,6 @@ import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.RectF
 import com.jajanin.app.JajaninView
-import com.jajanin.app.core.constants.SERVICE_FEE
 import com.jajanin.app.core.constants.STATUS_CANCELLED
 import com.jajanin.app.core.constants.STATUS_COMPLETED
 import com.jajanin.app.core.constants.STATUS_CONFIRMED
@@ -14,25 +13,21 @@ import com.jajanin.app.core.constants.STATUS_PENDING
 import com.jajanin.app.core.constants.STATUS_PREPARING
 import com.jajanin.app.core.constants.STATUS_PROCESSING_LEGACY
 import com.jajanin.app.core.constants.STATUS_READY
+import com.jajanin.app.core.ui.GLASS_TOP_OFFSET
 import com.jajanin.app.core.ui.components.StoreVerifiedBadge
-import com.jajanin.app.core.ui.components.UiGrid
-import com.jajanin.app.core.ui.components.drawDangerButton
-import com.jajanin.app.core.ui.components.drawOrderCardSurface
-import com.jajanin.app.core.ui.components.drawPrimaryButton
-import com.jajanin.app.core.ui.components.drawRedCalloutCard
-import com.jajanin.app.core.ui.components.drawSecondaryButton
 import com.jajanin.app.core.ui.components.drawTrailingActionWithArrow
-import com.jajanin.app.core.ui.components.drawUnifiedHeader
-import com.jajanin.app.core.ui.components.drawUnifiedStatusBadge
-import com.jajanin.app.core.ui.components.unifiedStatusStyle
 import com.jajanin.app.core.ui.drawBottomNav
 import com.jajanin.app.core.ui.drawIcon
 import com.jajanin.app.core.ui.isTerminalStatus
 import com.jajanin.app.core.ui.paymentLabel
 import com.jajanin.app.core.ui.press
 import com.jajanin.app.core.ui.putVisible
+import com.jajanin.app.core.ui.statusLabel
 import com.jajanin.app.core.util.formatRupiah
 import com.jajanin.app.data.repository.AdminOrder
+
+private const val HEADER_H = 60f
+private const val NAV_HEIGHT = 82f
 
 private val dashedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
     style = Paint.Style.STROKE
@@ -41,11 +36,9 @@ private val dashedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
 }
 
 /**
- * Detail Pesanan Pembeli:
- * - Status, hitungan mundur pembayaran, & tombol "Bayar Sekarang" solid di bagian paling atas.
- * - Kode Pengambilan tampil menonjol hanya setelah pembayaran lunas.
- * - Rincian harga (Subtotal, Biaya layanan, Total) memakai teks minimal 14sp.
- * - "Laporkan Penjual" tampil sebagai aksi sekunder ringkas.
+ * Detail Pesanan & Tiket Pengambilan Pembeli:
+ * Menampilkan Kode Pengambilan, Progress Track, Ambil di Ruangan, Nomor Telepon Penjual,
+ * Nama Toko & Pemilik, serta Rincian Item.
  */
 internal fun JajaninView.drawReady(c: Canvas, w: Float, h: Float) {
     c.drawColor(kit.bg)
@@ -57,165 +50,30 @@ internal fun JajaninView.drawReady(c: Canvas, w: Float, h: Float) {
         myOrders.firstOrNull()
     }
 
-    val targetOrderId = matchedOrder?.id ?: lastOrderId
     val pickupCode = matchedOrder?.pickupCode ?: lastOrderPickup ?: "—"
     val status = matchedOrder?.status ?: lastOrderStatus
     val totalIdr = matchedOrder?.totalIdr ?: lastOrderTotal
-    val method = (matchedOrder?.paymentMethod ?: lastOrderMethod).lowercase()
-    val payStatus = (matchedOrder?.paymentStatus ?: "unpaid").lowercase()
+    val method = matchedOrder?.paymentMethod ?: lastOrderMethod
+    val payStatus = matchedOrder?.paymentStatus ?: "unpaid"
     val timeText = matchedOrder?.timeLabel?.takeIf { it.isNotBlank() } ?: "Baru saja"
 
-    val isPaid = payStatus == "paid"
-    val isCancelled = status.equals(STATUS_CANCELLED, ignoreCase = true)
-    val isActive = !isTerminalStatus(status)
-    val canPayNow = matchedOrder?.let { com.jajanin.app.data.repository.buyerCanPayOrder(it) }
-        ?: (isActive && method == "qris" && !isPaid)
-    val canBuyerCancel = matchedOrder?.let { com.jajanin.app.data.repository.buyerCanCancelOrder(it) } ?: false
-    val deadlineIso = matchedOrder?.effectiveDeadlineIso ?: qrisExpiresAt.takeIf { targetOrderId == qrisOrderId }
-    val remSec = if (isActive && !isPaid) {
-        com.jajanin.app.data.repository.remainingPaymentSeconds(deadlineIso)
-    } else {
-        null
-    }
-    if (remSec != null && remSec > 0L && currentScreen == com.jajanin.app.core.navigation.Screen.READY) {
-        postInvalidateDelayed(1000)
-    }
-
+    // Resolve Seller Contact
     val storeName = matchedOrder?.sellerStoreName?.takeIf { it.isNotBlank() }
         ?: cartStallName.takeIf { it.isNotBlank() }
         ?: "Warung Jajanin"
     val sellerOwner = matchedOrder?.sellerOwnerName.orEmpty()
     val sellerPhone = matchedOrder?.sellerPhone.orEmpty()
 
-    val bottomDockTop = h - 76f
     val off = -scroll
     val bodySave = c.save()
-    c.clipRect(0f, UiGrid.HEADER_H, w, bottomDockTop)
+    c.clipRect(0f, HEADER_H, w, h - 70f)
 
-    var y = UiGrid.HEADER_H + UiGrid.GAP_MD + off
+    var y = 76f + off
 
-    // 1. Top Status + Payment Countdown + Primary "Bayar Sekarang" Card
-    val stStyle = unifiedStatusStyle(kit, status)
-    val (payText, payAccent) = paymentLabel(payStatus)
-    val methodText = if (method == "cash") "Tunai (bayar saat ambil)" else "Midtrans (QRIS / E-Wallet / VA)"
-    val hasCountdown = isActive && !isPaid && remSec != null
-    val hasPayButton = canPayNow && matchedOrder != null
-    val heroPadding = 16f
-    var heroContentH = 74f
-    if (hasCountdown) heroContentH += 44f
-    if (hasPayButton) heroContentH += 56f
-    val heroCard = RectF(UiGrid.PAD, y, UiGrid.RIGHT, y + heroContentH)
-    drawOrderCardSurface(c, kit, heroCard, status)
-
-    drawUnifiedStatusBadge(c, kit, status, heroCard.right - heroPadding, heroCard.top + 14f, height = 26f)
-    kit.textEllipsized(
-        c,
-        if (matchedOrder?.isPreOrder == true) "Pre-Order · $timeText" else "Pesanan Hari Ini · $timeText",
-        heroCard.left + heroPadding,
-        heroCard.top + 31f,
-        210f,
-        UiGrid.TEXT_LABEL,
-        kit.muted,
-        true,
-    )
-    kit.textEllipsized(
-        c,
-        "Pembayaran: $payText",
-        heroCard.left + heroPadding,
-        heroCard.top + 56f,
-        heroCard.width() - heroPadding * 2f,
-        UiGrid.TEXT_BODY,
-        payAccent,
-        true,
-    )
-
-    var cursorY = heroCard.top + 68f
-    if (remSec != null && hasCountdown) {
-        val expiredNow = remSec <= 0L
-        val urgentNow = remSec in 1L..120L
-        val timerBg = if (expiredNow || urgentNow) kit.dangerBorder else kit.warnBox
-        val timerFg = if (expiredNow || urgentNow) kit.danger else kit.star
-        val timerBox = RectF(heroCard.left + heroPadding, cursorY, heroCard.right - heroPadding, cursorY + 34f)
-        kit.rounded(c, timerBox, timerBg, UiGrid.PILL_RADIUS)
-        val timerMsg = if (expiredNow) {
-            "Batas pembayaran habis · Segera dibatalkan"
-        } else {
-            "Batas bayar: ${com.jajanin.app.data.repository.formatCountdownMmSs(remSec)}"
-        }
-        kit.centerText(c, timerMsg, timerBox, UiGrid.TEXT_LABEL, timerFg, true)
-        cursorY += 42f
-    }
-
-    if (hasPayButton) {
-        val payOrderId = matchedOrder?.id ?: targetOrderId.orEmpty()
-        val payBtn = RectF(heroCard.left + heroPadding, cursorY, heroCard.right - heroPadding, cursorY + UiGrid.TOUCH_H)
-        drawPrimaryButton(c, payBtn, "Bayar Sekarang", hitKey = "myOrderPaid:$payOrderId")
-        bounds.putVisible("myOrderPaid:$payOrderId", payBtn, topLimit = UiGrid.HEADER_H, bottomLimit = bottomDockTop)
-    }
-
-    y = heroCard.bottom + UiGrid.GAP_MD
-
-    // 1b. Red Cancelled Card OR Prominent Paid Pickup Code OR Pending Progress
-    if (isCancelled) {
-        val reason = matchedOrder?.cancelReason?.takeIf { it.isNotBlank() }
-            ?: "Pesanan telah dibatalkan atau melewati batas waktu pembayaran."
-        val titleText = if (matchedOrder?.needsRefund == true) {
-            "DIBATALKAN · PERLU REFUND ADMIN"
-        } else {
-            "PESANAN DIBATALKAN"
-        }
-        y = drawRedCalloutCard(c, kit, UiGrid.PAD, y, UiGrid.RIGHT, titleText, reason) + UiGrid.GAP_MD
-    } else if (isPaid) {
-        // Prominent Pickup Code ONLY after payment
-        val codeCard = RectF(UiGrid.PAD, y, UiGrid.RIGHT, y + 148f)
-        kit.rounded(c, codeCard, kit.card, UiGrid.CARD_RADIUS, kit.blue)
-        kit.text(c, "KODE PENGAMBILAN", UiGrid.PAD + 16f, codeCard.top + 26f, UiGrid.TEXT_LABEL, kit.muted, true)
-        val paidTag = RectF(codeCard.right - 92f, codeCard.top + 12f, codeCard.right - 16f, codeCard.top + 36f)
-        kit.rounded(c, paidTag, kit.successSoft, UiGrid.PILL_RADIUS)
-        kit.centerText(c, "LUNAS", paidTag, UiGrid.TEXT_LABEL, kit.success, true)
-
-        kit.text(c, "#$pickupCode", UiGrid.PAD + 16f, codeCard.top + 66f, 32f, kit.blue, true)
-        kit.textEllipsized(
-            c,
-            "Tunjukkan kode ini ke penjual saat mengambil pesanan",
-            UiGrid.PAD + 16f,
-            codeCard.top + 88f,
-            UiGrid.WIDTH - 32f,
-            UiGrid.TEXT_LABEL,
-            kit.muted,
-        )
-        drawOrderProgressTrack(c, status, UiGrid.PAD + 16f, UiGrid.RIGHT - 16f, codeCard.top + 100f)
-        y = codeCard.bottom + UiGrid.GAP_MD
-    } else {
-        // Unpaid order: show muted order number + progress track (pickup code NOT prominent yet)
-        val progCard = RectF(UiGrid.PAD, y, UiGrid.RIGHT, y + 108f)
-        kit.rounded(c, progCard, kit.card, UiGrid.CARD_RADIUS, kit.border)
-        kit.textEllipsized(
-            c,
-            "Nomor Pesanan #$pickupCode",
-            UiGrid.PAD + 16f,
-            progCard.top + 26f,
-            UiGrid.WIDTH - 32f,
-            UiGrid.TEXT_BODY,
-            kit.ink,
-            true,
-        )
-        kit.textEllipsized(
-            c,
-            if (method == "cash") "Bayar tunai langsung saat mengambil pesanan." else "Kode pengambilan aktif setelah pembayaran lunas.",
-            UiGrid.PAD + 16f,
-            progCard.top + 46f,
-            UiGrid.WIDTH - 32f,
-            UiGrid.TEXT_LABEL,
-            stStyle.accent,
-        )
-        drawOrderProgressTrack(c, status, UiGrid.PAD + 16f, UiGrid.RIGHT - 16f, progCard.top + 58f)
-        y = progCard.bottom + UiGrid.GAP_MD
-    }
-
-    // 2. Price Breakdown & Items Card (Subtotal, Biaya Layanan, Total)
+    // 1. Architectural Ticket Surface (Dynamic multi-line items & variants — zero truncation)
     val items = matchedOrder?.items.orEmpty()
     data class BuyerTicketItemLayout(
+        val item: com.jajanin.app.data.repository.OrderItemRow,
         val sub: String,
         val subW: Float,
         val titleLines: List<String>,
@@ -223,88 +81,109 @@ internal fun JajaninView.drawReady(c: Canvas, w: Float, h: Float) {
         val variantStartRelY: Float,
         val rowH: Float,
     )
-    val bTitleStep = 18f
-    val bVarStep = 16f
+    val bTitleStep = 16f
+    val bVarStep = 14.5f
     val ticketItems = items.map { item ->
         val sub = formatRupiah(item.unitPriceIdr * item.quantity)
-        val subW = kit.measure(sub, UiGrid.TEXT_BODY, true)
-        val textMaxW = (UiGrid.WIDTH - 32f - subW - 12f).coerceAtLeast(160f)
-        val titleLines = kit.wrap("${item.quantity}× ${item.displayBaseName}", textMaxW, UiGrid.TEXT_BODY, maxLines = 3, bold = true)
-            .ifEmpty { listOf("${item.quantity}× ${item.displayBaseName}") }
+        val subW = kit.measure(sub, 12.5f, true)
+        val textMaxW = (356f - subW - 12f - 34f).coerceAtLeast(180f)
+        val titleLines = kit.wrap("${item.quantity}×  ${item.displayBaseName}", textMaxW, 12.5f, maxLines = 3, bold = true)
+            .ifEmpty { listOf("${item.quantity}×  ${item.displayBaseName}") }
         val variant = item.resolvedVariantLabel
         val variantLines = if (variant.isNotBlank()) {
-            kit.wrap(variant, textMaxW, UiGrid.TEXT_LABEL, maxLines = 4, bold = true)
+            kit.wrap(variant, textMaxW, 11f, maxLines = 5, bold = true)
         } else {
             emptyList()
         }
-        val titleEndRelY = 18f + (titleLines.size - 1) * bTitleStep
-        val variantStartRelY = titleEndRelY + 16f
+        val titleEndRelY = 17f + (titleLines.size - 1) * bTitleStep
+        val variantStartRelY = titleEndRelY + 15f
         val lastLineRelY = if (variantLines.isNotEmpty()) {
             variantStartRelY + (variantLines.size - 1) * bVarStep
         } else {
             titleEndRelY
         }
-        val rowH = maxOf(36f, lastLineRelY + 12f)
-        BuyerTicketItemLayout(sub, subW, titleLines, variantLines, variantStartRelY, rowH)
+        val rowH = maxOf(32f, lastLineRelY + 12f)
+        BuyerTicketItemLayout(item, sub, subW, titleLines, variantLines, variantStartRelY, rowH)
     }
-
-    val itemBlockH = if (ticketItems.isEmpty()) 38f else ticketItems.sumOf { it.rowH.toDouble() }.toFloat() + 6f
-    val itemsSubtotal = if (items.isNotEmpty()) {
-        items.sumOf { it.unitPriceIdr * it.quantity }
+    val cancelNote = matchedOrder?.cancelReason?.takeIf {
+        it.isNotBlank() && status.equals(STATUS_CANCELLED, ignoreCase = true)
+    }
+    val subtitleText = if (cancelNote != null) {
+        "Alasan dibatalkan: $cancelNote"
     } else {
-        (totalIdr - SERVICE_FEE).coerceAtLeast(0)
+        "Tunjukkan kode ini ke penjual saat mengambil pesanan"
     }
-    val feeIdr = (totalIdr - itemsSubtotal).coerceAtLeast(0)
+    val subtitleLines = kit.wrap(subtitleText, 322f, 11f, maxLines = 2, bold = cancelNote != null)
+    val extraSubH = ((subtitleLines.size - 1).coerceAtLeast(0)) * 14f
+    val itemBlockH = if (ticketItems.isEmpty()) 30f else ticketItems.sumOf { it.rowH.toDouble() }.toFloat() + 8f
+    val ticketTop = y
+    val ticketBottom = ticketTop + 210f + extraSubH + itemBlockH
+    val ticketRect = RectF(20f, ticketTop, 370f, ticketBottom)
+    kit.rounded(c, ticketRect, kit.card, 8f, kit.border)
 
-    val breakdownCardH = 44f + itemBlockH + 106f
-    val receiptCard = RectF(UiGrid.PAD, y, UiGrid.RIGHT, y + breakdownCardH)
-    kit.rounded(c, receiptCard, kit.card, UiGrid.CARD_RADIUS, kit.border)
+    kit.text(c, "KODE PENGAMBILAN", 34f, ticketTop + 24f, 10f, kit.muted, true)
+    val (stLabel, stColor) = statusLabel(status)
+    val stBg = when (stColor) {
+        kit.success -> kit.successSoft
+        kit.danger -> kit.dangerBorder
+        else -> kit.tint
+    }
+    val stW = kit.measure(stLabel, 10f, true) + 18f
+    val stPill = RectF(356f - stW, ticketTop + 12f, 356f, ticketTop + 32f)
+    kit.rounded(c, stPill, stBg, 5f)
+    kit.centerText(c, stLabel, stPill, 10f, stColor, true)
 
-    kit.text(c, "RINCIAN PESANAN", UiGrid.PAD + 16f, y + 26f, UiGrid.TEXT_LABEL, kit.muted, true)
-    kit.textRight(c, methodText, UiGrid.RIGHT - 16f, y + 26f, 200f, UiGrid.TEXT_LABEL, kit.muted)
+    kit.text(c, "#$pickupCode", 34f, ticketTop + 58f, 30f, kit.blue, true)
+    subtitleLines.forEachIndexed { i, line ->
+        kit.text(
+            c,
+            line,
+            34f,
+            ticketTop + 78f + i * 14f,
+            11f,
+            if (cancelNote != null) kit.danger else kit.muted,
+            cancelNote != null,
+        )
+    }
 
-    var itemY = y + 40f
+    drawOrderProgressTrack(c, status, 34f, 356f, ticketTop + 94f + extraSubH)
+
+    val dashY = ticketTop + 142f + extraSubH
+    dashedPaint.color = kit.divider
+    c.drawLine(28f, dashY, 362f, dashY, dashedPaint)
+
+    kit.text(c, "RINCIAN ITEM", 34f, dashY + 20f, 10f, kit.muted, true)
+    kit.textRight(c, timeText, 356f, dashY + 20f, 90f, 10f, kit.muted)
+
+    var itemY = dashY + 30f
     if (ticketItems.isEmpty()) {
-        kit.text(c, "1× Pesanan Kantin Jajanin", UiGrid.PAD + 16f, itemY + 20f, UiGrid.TEXT_BODY, kit.ink, true)
-        kit.textRight(c, formatRupiah(itemsSubtotal), UiGrid.RIGHT - 16f, itemY + 20f, 110f, UiGrid.TEXT_BODY, kit.ink, true)
-        itemY += 36f
+        kit.text(c, "1× Pesanan Kantin Jajanin", 34f, itemY + 16f, 12.5f, kit.ink, true)
+        kit.textRight(c, formatRupiah(totalIdr), 356f, itemY + 16f, 110f, 12.5f, kit.ink, true)
+        itemY += 28f
     } else {
         ticketItems.forEachIndexed { idx, row ->
             row.titleLines.forEachIndexed { lIdx, line ->
-                kit.text(c, line, UiGrid.PAD + 16f, itemY + 18f + lIdx * bTitleStep, UiGrid.TEXT_BODY, kit.ink, true)
+                kit.text(c, line, 34f, itemY + 17f + lIdx * bTitleStep, 12.5f, kit.ink, true)
             }
             row.variantLines.forEachIndexed { lIdx, line ->
-                kit.text(c, line, UiGrid.PAD + 16f, itemY + row.variantStartRelY + lIdx * bVarStep, UiGrid.TEXT_LABEL, kit.blue, true)
+                kit.text(c, line, 34f, itemY + row.variantStartRelY + lIdx * bVarStep, 11f, kit.blue, true)
             }
-            kit.textRight(c, row.sub, UiGrid.RIGHT - 16f, itemY + 18f, row.subW + 14f, UiGrid.TEXT_BODY, kit.ink, true)
+            kit.textRight(c, row.sub, 356f, itemY + 17f, row.subW + 14f, 12.5f, kit.ink, true)
             if (idx < ticketItems.lastIndex) {
-                kit.line(c, UiGrid.PAD + 16f, itemY + row.rowH - 1f, UiGrid.RIGHT - 16f, itemY + row.rowH - 1f, kit.divider)
+                kit.line(c, 34f, itemY + row.rowH - 1f, 356f, itemY + row.rowH - 1f, kit.divider)
             }
             itemY += row.rowH
         }
     }
 
-    val dashY = itemY + 8f
-    dashedPaint.color = kit.divider
-    c.drawLine(UiGrid.PAD + 16f, dashY, UiGrid.RIGHT - 16f, dashY, dashedPaint)
+    kit.line(c, 34f, ticketBottom - 34f, 356f, ticketBottom - 34f, kit.divider)
+    kit.text(c, "Total Pembayaran", 34f, ticketBottom - 13f, 13f, kit.ink, true)
+    kit.textRight(c, formatRupiah(totalIdr), 356f, ticketBottom - 12f, 140f, 15f, kit.blue, true)
 
-    val subY = dashY + 24f
-    kit.text(c, "Subtotal", UiGrid.PAD + 16f, subY, UiGrid.TEXT_BODY, kit.muted)
-    kit.textRight(c, formatRupiah(itemsSubtotal), UiGrid.RIGHT - 16f, subY, 140f, UiGrid.TEXT_BODY, kit.ink, true)
+    y = ticketBottom + 12f
 
-    val feeY = subY + 24f
-    kit.text(c, "Biaya layanan", UiGrid.PAD + 16f, feeY, UiGrid.TEXT_BODY, kit.muted)
-    kit.textRight(c, formatRupiah(feeIdr), UiGrid.RIGHT - 16f, feeY, 140f, UiGrid.TEXT_BODY, kit.ink, true)
-
-    kit.line(c, UiGrid.PAD + 16f, feeY + 12f, UiGrid.RIGHT - 16f, feeY + 12f, kit.divider)
-
-    val totalY = feeY + 34f
-    kit.text(c, "Total", UiGrid.PAD + 16f, totalY, UiGrid.TEXT_SUBTITLE, kit.ink, true)
-    kit.textRight(c, formatRupiah(totalIdr), UiGrid.RIGHT - 16f, totalY, 160f, 17f, kit.blue, true)
-
-    y = receiptCard.bottom + UiGrid.GAP_MD
-
-    // 3. Warung, Jadwal & Lokasi Ambil + Chat / Telepon
+    // 2. Section: Warung, Lokasi Ambil (Kelas/Ruangan) & Kontak / Chat Penjual
+    val targetOrderId = matchedOrder?.id ?: lastOrderId
     val unreadForOrder = targetOrderId?.let { unreadChatByOrder[it] ?: 0 } ?: 0
     val hasSellerPhone = sellerPhone.isNotBlank()
     val orderStallId = matchedOrder?.stallId?.takeIf { it.isNotBlank() }
@@ -314,414 +193,539 @@ internal fun JajaninView.drawReady(c: Canvas, w: Float, h: Float) {
         ?: localProduct?.pickupRoom?.takeIf { it.isNotBlank() }
         ?: orderStallId?.let { storeDirectoryById[it]?.location?.trim()?.takeIf { loc -> loc.isNotBlank() } }
         ?: ""
-    val schedLabel = matchedOrder?.pickupScheduleLabel?.takeIf { it.isNotBlank() } ?: "Ambil Hari Ini"
+    val roomBonus = if (pickupRoom.isNotBlank()) 18f else 0f
+    val roomCardH = 114f + roomBonus
+    val roomCard = RectF(20f, y, 370f, y + roomCardH)
+    kit.rounded(c, roomCard, kit.card, 8f, kit.border)
+    kit.rect(c, 20f, y + 8f, 23.5f, y + roomCardH - 8f, kit.blue)
 
-    val roomBonus = if (pickupRoom.isNotBlank()) 22f else 0f
-    val roomCardH = 148f + roomBonus
-    val roomCard = RectF(UiGrid.PAD, y, UiGrid.RIGHT, y + roomCardH)
-    kit.rounded(c, roomCard, kit.card, UiGrid.CARD_RADIUS, kit.border)
-
-    kit.text(c, "WARUNG & PENGAMBILAN", UiGrid.PAD + 16f, y + 26f, UiGrid.TEXT_LABEL, kit.muted, true)
-    if (orderStallId != null) {
-        drawTrailingActionWithArrow(c, "Profil Toko", UiGrid.RIGHT - 16f, y + 26f, UiGrid.TEXT_LABEL, kit.blue)
-        bounds.putVisible(
-            "openStore:$orderStallId",
-            RectF(UiGrid.PAD, y + 6f, UiGrid.RIGHT, y + 54f),
-            topLimit = UiGrid.HEADER_H,
-            bottomLimit = bottomDockTop,
-        )
+    kit.text(c, "WARUNG & LOKASI AMBIL", 34f, y + 20f, 9.5f, kit.muted, true)
+    val schedLabel = matchedOrder?.pickupScheduleLabel?.takeIf { it.isNotBlank() }
+    if (schedLabel != null) {
+        val isPo = matchedOrder.isPreOrder
+        val pillW = (kit.measure(schedLabel, 9.5f, true) + 14f).coerceAtMost(200f)
+        val pillRect = RectF(356f - pillW, y + 9f, 356f, y + 27f)
+        kit.rounded(c, pillRect, if (isPo) kit.warnBox else kit.tint, 5f)
+        kit.centerText(c, schedLabel, pillRect, 9.5f, if (isPo) Color.rgb(183, 116, 0) else kit.blue, true)
     }
-
     val storeVerified = orderStallId?.let { storeDirectoryById[it]?.isVerified } == true
     StoreVerifiedBadge.drawInlineWithStoreName(
         view = this,
         c = c,
         storeName = storeName,
         isVerified = storeVerified,
-        x = UiGrid.PAD + 16f,
-        baselineY = y + 50f,
-        maxTotalWidth = UiGrid.WIDTH - 32f,
+        x = 34f,
+        baselineY = y + 41f,
+        maxTotalWidth = if (orderStallId != null) 232f else 320f,
         textSize = 16f,
         textColor = kit.blue,
         bold = true,
     )
+    if (orderStallId != null) {
+        drawTrailingActionWithArrow(c, "Profil Toko", 356f, y + 41f, 10.5f, kit.blue)
+        bounds.putVisible(
+            "openStore:$orderStallId",
+            RectF(28f, y + 24f, 362f, y + 48f),
+            topLimit = HEADER_H,
+            bottomLimit = h - 70f,
+        )
+    }
 
-    val schedColor = if (matchedOrder?.isPreOrder == true) kit.star else kit.ink
-    kit.textEllipsized(c, schedLabel, UiGrid.PAD + 16f, y + 72f, UiGrid.WIDTH - 32f, UiGrid.TEXT_BODY, schedColor, true)
     if (pickupRoom.isNotBlank()) {
-        kit.textEllipsized(c, "Lokasi ambil: $pickupRoom", UiGrid.PAD + 16f, y + 94f, UiGrid.WIDTH - 32f, UiGrid.TEXT_LABEL, kit.muted)
-    } else if (sellerOwner.isNotBlank()) {
-        kit.textEllipsized(c, "Penjual: $sellerOwner", UiGrid.PAD + 16f, y + 94f, UiGrid.WIDTH - 32f, UiGrid.TEXT_LABEL, kit.muted)
+        kit.textEllipsized(c, "Ambil di: $pickupRoom", 34f, y + 59f, 320f, 12f, kit.ink, true)
+    }
+    val sellerIdentity = sellerOwner.ifBlank { "Koordinasi langsung dengan penjual" }
+    kit.textEllipsized(c, sellerIdentity, 34f, y + 60f + roomBonus, 320f, 11.5f, kit.muted, sellerOwner.isNotBlank() && pickupRoom.isBlank())
+
+    kit.line(c, 34f, y + 70f + roomBonus, 356f, y + 70f + roomBonus, kit.divider)
+    if (hasSellerPhone) {
+        val localPhone = displayBuyerPhone(sellerPhone)
+        drawIcon(c, "phone", 41f, y + 91f + roomBonus, 13.5f, kit.blue)
+        kit.textEllipsized(c, localPhone, 53f, y + 95f + roomBonus, 128f, 11.5f, kit.ink, true)
+
+        val callBtn = RectF(184f, y + 78f + roomBonus, 244f, y + 104f + roomBonus)
+        kit.rounded(c, callBtn, kit.bg, 6f, kit.border)
+        kit.centerText(c, "Telepon", callBtn, 10.5f, kit.ink, true)
+        bounds.putVisible("dialPhone:$sellerPhone", callBtn, topLimit = HEADER_H, bottomLimit = h - 70f)
+    } else {
+        drawIcon(c, "chat", 42f, y + 91f + roomBonus, 14f, kit.blue)
+        kit.textEllipsized(c, "Koordinasi langsung via chat", 55f, y + 95f + roomBonus, 180f, 11f, kit.muted)
     }
 
-    val btnTop = y + 90f + roomBonus
-    val btnBot = btnTop + UiGrid.TOUCH_H
-    if (hasSellerPhone && !targetOrderId.isNullOrBlank()) {
-        val phoneBtn = RectF(UiGrid.PAD + 16f, btnTop, 174f, btnBot)
-        drawSecondaryButton(c, phoneBtn, "Telepon", hitKey = "dialPhone:$sellerPhone")
-        bounds.putVisible("dialPhone:$sellerPhone", phoneBtn, topLimit = UiGrid.HEADER_H, bottomLimit = bottomDockTop)
-
-        val chatBtn = RectF(182f, btnTop, UiGrid.RIGHT - 16f, btnBot)
+    if (!targetOrderId.isNullOrBlank()) {
+        val chatBtn = RectF(250f, y + 78f + roomBonus, 356f, y + 104f + roomBonus)
+        kit.rounded(c, chatBtn, kit.blue, 6f)
         val chatLabel = if (unreadForOrder > 0) "Chat ($unreadForOrder)" else "Chat Penjual"
-        drawSecondaryButton(c, chatBtn, chatLabel, hitKey = "chatOrder:$targetOrderId", accent = true)
-        bounds.putVisible("chatOrder:$targetOrderId", chatBtn, topLimit = UiGrid.HEADER_H, bottomLimit = bottomDockTop)
-    } else if (!targetOrderId.isNullOrBlank()) {
-        val chatBtn = RectF(UiGrid.PAD + 16f, btnTop, UiGrid.RIGHT - 16f, btnBot)
-        val chatLabel = if (unreadForOrder > 0) "Chat Penjual ($unreadForOrder)" else "Chat Penjual"
-        drawSecondaryButton(c, chatBtn, chatLabel, hitKey = "chatOrder:$targetOrderId", accent = true)
-        bounds.putVisible("chatOrder:$targetOrderId", chatBtn, topLimit = UiGrid.HEADER_H, bottomLimit = bottomDockTop)
+        kit.centerText(c, chatLabel, chatBtn, 10.5f, Color.WHITE, true)
+        bounds.putVisible("chatOrder:$targetOrderId", chatBtn, topLimit = HEADER_H, bottomLimit = h - 70f)
+        press(c, "chatOrder:$targetOrderId", chatBtn, 6f)
     }
 
-    y = roomCard.bottom + UiGrid.GAP_MD
+    y += roomCardH + 12f
 
-    // 4. Rating Card (hanya jika Selesai)
-    if (targetOrderId != null && status.equals(STATUS_COMPLETED, ignoreCase = true)) {
+    // 3. Payment Info Row
+    val (payLabel, payColor) = paymentLabel(payStatus)
+    val methodLabel = if (method == "cash") "Tunai (Bayar saat ambil)" else "Midtrans (QRIS Dinamis)"
+    val activeOrder = !isTerminalStatus(status)
+    val needsPayment = matchedOrder?.let { com.jajanin.app.data.repository.buyerCanPayOrder(it) } ?: false
+    val hasProofPhoto = method == "qris" && !matchedOrder?.paymentProofUrl.isNullOrBlank()
+    val remSec = if (activeOrder && method == "qris" && (payStatus == "unpaid" || payStatus == "rejected" || payStatus == "waiting_verification")) {
+        com.jajanin.app.data.repository.remainingPaymentSeconds(matchedOrder?.effectiveDeadlineIso)
+    } else {
+        null
+    }
+    if (remSec != null && remSec > 0L && currentScreen == com.jajanin.app.core.navigation.Screen.READY) {
+        postInvalidateDelayed(1000)
+    }
+    val payBoxH = when {
+        needsPayment && remSec != null -> 104f
+        needsPayment -> 86f
+        hasProofPhoto -> 86f
+        else -> 48f
+    }
+    val payRect = RectF(20f, y, 370f, y + payBoxH)
+    kit.rounded(c, payRect, kit.card, 8f, kit.border)
+    kit.text(c, "Metode: $methodLabel", 34f, y + 28f, 12.5f, kit.ink, true)
+    kit.textRight(c, payLabel, 356f, y + 28f, 130f, 11.5f, payColor, true)
+
+    if (needsPayment && matchedOrder != null) {
+        var btnTop = y + 44f
+        if (remSec != null) {
+            val timerText = if (remSec <= 0L) {
+                "Batas bayar Midtrans habis · pesanan segera dibatalkan"
+            } else {
+                "Sisa waktu bayar Midtrans: ${com.jajanin.app.data.repository.formatCountdownMmSs(remSec)}"
+            }
+            kit.textEllipsized(
+                c,
+                timerText,
+                34f,
+                y + 48f,
+                322f,
+                10.5f,
+                if (remSec <= 120L) kit.danger else Color.rgb(183, 116, 0),
+                true,
+            )
+            btnTop = y + 60f
+        }
+        val proofBtn = RectF(34f, btnTop, 356f, btnTop + 32f)
+        kit.rounded(c, proofBtn, kit.tint, 6f, kit.blue)
+        kit.centerText(
+            c,
+            "Bayar Sekarang (Midtrans)",
+            proofBtn,
+            11.5f,
+            kit.blue,
+            true
+        )
+        bounds.putVisible("myOrderPaid:${matchedOrder.id}", proofBtn, topLimit = HEADER_H, bottomLimit = h - 70f)
+    } else if (hasProofPhoto && matchedOrder != null) {
+        val viewBtn = RectF(34f, y + 44f, 356f, y + 76f)
+        kit.rounded(c, viewBtn, kit.bg, 6f, kit.border)
+        kit.centerText(c, "Lihat Foto Bukti Lama", viewBtn, 11.5f, kit.blue, true)
+        bounds.putVisible("viewProof:${matchedOrder.id}", viewBtn, topLimit = HEADER_H, bottomLimit = h - 70f)
+    }
+
+    var endContentY = y + payBoxH
+    if (payStatus.equals("paid", ignoreCase = true) && !isTerminalStatus(status)) {
+        val lockLines = kit.wrap(
+            "Pesanan sudah dibayar lunas · tidak dapat dibatalkan oleh pembeli.",
+            326f,
+            10.5f,
+            maxLines = 3,
+            bold = true,
+        )
+        val lockLineH = 14.5f
+        val lockH = maxOf(38f, 14f + lockLines.size * lockLineH + 8f)
+        val lockBox = RectF(20f, endContentY + 10f, 370f, endContentY + 10f + lockH)
+        kit.rounded(c, lockBox, kit.warnBox, 8f, Color.rgb(183, 116, 0))
+        lockLines.forEachIndexed { idx, line ->
+            kit.text(c, line, 32f, lockBox.top + 20f + idx * lockLineH, 10.5f, Color.rgb(183, 116, 0), true)
+        }
+        endContentY = lockBox.bottom
+    }
+
+    // 4. Rating Card (Toko, Durasi, Rasa 1-5) — hanya muncul setelah penjual menyelesaikan pesanan
+    val canRateOrder = targetOrderId != null && status.equals(STATUS_COMPLETED, ignoreCase = true)
+    if (canRateOrder && targetOrderId != null) {
         val existingRating = myOrderRatings[targetOrderId]
-        val rateCard = RectF(UiGrid.PAD, y, UiGrid.RIGHT, y + 72f)
+        val rateTop = endContentY + 12f
+        val rateCard = RectF(20f, rateTop, 370f, rateTop + 62f)
+        val goldColor = Color.rgb(217, 119, 6)
         kit.rounded(
             c,
             rateCard,
             if (existingRating != null) kit.card else kit.warnBox,
-            UiGrid.CARD_RADIUS,
-            if (existingRating != null) kit.border else kit.star,
+            8f,
+            if (existingRating != null) kit.border else goldColor,
         )
         if (existingRating != null) {
             val avgStr = String.format(java.util.Locale.US, "%.1f", existingRating.ratingOverall)
-            kit.text(c, "Rating Terkirim · ★ $avgStr / 5.0", UiGrid.PAD + 16f, y + 29f, UiGrid.TEXT_BODY, kit.star, true)
+            kit.text(c, "Rating Terkirim · ★ $avgStr / 5.0", 34f, rateTop + 25f, 12.5f, goldColor, true)
             kit.textEllipsized(
                 c,
                 "Toko ${existingRating.ratingStore} · Durasi ${existingRating.ratingDuration} · Rasa ${existingRating.ratingTaste}",
-                UiGrid.PAD + 16f,
-                y + 51f,
-                220f,
-                UiGrid.TEXT_LABEL,
+                34f,
+                rateTop + 45f,
+                238f,
+                11f,
                 kit.muted,
             )
-            val editBtn = RectF(UiGrid.RIGHT - 86f, y + 16f, UiGrid.RIGHT - 14f, y + 56f)
-            drawSecondaryButton(c, editBtn, "Ubah", hitKey = "rateOrder:$targetOrderId", accent = true)
+            val editPill = RectF(292f, rateTop + 17f, 358f, rateTop + 45f)
+            kit.rounded(c, editPill, kit.tint, 6f, kit.blue)
+            kit.centerText(c, "Ubah", editPill, 11f, kit.blue, true)
         } else {
-            kit.text(c, "Beri Rating Pesanan", UiGrid.PAD + 16f, y + 29f, UiGrid.TEXT_BODY, kit.star, true)
-            kit.textEllipsized(c, "Nilai toko, durasi & rasa (1–5)", UiGrid.PAD + 16f, y + 51f, 210f, UiGrid.TEXT_LABEL, kit.ink)
-            val rateBtn = RectF(UiGrid.RIGHT - 108f, y + 16f, UiGrid.RIGHT - 14f, y + 56f)
-            kit.rounded(c, rateBtn, kit.star, UiGrid.BTN_RADIUS)
-            kit.centerText(c, "Beri Nilai", rateBtn, UiGrid.TEXT_BODY, Color.WHITE, true)
+            kit.text(c, "Beri Rating Pesanan (1–5 Bintang)", 34f, rateTop + 25f, 12.5f, goldColor, true)
+            kit.textEllipsized(c, "Nilai Toko, Durasi penyiapan & Rasa", 34f, rateTop + 45f, 232f, 11f, kit.ink)
+            val rateBtn = RectF(280f, rateTop + 17f, 358f, rateTop + 45f)
+            kit.rounded(c, rateBtn, goldColor, 6f)
+            kit.centerText(c, "Beri Nilai", rateBtn, 11f, Color.WHITE, true)
         }
-        press(c, "rateOrder:$targetOrderId", rateCard, UiGrid.CARD_RADIUS)
-        bounds.putVisible("rateOrder:$targetOrderId", rateCard, topLimit = UiGrid.HEADER_H, bottomLimit = bottomDockTop)
-        y = rateCard.bottom + UiGrid.GAP_MD
+        press(c, "rateOrder:$targetOrderId", rateCard, 8f)
+        bounds.putVisible("rateOrder:$targetOrderId", rateCard, topLimit = HEADER_H, bottomLimit = h - 70f)
+        endContentY = rateCard.bottom
     }
 
-    // 5. Laporkan Penjual — smaller, understated secondary action inside Order Detail only
+    // 5. Laporkan Penjual (Wajib 2 Bukti Foto -> langsung diteruskan ke Developer)
     if (targetOrderId != null && matchedOrder != null) {
-        val repRow = RectF(UiGrid.PAD, y, UiGrid.RIGHT, y + 48f)
-        kit.text(c, "Ada masalah dengan pesanan ini?", UiGrid.PAD + 4f, y + 29f, UiGrid.TEXT_LABEL, kit.muted)
-        val repPill = RectF(UiGrid.RIGHT - 116f, y + 4f, UiGrid.RIGHT, y + 44f)
-        kit.rounded(c, repPill, kit.bg, UiGrid.BTN_RADIUS, kit.border)
-        kit.centerText(c, "Laporkan", repPill, UiGrid.TEXT_LABEL, kit.muted, true)
-        press(c, "reportOrder:$targetOrderId", repPill, UiGrid.BTN_RADIUS)
-        bounds.putVisible("reportOrder:$targetOrderId", repPill, topLimit = UiGrid.HEADER_H, bottomLimit = bottomDockTop)
-        y = repRow.bottom + UiGrid.GAP_MD
+        val repTop = endContentY + 10f
+        val repCard = RectF(20f, repTop, 370f, repTop + 48f)
+        kit.rounded(c, repCard, kit.card, 8f, kit.dangerBorder)
+        kit.text(c, "Ada kendala dengan penjual?", 34f, repTop + 21f, 11.5f, kit.ink, true)
+        kit.text(c, "Laporkan dengan 2 foto bukti ke Developer", 34f, repTop + 37f, 10f, kit.muted)
+        val repBtn = RectF(274f, repTop + 10f, 358f, repTop + 38f)
+        kit.rounded(c, repBtn, kit.bg, 6f, kit.danger)
+        kit.centerText(c, "Laporkan", repBtn, 10.5f, kit.danger, true)
+        press(c, "reportOrder:$targetOrderId", repCard, 8f)
+        bounds.putVisible("reportOrder:$targetOrderId", repCard, topLimit = HEADER_H, bottomLimit = h - 70f)
+        endContentY = repCard.bottom
     }
 
     c.restoreToCount(bodySave)
-    contentHeight = (y - off) + UiGrid.GAP_LG
+    contentHeight = (endContentY - off) + 24f
 
-    // Unified Header
-    drawUnifiedHeader(c, "Detail Pesanan", showBack = true)
+    // Flat Top Header
+    kit.rect(c, 0f, 0f, w, HEADER_H, kit.bg)
+    drawIcon(c, "chevronLeft", 28f, 32f, 18f, kit.ink)
+    kit.text(c, "Detail Pesanan", 50f, 37f, 18f, kit.ink, true)
+    kit.line(c, 20f, HEADER_H, 370f, HEADER_H, kit.divider)
+    bounds["headerBack"] = RectF(12f, 10f, 64f, HEADER_H)
 
-    // Bottom Sticky Action Bar (Hide Batalkan completely if paid or expired!)
-    kit.rect(c, 0f, bottomDockTop, w, h, kit.bg)
-    kit.line(c, UiGrid.PAD, bottomDockTop, UiGrid.RIGHT, bottomDockTop, kit.divider)
-    val dockBtnTop = bottomDockTop + 14f
-    val dockBtnBot = dockBtnTop + UiGrid.TOUCH_H
+    // Bottom Action CTA (Pre-Order & pesanan yang sudah bayar dikunci — hanya izinkan saat detail order sudah terkonfirmasi)
+    val canBuyerCancel = matchedOrder?.let { com.jajanin.app.data.repository.buyerCanCancelOrder(it) } ?: false
     if (canBuyerCancel && targetOrderId != null) {
-        val cancelBtn = RectF(UiGrid.PAD, dockBtnTop, 140f, dockBtnBot)
-        drawDangerButton(c, cancelBtn, "Batalkan", hitKey = "buyerCancel:$targetOrderId")
-        bounds["buyerCancel:$targetOrderId"] = cancelBtn
+        val cancelBtn = RectF(20f, h - 62f, 134f, h - 14f)
+        kit.rounded(c, cancelBtn, kit.card, 8f, kit.dangerBorder)
+        kit.centerText(c, "Batalkan", cancelBtn, 13f, kit.danger, true)
+        press(c, "buyerCancel:$targetOrderId", cancelBtn, 8f)
+        bounds["buyerCancel:$targetOrderId"] = RectF(cancelBtn)
 
-        val cta = RectF(152f, dockBtnTop, UiGrid.RIGHT, dockBtnBot)
-        drawSecondaryButton(c, cta, "Lihat Semua Pesanan", hitKey = "orders", accent = true)
-        bounds["orders"] = cta
+        val cta = RectF(144f, h - 62f, w - 20f, h - 14f)
+        kit.rounded(c, cta, kit.blue, 8f)
+        kit.centerText(c, "Lihat Semua Pesanan", cta, 13.5f, Color.WHITE, true)
+        bounds["orders"] = RectF(cta)
     } else {
-        val cta = RectF(UiGrid.PAD, dockBtnTop, UiGrid.RIGHT, dockBtnBot)
-        drawSecondaryButton(c, cta, "Lihat Semua Pesanan", hitKey = "orders", accent = true)
-        bounds["orders"] = cta
+        val cta = RectF(20f, h - 62f, w - 20f, h - 14f)
+        kit.rounded(c, cta, kit.blue, 8f)
+        kit.centerText(c, "Lihat Semua Pesanan", cta, 14f, Color.WHITE, true)
+        bounds["orders"] = RectF(cta)
     }
 }
 
-/**
- * Pesanan Saya Pembeli:
- * - Tab "Aktif", "Selesai", "Dibatalkan" dengan warna status konsisten.
- * - Kartu lebih ringkas; alasan pembatalan tampil penuh hingga 2 baris.
- * - "Laporkan Penjual" dipindah ke Detail Pesanan agar daftar pesanan nyaman dibaca.
- */
 internal fun JajaninView.drawOrders(c: Canvas, w: Float, h: Float) {
     c.drawColor(kit.bg)
     val off = -scroll
-    val bottomClip = h - UiGrid.NAV_CLEAR
-    fun visible(top: Float, bottom: Float) = bottom >= UiGrid.HEADER_H && top <= bottomClip
-
-    val orders = myOrders
-    val activeList = orders.filter { !isTerminalStatus(it.status) }
-    val completedList = orders.filter { it.status.equals(STATUS_COMPLETED, ignoreCase = true) }
-    val cancelledList = orders.filter { it.status.equals(STATUS_CANCELLED, ignoreCase = true) }
-    val currentTab = if (buyerOrdersFilter in listOf("Aktif", "Selesai", "Dibatalkan")) buyerOrdersFilter else "Aktif"
-
-    val shownList = when (currentTab) {
-        "Selesai" -> completedList
-        "Dibatalkan" -> cancelledList
-        else -> activeList
-    }
+    val bottomClip = h - NAV_HEIGHT
+    fun visible(top: Float, bottom: Float) = bottom >= HEADER_H && top <= bottomClip
 
     val bodySave = c.save()
-    c.clipRect(0f, UiGrid.HEADER_H, w, h)
+    c.clipRect(0f, HEADER_H, w, h)
 
-    var y = UiGrid.HEADER_H + UiGrid.GAP_SM + off
-
-    // Tab Filter Bar: Aktif / Selesai / Dibatalkan
-    if (visible(y, y + 40f)) {
-        kit.line(c, UiGrid.PAD, y + 38f, UiGrid.RIGHT, y + 38f, kit.divider)
-        val tabSpecs = listOf(
-            "Aktif" to "Aktif (${activeList.size})",
-            "Selesai" to "Selesai (${completedList.size})",
-            "Dibatalkan" to "Dibatalkan (${cancelledList.size})",
-        )
-        val tabW = UiGrid.WIDTH / 3f
-        tabSpecs.forEachIndexed { idx, (key, label) ->
-            val left = UiGrid.PAD + idx * tabW
-            val tabRect = RectF(left, y, left + tabW, y + 38f)
-            val isSel = currentTab == key
-            val activeAccent = when (key) {
-                "Selesai" -> kit.success
-                "Dibatalkan" -> kit.danger
-                else -> kit.blue
-            }
-            kit.centerText(
-                c,
-                label,
-                RectF(tabRect.left, tabRect.top, tabRect.right, tabRect.bottom - 3f),
-                13f,
-                if (isSel) activeAccent else kit.muted,
-                isSel,
-            )
-            if (isSel) {
-                kit.rect(c, left + 10f, y + 35.5f, left + tabW - 10f, y + 38.5f, activeAccent)
-            }
-            bounds.putVisible("ordersTab:$key", tabRect, topLimit = UiGrid.HEADER_H, bottomLimit = bottomClip)
-        }
-    }
-    y += 50f
+    val orders = myOrders
+    var y = 76f + off
 
     when {
         myOrdersLoading && orders.isEmpty() -> {
-            kit.centerText(c, "Memuat pesanan...", RectF(UiGrid.PAD, 240f, UiGrid.RIGHT, 300f), UiGrid.TEXT_BODY, kit.muted)
+            kit.centerText(c, "Memuat pesanan...", RectF(24f, 260f, 366f, 320f), 13.5f, kit.muted)
             contentHeight = 0f
         }
         myOrdersError != null && orders.isEmpty() -> {
-            kit.centerText(c, "Gagal memuat pesanan.", RectF(UiGrid.PAD, 210f, UiGrid.RIGHT, 248f), UiGrid.TEXT_BODY, kit.danger, true)
-            kit.centerText(c, (myOrdersError ?: "").take(60), RectF(UiGrid.PAD, 248f, UiGrid.RIGHT, 278f), UiGrid.TEXT_LABEL, kit.muted)
-            val retry = RectF(120f, 292f, 270f, 340f)
-            drawPrimaryButton(c, retry, "Muat Ulang", hitKey = "myOrdersRetry")
-            bounds["myOrdersRetry"] = retry
+            kit.centerText(c, "Gagal memuat pesanan.", RectF(24f, 232f, 366f, 270f), 13.5f, kit.danger, true)
+            kit.centerText(c, (myOrdersError ?: "").take(52), RectF(24f, 268f, 366f, 296f), 11f, kit.muted)
+            val retry = RectF(125f, 308f, 265f, 350f)
+            kit.rounded(c, retry, kit.blue, 8f)
+            kit.centerText(c, "Muat ulang", retry, 13f, Color.WHITE, true)
+            bounds["myOrdersRetry"] = RectF(retry)
             contentHeight = 0f
         }
-        shownList.isEmpty() -> {
-            val emptyCard = RectF(UiGrid.PAD, y + 16f, UiGrid.RIGHT, y + 160f)
-            if (visible(emptyCard.top, emptyCard.bottom)) {
-                kit.rounded(c, emptyCard, kit.card, UiGrid.CARD_RADIUS, kit.border)
-                drawIcon(c, "receipt", emptyCard.centerX(), emptyCard.top + 46f, 28f, kit.blue)
-                val emptyTitle = when (currentTab) {
-                    "Selesai" -> "Belum ada pesanan selesai"
-                    "Dibatalkan" -> "Tidak ada pesanan dibatalkan"
-                    else -> "Belum ada pesanan aktif"
-                }
-                kit.centerText(c, emptyTitle, RectF(UiGrid.PAD + 16f, emptyCard.top + 74f, UiGrid.RIGHT - 16f, emptyCard.top + 100f), UiGrid.TEXT_BODY, kit.ink, true)
-                kit.centerText(c, "Pesananmu di kantin akan tampil di sini.", RectF(UiGrid.PAD + 16f, emptyCard.top + 100f, UiGrid.RIGHT - 16f, emptyCard.top + 126f), UiGrid.TEXT_LABEL, kit.muted)
-            }
+        orders.isEmpty() -> {
+            kit.centerText(c, "Belum ada pesanan.", RectF(24f, 250f, 366f, 290f), 14f, kit.ink, true)
+            kit.centerText(c, "Pesanan yang kamu buat akan muncul di sini.", RectF(24f, 276f, 366f, 316f), 12f, kit.muted)
             contentHeight = 0f
         }
         else -> {
-            shownList.forEach { order ->
-                y = drawCompactBuyerOrderCard(c, order, y, ::visible, bottomClip)
-                y += UiGrid.GAP_SM + 4f
+            val activeList = orders.filter { !isTerminalStatus(it.status) }
+            val historyList = orders.filter { isTerminalStatus(it.status) }
+
+            if (activeList.isNotEmpty()) {
+                if (visible(y, y + 20f)) {
+                    kit.text(c, "PESANAN AKTIF (${activeList.size})", 20f, y + 13f, 10.5f, kit.muted, true)
+                }
+                y += 22f
+                activeList.forEach { order ->
+                    y = drawBuyerOrderItem(c, order, y, active = true, ::visible, bottomClip)
+                    y += 12f
+                }
+                y += 8f
             }
-            contentHeight = (y - off) + UiGrid.NAV_CLEAR + UiGrid.GAP_MD
+
+            if (historyList.isNotEmpty()) {
+                if (visible(y, y + 20f)) {
+                    kit.text(c, "RIWAYAT PESANAN (${historyList.size})", 20f, y + 13f, 10.5f, kit.muted, true)
+                }
+                y += 22f
+                historyList.forEach { order ->
+                    y = drawBuyerOrderItem(c, order, y, active = false, ::visible, bottomClip)
+                    y += 10f
+                }
+            }
+            contentHeight = (y - off) + GLASS_TOP_OFFSET + 20f
         }
     }
 
     c.restoreToCount(bodySave)
 
-    drawUnifiedHeader(c, "Pesanan Saya", showBack = true)
-    drawBottomNav(c, w, h, "Pesanan")
+    c.save()
+    c.translate(-slideX, 0f)
+    kit.rect(c, -100f, 0f, 490f, HEADER_H, kit.bg)
+    drawIcon(c, "chevronLeft", 28f, 32f, 18f, kit.ink)
+    kit.text(c, "Pesanan Saya", 50f, 37f, 18f, kit.ink, true)
+    kit.line(c, 20f, HEADER_H, 370f, HEADER_H, kit.divider)
+    c.restore()
+    bounds["headerBack"] = RectF(12f, 10f, 56f, HEADER_H)
+
+    drawBottomNav(c, w, h, "Orders")
 }
 
-private fun JajaninView.drawCompactBuyerOrderCard(
+private fun JajaninView.drawBuyerOrderItem(
     c: Canvas,
     order: AdminOrder,
     top: Float,
+    active: Boolean,
     visible: (Float, Float) -> Boolean,
-    bottomClip: Float,
+    bottomClip: Float
 ): Float {
-    val isCancelled = order.status.equals(STATUS_CANCELLED, ignoreCase = true)
-    val isCompleted = order.status.equals(STATUS_COMPLETED, ignoreCase = true)
-    val isActive = !isTerminalStatus(order.status)
-
-    val canCancel = isActive && com.jajanin.app.data.repository.buyerCanCancelOrder(order)
-    val canPay = isActive && com.jajanin.app.data.repository.buyerCanPayOrder(order)
-    val canRate = isCompleted
-    val hasActionRow = (isActive && (canPay || canCancel)) || canRate
-
+    val canCancel = active && com.jajanin.app.data.repository.buyerCanCancelOrder(order)
+    val needsProof = com.jajanin.app.data.repository.buyerCanPayOrder(order)
+    val canRate = order.status.equals(STATUS_COMPLETED, ignoreCase = true)
+    val hasActiveActionRow = active && (needsProof || canCancel)
+    val hasHistoryActionRow = !active
+    val hasActionRow = hasActiveActionRow || hasHistoryActionRow
     val totalStr = formatRupiah(order.totalIdr)
-    val totalW = kit.measure(totalStr, UiGrid.TEXT_BODY, true)
-    val summaryMaxW = (UiGrid.WIDTH - 32f - totalW - 12f).coerceAtLeast(160f)
+    val totalW = kit.measure(totalStr, 13.5f, true)
+    val summaryMaxW = (358f - totalW - 10f - 32f).coerceAtLeast(180f)
     val summaryText = order.itemsSummary.ifBlank { "Pesanan Kantin" }
-    val summaryLines = kit.wrap(summaryText, summaryMaxW, UiGrid.TEXT_BODY, maxLines = 2, bold = true)
+    val summaryLines = kit.wrap(summaryText, summaryMaxW, 12.5f, maxLines = 3, bold = true)
         .ifEmpty { listOf(summaryText) }
-    val summaryStep = 18f
+    val summaryStep = 15.5f
     val extraSummaryH = ((summaryLines.size - 1).coerceAtLeast(0)) * summaryStep
-
-    val cancelReasonLines = if (isCancelled && order.cancelReason.isNotBlank()) {
-        kit.wrap("Alasan: ${order.cancelReason}", UiGrid.WIDTH - 32f, UiGrid.TEXT_LABEL, maxLines = 2, bold = false)
-    } else {
-        emptyList()
+    val baseCardH = when {
+        hasActiveActionRow -> 212f
+        active -> 176f
+        else -> 162f
     }
-    val cancelBoxH = if (cancelReasonLines.isNotEmpty()) 14f + cancelReasonLines.size * 15f else 0f
-
-    val baseH = when {
-        hasActionRow -> 150f
-        cancelBoxH > 0f -> 108f + cancelBoxH
-        else -> 104f
-    }
-    val cardH = baseH + extraSummaryH
-    val card = RectF(UiGrid.PAD, top, UiGrid.RIGHT, top + cardH)
+    val cardH = baseCardH + extraSummaryH
+    val card = RectF(20f, top, 370f, top + cardH)
 
     if (visible(card.top, card.bottom)) {
-        drawOrderCardSurface(c, kit, card, order.status)
-
-        // Row 1: #Kode + Waktu + Status Badge
-        val padL = UiGrid.PAD + 16f
-        val padR = UiGrid.RIGHT - 14f
-        val badgeRect = drawUnifiedStatusBadge(c, kit, order.status, padR, top + 12f, height = 24f)
-
-        val codeStr = "#${order.pickupCode}"
-        val codeW = kit.measure(codeStr, UiGrid.TEXT_LABEL, true) + 14f
-        val codeTag = RectF(padL, top + 12f, padL + codeW, top + 36f)
-        kit.rounded(c, codeTag, kit.tint, UiGrid.PILL_RADIUS)
-        kit.centerText(c, codeStr, codeTag, UiGrid.TEXT_LABEL, kit.blue, true)
-
-        val timeMaxW = (badgeRect.left - codeTag.right - 14f).coerceAtLeast(48f)
-        kit.textEllipsized(c, order.timeLabel, codeTag.right + 8f, top + 28f, timeMaxW, UiGrid.TEXT_LABEL, kit.muted)
-
-        // Row 2: Items Summary (up to 2 lines, 14sp) + Total (14sp bold)
-        val itemStartY = top + 58f
-        summaryLines.forEachIndexed { idx, line ->
-            kit.text(c, line, padL, itemStartY + idx * summaryStep, UiGrid.TEXT_BODY, kit.ink, true)
+        kit.rounded(c, card, kit.card, 8f, kit.border)
+        if (active) {
+            kit.rect(c, 20f, top + 10f, 23f, top + cardH - 10f, kit.blue)
         }
-        kit.textRight(c, totalStr, padR, itemStartY, totalW + 8f, UiGrid.TEXT_BODY, kit.ink, true)
 
-        // Row 3: Store Name + Schedule + Payment Countdown / Status
-        val metaY = itemStartY + extraSummaryH + 20f
+        // Row 1: Pickup Code + Time + Status Pill
+        val codeTag = RectF(32f, top + 12f, 84f, top + 34f)
+        kit.rounded(c, codeTag, kit.tint, 5f)
+        kit.centerText(c, "#${order.pickupCode}", codeTag, 11.5f, kit.blue, true)
+
+        kit.text(c, order.timeLabel, 92f, top + 27f, 11f, kit.muted)
+
+        val (stLabel, stColor) = statusLabel(order.status)
+        val stBg = when (stColor) {
+            kit.success -> kit.successSoft
+            kit.danger -> kit.dangerBorder
+            else -> kit.tint
+        }
+        val stW = kit.measure(stLabel, 9.5f, true) + 16f
+        val stRect = RectF(358f - stW, top + 13f, 358f, top + 33f)
+        kit.rounded(c, stRect, stBg, 5f)
+        kit.centerText(c, stLabel, stRect, 9.5f, stColor, true)
+
+        // Row 2: Items Summary (wrapped cleanly up to 3 lines) + Total Price
+        summaryLines.forEachIndexed { sIdx, line ->
+            kit.text(c, line, 32f, top + 52f + sIdx * summaryStep, 12.5f, kit.ink, true)
+        }
+        kit.textRight(c, totalStr, 358f, top + 52f, totalW + 14f, 13.5f, kit.ink, true)
+
+        val rowOff = extraSummaryH
+        // Row 3: Jadwal & Sesi Pengambilan (Hari Ini vs PO Besok)
+        val schedColor = if (order.isPreOrder) Color.rgb(183, 116, 0) else kit.success
+        kit.textEllipsized(c, "Jadwal: ${order.pickupScheduleLabel}", 32f, top + 70f + rowOff, 324f, 10.5f, schedColor, true)
+
+        // Row 4: Warung (+ Verified Badge) + Lokasi Ambil / Telepon Penjual
         val storeLabel = order.sellerStoreName.takeIf { it.isNotBlank() } ?: "Warung Jajanin"
-        val isVerified = order.stallId.isNotBlank() && storeDirectoryById[order.stallId]?.isVerified == true
-        val remSec = if (canPay) com.jajanin.app.data.repository.remainingPaymentSeconds(order.effectiveDeadlineIso) else null
-        if (remSec != null && remSec > 0L && currentScreen == com.jajanin.app.core.navigation.Screen.ORDERS) {
-            postInvalidateDelayed(1000)
+        val isStoreVerified = order.stallId.isNotBlank() && storeDirectoryById[order.stallId]?.isVerified == true
+        val roomSuffix = order.pickupRoom.takeIf { it.isNotBlank() }?.let { " · Ambil: $it" }.orEmpty()
+        val phoneSuffix = if (roomSuffix.isNotBlank()) {
+            roomSuffix
+        } else {
+            order.sellerPhone.takeIf { it.isNotBlank() }?.let { " · HP ${displayBuyerPhone(it)}" }.orEmpty()
         }
-
-        val rightStatusStr = when {
-            isCancelled -> if (order.needsRefund) "Perlu refund admin" else "Dibatalkan"
-            remSec != null && remSec <= 0L -> "Waktu bayar habis"
-            remSec != null -> "Sisa ${com.jajanin.app.data.repository.formatCountdownMmSs(remSec)}"
-            else -> {
-                val (payLabel, _) = paymentLabel(order.paymentStatus)
-                val m = if (order.paymentMethod == "cash") "Tunai" else "Midtrans"
-                "$m · $payLabel"
-            }
-        }
-        val rightStatusColor = when {
-            isCancelled -> kit.danger
-            remSec != null && remSec <= 120L -> kit.danger
-            remSec != null -> kit.star
-            else -> paymentLabel(order.paymentStatus).second
-        }
-        val rightStatusW = kit.measure(rightStatusStr, UiGrid.TEXT_LABEL, true)
-        val storeMaxW = (padR - padL - rightStatusW - 10f).coerceAtLeast(110f)
-        if (isVerified) {
-            StoreVerifiedBadge.drawInlineWithStoreName(
+        if (isStoreVerified) {
+            val endX = StoreVerifiedBadge.drawInlineWithStoreName(
                 view = this,
                 c = c,
                 storeName = storeLabel,
                 isVerified = true,
-                x = padL,
-                baselineY = metaY,
-                maxTotalWidth = storeMaxW,
-                textSize = UiGrid.TEXT_LABEL,
-                textColor = kit.muted,
-                bold = false,
-                stallId = order.stallId,
+                x = 32f,
+                baselineY = top + 87f + rowOff,
+                maxTotalWidth = if (phoneSuffix.isNotBlank()) 195f else 324f,
+                textSize = 11f,
+                textColor = kit.blue,
+                bold = true,
             )
-        } else {
-            kit.textEllipsized(c, storeLabel, padL, metaY, storeMaxW, UiGrid.TEXT_LABEL, kit.muted)
-        }
-        kit.textRight(c, rightStatusStr, padR, metaY, rightStatusW + 6f, UiGrid.TEXT_LABEL, rightStatusColor, true)
-
-        // Row 4: Full cancel reason up to 2 lines OR compact action row
-        if (cancelReasonLines.isNotEmpty()) {
-            val crTop = metaY + 10f
-            val crRect = RectF(padL, crTop, padR, crTop + cancelBoxH - 4f)
-            kit.rounded(c, crRect, kit.dangerBorder, UiGrid.PILL_RADIUS)
-            cancelReasonLines.forEachIndexed { idx, line ->
-                kit.text(c, line, padL + 10f, crTop + 15f + idx * 15f, UiGrid.TEXT_LABEL, kit.danger, false)
+            if (phoneSuffix.isNotBlank() && endX < 340f) {
+                kit.textEllipsized(c, phoneSuffix, endX + 2f, top + 87f + rowOff, 356f - endX, 10.5f, kit.muted)
             }
-        } else if (hasActionRow) {
-            val actionTop = metaY + 14f
-            val actionBot = actionTop + 42f
-            if (canCancel && canPay) {
-                val cancelBtn = RectF(padL, actionTop, 136f, actionBot)
-                drawDangerButton(c, cancelBtn, "Batalkan", hitKey = "buyerCancel:${order.id}")
-                bounds.putVisible("buyerCancel:${order.id}", cancelBtn, topLimit = UiGrid.HEADER_H, bottomLimit = bottomClip)
+        } else {
+            kit.textEllipsized(c, "$storeLabel$phoneSuffix", 32f, top + 87f + rowOff, 324f, 11f, kit.blue, true)
+        }
 
-                val payBtn = RectF(144f, actionTop, padR, actionBot)
-                drawPrimaryButton(c, payBtn, "Bayar Sekarang", hitKey = "myOrderPaid:${order.id}")
-                bounds.putVisible("myOrderPaid:${order.id}", payBtn, topLimit = UiGrid.HEADER_H, bottomLimit = bottomClip)
-            } else if (canPay) {
-                val payBtn = RectF(padL, actionTop, padR, actionBot)
-                drawPrimaryButton(c, payBtn, "Bayar Sekarang", hitKey = "myOrderPaid:${order.id}")
-                bounds.putVisible("myOrderPaid:${order.id}", payBtn, topLimit = UiGrid.HEADER_H, bottomLimit = bottomClip)
-            } else if (canCancel) {
-                val cancelBtn = RectF(padL, actionTop, padR, actionBot)
-                drawDangerButton(c, cancelBtn, "Batalkan Pesanan", hitKey = "buyerCancel:${order.id}")
-                bounds.putVisible("buyerCancel:${order.id}", cancelBtn, topLimit = UiGrid.HEADER_H, bottomLimit = bottomClip)
-            } else if (canRate) {
+        // Row 5: Payment method & status + Detail chevron
+        val (payLabel, payColor) = paymentLabel(order.paymentStatus)
+        val methodName = if (order.paymentMethod == "cash") "Tunai" else "Midtrans"
+        val cancelInfo = order.cancelReason.takeIf {
+            it.isNotBlank() && order.status.equals(STATUS_CANCELLED, ignoreCase = true)
+        }
+        val orderRemSec = if (active && order.paymentMethod == "qris" && (order.paymentStatus == "unpaid" || order.paymentStatus == "rejected" || order.paymentStatus == "waiting_verification")) {
+            com.jajanin.app.data.repository.remainingPaymentSeconds(order.effectiveDeadlineIso)
+        } else {
+            null
+        }
+        if (orderRemSec != null && orderRemSec > 0L && currentScreen == com.jajanin.app.core.navigation.Screen.ORDERS) {
+            postInvalidateDelayed(1000)
+        }
+        if (cancelInfo != null) {
+            kit.textEllipsized(c, "Alasan: $cancelInfo", 32f, top + 106f + rowOff, 200f, 10.5f, kit.danger, true)
+        } else if (orderRemSec != null) {
+            val timerInfo = if (orderRemSec <= 0L) "Midtrans · Waktu habis" else "Midtrans · Sisa ${com.jajanin.app.data.repository.formatCountdownMmSs(orderRemSec)}"
+            kit.textEllipsized(c, timerInfo, 32f, top + 106f + rowOff, 190f, 10.5f, if (orderRemSec <= 120L) kit.danger else Color.rgb(183, 116, 0), true)
+        } else {
+            kit.text(c, "$methodName · $payLabel", 32f, top + 106f + rowOff, 10.5f, payColor, true)
+        }
+        val unreadOrder = unreadChatByOrder[order.id] ?: 0
+        val chatLabel = if (unreadOrder > 0) "Chat ($unreadOrder)" else "Chat"
+        val chatW = kit.measure(chatLabel, 10f, true) + 18f
+        val chatPill = RectF(302f - chatW, top + 92f + rowOff, 302f, top + 112f + rowOff)
+        kit.rounded(
+            c,
+            chatPill,
+            if (unreadOrder > 0) kit.blue else kit.tint,
+            5f,
+            if (unreadOrder > 0) null else kit.blue,
+        )
+        kit.centerText(c, chatLabel, chatPill, 9.5f, if (unreadOrder > 0) Color.WHITE else kit.blue, true)
+        bounds.putVisible("chatOrder:${order.id}", chatPill, topLimit = HEADER_H, bottomLimit = bottomClip)
+        press(c, "chatOrder:${order.id}", chatPill, 5f)
+
+        drawTrailingActionWithArrow(c, "Detail", 358f, top + 106f + rowOff, 11f, kit.blue)
+
+        if (active) {
+            kit.line(c, 32f, top + 116f + rowOff, 358f, top + 116f + rowOff, kit.divider)
+            drawOrderProgressTrack(c, order.status, 34f, 356f, top + 124f + rowOff)
+        }
+
+        if (canCancel && needsProof) {
+            val cancelBtn = RectF(32f, top + 170f + rowOff, 132f, top + 200f + rowOff)
+            kit.rounded(c, cancelBtn, kit.card, 6f, kit.dangerBorder)
+            kit.centerText(c, "Batalkan", cancelBtn, 11f, kit.danger, true)
+            press(c, "buyerCancel:${order.id}", cancelBtn, 6f)
+            bounds.putVisible("buyerCancel:${order.id}", cancelBtn, topLimit = HEADER_H, bottomLimit = bottomClip)
+
+            val payBtn = RectF(140f, top + 170f + rowOff, 358f, top + 200f + rowOff)
+            kit.rounded(c, payBtn, kit.tint, 6f, kit.blue)
+            kit.centerText(
+                c,
+                "Bayar via Midtrans",
+                payBtn,
+                11f,
+                kit.blue,
+                true
+            )
+            bounds.putVisible("myOrderPaid:${order.id}", payBtn, topLimit = HEADER_H, bottomLimit = bottomClip)
+        } else if (canCancel) {
+            val cancelBtn = RectF(32f, top + 170f + rowOff, 358f, top + 200f + rowOff)
+            kit.rounded(c, cancelBtn, kit.card, 6f, kit.dangerBorder)
+            kit.centerText(c, "Batalkan Pesanan", cancelBtn, 11f, kit.danger, true)
+            press(c, "buyerCancel:${order.id}", cancelBtn, 6f)
+            bounds.putVisible("buyerCancel:${order.id}", cancelBtn, topLimit = HEADER_H, bottomLimit = bottomClip)
+        } else if (active && needsProof) {
+            val payBtn = RectF(32f, top + 170f + rowOff, 358f, top + 200f + rowOff)
+            kit.rounded(c, payBtn, kit.tint, 6f, kit.blue)
+            kit.centerText(
+                c,
+                "Bayar via Midtrans",
+                payBtn,
+                11f,
+                kit.blue,
+                true
+            )
+            bounds.putVisible("myOrderPaid:${order.id}", payBtn, topLimit = HEADER_H, bottomLimit = bottomClip)
+        } else if (!active) {
+            kit.line(c, 32f, top + 116f + rowOff, 358f, top + 116f + rowOff, kit.divider)
+            val btnTop = top + 124f + rowOff
+            val btnBottom = btnTop + 28f
+            if (canRate) {
                 val existingRate = myOrderRatings[order.id]
-                val rateBtn = RectF(padL, actionTop, padR, actionBot)
-                kit.rounded(
-                    c,
-                    rateBtn,
-                    if (existingRate != null) kit.card else kit.warnBox,
-                    UiGrid.BTN_RADIUS,
-                    if (existingRate != null) kit.border else kit.star,
-                )
+                val goldColor = Color.rgb(217, 119, 6)
+                val rateBtn = RectF(32f, btnTop, 224f, btnBottom)
+                kit.rounded(c, rateBtn, if (existingRate != null) kit.card else kit.warnBox, 6f, goldColor)
                 val rateText = if (existingRate != null) {
                     "★ ${String.format(java.util.Locale.US, "%.1f", existingRate.ratingOverall)} · Ubah Rating"
                 } else {
-                    "Beri Rating Pesanan (1–5)"
+                    "Beri Rating (1–5)"
                 }
-                kit.centerText(c, rateText, rateBtn, UiGrid.TEXT_LABEL, kit.star, true)
-                press(c, "rateOrder:${order.id}", rateBtn, UiGrid.BTN_RADIUS)
-                bounds.putVisible("rateOrder:${order.id}", rateBtn, topLimit = UiGrid.HEADER_H, bottomLimit = bottomClip)
+                kit.centerText(c, rateText, rateBtn, 10.5f, goldColor, true)
+                press(c, "rateOrder:${order.id}", rateBtn, 6f)
+                bounds.putVisible("rateOrder:${order.id}", rateBtn, topLimit = HEADER_H, bottomLimit = bottomClip)
+
+                val repBtn = RectF(232f, btnTop, 358f, btnBottom)
+                kit.rounded(c, repBtn, kit.card, 6f, kit.dangerBorder)
+                kit.centerText(c, "Laporkan Penjual", repBtn, 10.5f, kit.danger, true)
+                press(c, "reportOrder:${order.id}", repBtn, 6f)
+                bounds.putVisible("reportOrder:${order.id}", repBtn, topLimit = HEADER_H, bottomLimit = bottomClip)
+            } else {
+                val repBtn = RectF(32f, btnTop, 358f, btnBottom)
+                kit.rounded(c, repBtn, kit.card, 6f, kit.dangerBorder)
+                kit.centerText(c, "Laporkan Penjual (2 Foto Bukti)", repBtn, 10.5f, kit.danger, true)
+                press(c, "reportOrder:${order.id}", repBtn, 6f)
+                bounds.putVisible("reportOrder:${order.id}", repBtn, topLimit = HEADER_H, bottomLimit = bottomClip)
             }
         }
 
-        press(c, "buyerOrder:${order.id}", card, UiGrid.CARD_RADIUS)
+        press(c, "buyerOrder:${order.id}", card, 8f)
     }
 
-    val bodyHitBottom = if (hasActionRow) top + 90f + extraSummaryH else top + cardH
+    val hitBottom = when {
+        hasActiveActionRow -> top + 166f + extraSummaryH
+        hasHistoryActionRow -> top + 116f + extraSummaryH
+        else -> top + cardH
+    }
     bounds.putVisible(
         "buyerOrder:${order.id}",
-        RectF(card.left, card.top, card.right, bodyHitBottom),
-        topLimit = UiGrid.HEADER_H,
-        bottomLimit = bottomClip,
+        RectF(card.left, card.top, card.right, hitBottom),
+        topLimit = HEADER_H,
+        bottomLimit = bottomClip
     )
     return top + cardH
 }
@@ -731,20 +735,23 @@ private fun JajaninView.drawOrderProgressTrack(
     status: String,
     left: Float,
     right: Float,
-    top: Float,
+    top: Float
 ) {
-    val stepLabels = listOf("Baru", "Diterima", "Siapkan", "Siap", "Selesai")
+    val stepLabels = listOf("Baru", "Diterima", "Disiapkan", "Siap", "Selesai")
     val stage = when (status.lowercase()) {
         STATUS_PENDING -> 0
         STATUS_CONFIRMED -> 1
         STATUS_PREPARING, STATUS_PROCESSING_LEGACY -> 2
         STATUS_READY -> 3
         STATUS_COMPLETED -> 4
-        else -> -2
+        STATUS_CANCELLED -> -2
+        else -> 0
     }
-    if (stage < 0) return
+    if (stage == -2) {
+        kit.text(c, "Pesanan ini telah dibatalkan.", left, top + 20f, 11f, kit.danger, true)
+        return
+    }
 
-    val st = unifiedStatusStyle(kit, status)
     val segW = (right - left) / stepLabels.size
     val lineY = top + 10f
     val firstCx = left + segW / 2f
@@ -752,26 +759,29 @@ private fun JajaninView.drawOrderProgressTrack(
     kit.line(c, firstCx, lineY, lastCx, lineY, kit.divider)
     if (stage > 0) {
         val activeEndCx = left + segW * stage + segW / 2f
-        kit.rect(c, firstCx, lineY - 1.5f, activeEndCx, lineY + 1.5f, st.accent)
+        kit.rect(c, firstCx, lineY - 1f, activeEndCx, lineY + 1f, kit.blue)
     }
 
     stepLabels.forEachIndexed { idx, label ->
         val cx = left + segW * idx + segW / 2f
         val done = idx <= stage
         val current = idx == stage
-        val r = if (current) 6f else 4.5f
+        val r = if (current) 5.5f else 4f
         if (done) {
-            kit.rounded(c, RectF(cx - r, lineY - r, cx + r, lineY + r), st.accent, r)
+            kit.rounded(c, RectF(cx - r, lineY - r, cx + r, lineY + r), kit.blue, r)
         } else {
             kit.rounded(c, RectF(cx - r, lineY - r, cx + r, lineY + r), kit.card, r, kit.border)
         }
         kit.centerText(
             c,
             label,
-            RectF(cx - segW / 2f, top + 22f, cx + segW / 2f, top + 40f),
-            12f,
-            if (current) st.accent else if (done) kit.ink else kit.muted,
-            current || done,
+            RectF(cx - segW / 2f, top + 20f, cx + segW / 2f, top + 36f),
+            9.5f,
+            if (current) kit.blue else if (done) kit.ink else kit.muted,
+            current || done
         )
     }
 }
+
+private fun displayBuyerPhone(raw: String): String =
+    if (raw.startsWith("+62")) "0" + raw.removePrefix("+62") else raw

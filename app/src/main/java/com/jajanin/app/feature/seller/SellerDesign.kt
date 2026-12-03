@@ -4,35 +4,34 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.RectF
 import com.jajanin.app.JajaninView
-import com.jajanin.app.core.ui.components.UiGrid
 import com.jajanin.app.core.ui.components.drawTrailingActionWithArrow
-import com.jajanin.app.core.ui.components.drawUnifiedHeader
 import com.jajanin.app.core.ui.drawIcon
 import com.jajanin.app.core.ui.press
 import com.jajanin.app.core.ui.putVisible
 
 internal object SellerTokens {
-    const val PAD = 16f
-    const val RIGHT = 374f
-    const val WIDTH = RIGHT - PAD // 358f
+    const val PAD = 20f
+    const val RIGHT = 370f
+    const val WIDTH = 350f
 
     const val CONTENT_TOP = 76f
-    const val SECTION_GAP = 24f
-    const val ROW_GAP = 8f
+    const val SECTION_GAP = 22f
+    const val ROW_GAP = 10f
 
-    const val FIELD_H = 48f
-    const val CONTROL_H = 40f
-    const val TOUCH_MIN = 48f
+    const val FIELD_H = 46f
+    const val CONTROL_H = 36f
+    const val TOUCH_MIN = 44f
 
-    const val RADIUS_SURFACE = UiGrid.CARD_RADIUS
-    const val RADIUS_CONTROL = UiGrid.BTN_RADIUS
-    const val RADIUS_PILL = UiGrid.PILL_RADIUS
+    // Crisp architectural corner radii (non-AI, editorial feel)
+    const val RADIUS_SURFACE = 8f
+    const val RADIUS_CONTROL = 7f
+    const val RADIUS_PILL = 5f
 
-    const val T_EYEBROW = 12f
-    const val T_LABEL = 12f
-    const val T_BODY = 14f
-    const val T_TITLE = 15f
-    const val T_METRIC = 20f
+    const val T_EYEBROW = 10f
+    const val T_LABEL = 10.5f
+    const val T_BODY = 13f
+    const val T_TITLE = 14.5f
+    const val T_METRIC = 19f
 }
 
 internal fun JajaninView.sellerSection(
@@ -67,12 +66,7 @@ internal fun JajaninView.sellerSurface(c: Canvas, r: RectF, radius: Float = Sell
     kit.rounded(c, r, kit.card, radius, kit.border)
 }
 
-internal fun JajaninView.sellerDivider(
-    c: Canvas,
-    y: Float,
-    left: Float = SellerTokens.PAD,
-    right: Float = SellerTokens.RIGHT,
-) {
+internal fun JajaninView.sellerDivider(c: Canvas, y: Float, left: Float = 20f, right: Float = 370f) {
     kit.line(c, left, y, right, y, kit.divider)
 }
 
@@ -87,10 +81,10 @@ internal fun JajaninView.sellerPill(
     centerY: Float,
     background: Int,
     foreground: Int,
-    height: Float = 24f,
-    size: Float = SellerTokens.T_LABEL,
+    height: Float = 21f,
+    size: Float = 9.5f,
 ): RectF {
-    val width = maxOf(44f, kit.measure(label, size, true) + 18f)
+    val width = maxOf(34f, kit.measure(label, size, true) + 16f)
     val r = RectF(right - width, centerY - height / 2f, right, centerY + height / 2f)
     kit.rounded(c, r, background, SellerTokens.RADIUS_PILL)
     kit.centerText(c, label, r, size, foreground, true)
@@ -102,7 +96,14 @@ internal fun JajaninView.sellerChevron(c: Canvas, x: Float, centerY: Float, colo
 }
 
 internal fun JajaninView.sellerHeader(c: Canvas, title: String) {
-    drawUnifiedHeader(c, title = title, showBack = true)
+    c.save()
+    c.translate(-slideX, 0f)
+    kit.rect(c, -100f, 0f, 490f, 60f, kit.bg)
+    drawIcon(c, "chevronLeft", 28f, 32f, 18f, kit.ink)
+    kit.textEllipsized(c, title, 50f, 37f, 300f, 18f, kit.ink, true)
+    kit.line(c, SellerTokens.PAD, 60f, SellerTokens.RIGHT, 60f, kit.divider)
+    c.restore()
+    bounds["headerBack"] = RectF(12f, 10f, 56f, 60f)
 }
 
 internal data class SellerSettingRow(
@@ -138,23 +139,23 @@ internal fun JajaninView.sellerSettingsGroup(
             )
             if (!row.subtitle.isNullOrBlank()) {
                 kit.textEllipsized(
-                    c, row.subtitle, 34f, rowTop + 43f, 224f,
-                    SellerTokens.T_LABEL, kit.muted,
+                    c, row.subtitle, 34f, rowTop + 42f, 224f,
+                    11f, kit.muted,
                 )
             }
             val centerY = rowTop + rowH / 2f
-            val rightEdge = if (row.chevron) 340f else SellerTokens.RIGHT - 16f
+            val rightEdge = if (row.chevron) 340f else 356f
             if (!row.badge.isNullOrBlank()) {
                 sellerPill(
                     c, row.badge, rightEdge, centerY,
                     row.badgeColor?.let { withSoft(it) } ?: kit.tint,
                     row.badgeColor ?: kit.blue,
-                    height = 24f, size = SellerTokens.T_LABEL,
+                    height = 20f, size = 9.5f,
                 )
             } else if (!row.value.isNullOrBlank()) {
                 kit.textRight(
                     c, row.value, rightEdge, centerY + 4f, 128f,
-                    SellerTokens.T_LABEL, row.valueColor ?: kit.muted, true,
+                    11.5f, row.valueColor ?: kit.muted, true,
                 )
             }
             if (row.chevron) sellerChevron(c, 352f, centerY)

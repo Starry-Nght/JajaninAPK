@@ -1,9 +1,7 @@
 package com.jajanin.app.feature.seller.menu
 
-import com.jajanin.app.core.ui.components.showTopNotif
 import android.content.Context
 import android.graphics.Color
-import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
@@ -26,6 +24,7 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
 import com.jajanin.app.MainActivity
 import com.jajanin.app.core.ui.ProductImageCache
 import com.jajanin.app.core.ui.ResponsiveLayout
@@ -69,10 +68,9 @@ internal class NativeProductFormOverlay(
 
     // Palette
     private val bgColor get() = if (darkMode) Color.rgb(11, 15, 25) else Color.rgb(248, 250, 253)
-    private val sectionCardColor get() = if (darkMode) Color.rgb(16, 22, 36) else Color.rgb(241, 245, 252)
-    private val cardColor get() = if (darkMode) Color.rgb(22, 30, 46) else Color.WHITE
+    private val cardColor get() = if (darkMode) Color.rgb(20, 27, 42) else Color.WHITE
     private val inkColor get() = if (darkMode) Color.rgb(241, 245, 252) else Color.rgb(20, 27, 42)
-    private val mutedColor get() = if (darkMode) Color.rgb(164, 175, 196) else Color.rgb(92, 102, 122)
+    private val mutedColor get() = if (darkMode) Color.rgb(142, 154, 176) else Color.rgb(104, 114, 134)
     private val borderColor get() = if (darkMode) Color.rgb(42, 54, 78) else Color.rgb(220, 227, 238)
     private val dividerColor get() = if (darkMode) Color.rgb(34, 45, 66) else Color.rgb(232, 237, 245)
     private val blueColor get() = if (darkMode) Color.rgb(66, 153, 255) else Color.rgb(0, 99, 214)
@@ -193,7 +191,6 @@ internal class NativeProductFormOverlay(
 
     private val allInputs = mutableListOf<EditText>()
     private val sectionHeaders = mutableListOf<TextView>()
-    private val sectionCards = mutableListOf<LinearLayout>()
     private val fieldLabels = mutableListOf<TextView>()
 
     init {
@@ -247,7 +244,6 @@ internal class NativeProductFormOverlay(
         // --- Main Native ScrollView ---
         scrollView = ScrollView(activity).apply {
             isFillViewport = true
-            isSmoothScrollingEnabled = true
             overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -257,20 +253,19 @@ internal class NativeProductFormOverlay(
         }
         contentCol = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(14), dp(16), dp(32))
+            setPadding(dp(20), dp(16), dp(20), dp(28))
             layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
             )
         }
 
-        // ================= SECTION 1: INFO PRODUK =================
-        val secInfoCard = makeSectionCard(topMarginDp = 0)
-        secInfoHeader = makeSectionHeader("1 · INFO PRODUK", topMarginDp = 0)
-        secInfoCard.addView(secInfoHeader)
+        // 1. INFORMASI PRODUK
+        secInfoHeader = makeSectionHeader("INFORMASI PRODUK")
+        contentCol.addView(secInfoHeader)
 
-        nameLabel = makeFieldLabel("Nama produk", topMarginDp = 2)
-        secInfoCard.addView(nameLabel)
+        nameLabel = makeFieldLabel("Nama produk")
+        contentCol.addView(nameLabel)
         nameInput = makeInput(
             hint = "cth. Nasi goreng",
             maxLen = 60,
@@ -281,13 +276,13 @@ internal class NativeProductFormOverlay(
             activity.ui.productName = value
             clearError()
         }
-        secInfoCard.addView(nameInput)
+        contentCol.addView(nameInput)
 
         catLabel = makeFieldLabel("Kategori", topMarginDp = 12)
-        secInfoCard.addView(catLabel)
+        contentCol.addView(catLabel)
         val catRow = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)).apply {
                 topMargin = dp(6)
             }
         }
@@ -301,10 +296,10 @@ internal class NativeProductFormOverlay(
         }
         catRow.addView(catFoodBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply { rightMargin = dp(4) })
         catRow.addView(catDrinkBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply { leftMargin = dp(4) })
-        secInfoCard.addView(catRow)
+        contentCol.addView(catRow)
 
         descLabel = makeFieldLabel("Deskripsi", topMarginDp = 12)
-        secInfoCard.addView(descLabel)
+        contentCol.addView(descLabel)
         descInput = makeInput(
             hint = "Tulis deskripsi singkat produk",
             maxLen = 200,
@@ -315,10 +310,10 @@ internal class NativeProductFormOverlay(
             activity.ui.productDescription = value
             clearError()
         }
-        secInfoCard.addView(descInput)
+        contentCol.addView(descInput)
 
         ingLabel = makeFieldLabel("Bahan (opsional)", topMarginDp = 12)
-        secInfoCard.addView(ingLabel)
+        contentCol.addView(ingLabel)
         ingInput = makeInput(
             hint = "Opsional — bahan utama",
             maxLen = 120,
@@ -328,165 +323,296 @@ internal class NativeProductFormOverlay(
         ) { value ->
             activity.ui.productIngredients = value
         }
-        secInfoCard.addView(ingInput)
+        contentCol.addView(ingInput)
 
-        val photoHeaderRow = LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = dp(16)
-            }
-        }
-        secPhotoTitle = makeSectionHeader("FOTO PRODUK", topMarginDp = 0)
-        photoCountTv = TextView(activity).apply {
-            text = "0/$MAX_PRODUCT_IMAGES foto"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            typeface = Typeface.DEFAULT_BOLD
-        }
-        photoHeaderRow.addView(secPhotoTitle, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        photoHeaderRow.addView(photoCountTv)
-        secInfoCard.addView(photoHeaderRow)
-
-        photoHintTv = TextView(activity).apply {
-            text = "Upload hingga $MAX_PRODUCT_IMAGES foto (JPG/PNG maks 5MB). Ketuk foto lain untuk jadikan sampul."
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = dp(2)
-            }
-        }
-        secInfoCard.addView(photoHintTv)
-
-        photoCard = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(12), dp(12), dp(12), dp(12))
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = dp(8)
-            }
-        }
-        photoGridWrap = FlowWrapLayout(activity, dp(8), dp(8)).apply {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        }
-        photoFooterRow = LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = dp(8)
-            }
-        }
-        photoProgress = ProgressBar(activity, null, android.R.attr.progressBarStyleSmall).apply {
-            visibility = View.GONE
-            layoutParams = LinearLayout.LayoutParams(dp(16), dp(16)).apply { rightMargin = dp(6) }
-        }
-        photoStatusTv = TextView(activity).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        }
-        photoFooterRow.addView(photoProgress)
-        photoFooterRow.addView(photoStatusTv)
-        photoCard.addView(photoGridWrap)
-        photoCard.addView(photoFooterRow)
-        secInfoCard.addView(photoCard)
-
-        secVisTitle = makeSectionHeader("VISIBILITAS ETALASE", topMarginDp = 16)
-        secInfoCard.addView(secVisTitle)
-
-        visCard = LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(14), dp(14), dp(14), dp(14))
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = dp(6)
-            }
-            setOnClickListener {
-                activity.ui.productAvailable = !activity.ui.productAvailable
-                refreshVisibilityUi()
-            }
-        }
-        val visCol = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                rightMargin = dp(10)
-            }
-        }
-        visTitleTv = TextView(activity).apply {
-            text = "Tampil di etalase"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            typeface = Typeface.DEFAULT_BOLD
-        }
-        visSubTv = TextView(activity).apply {
-            text = "Pembeli bisa melihat dan memesan produk ini"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = dp(2)
-            }
-        }
-        visCol.addView(visTitleTv)
-        visCol.addView(visSubTv)
-        visSwitch = PillSwitchView(activity)
-        visCard.addView(visCol)
-        visCard.addView(visSwitch, LinearLayout.LayoutParams(dp(44), dp(26)))
-        secInfoCard.addView(visCard)
-
-        contentCol.addView(secInfoCard)
-
-        // ================= SECTION 2: VARIAN =================
-        val secVarianCard = makeSectionCard(topMarginDp = 16)
+        // 2. PILIHAN VARIAN / RASA (100% INLINE)
         val varHeaderRow = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(20)
+            }
         }
         varHeaderTv = TextView(activity).apply {
-            text = "2 · VARIAN & RASA"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            letterSpacing = 0.05f
+            text = "Pilihan Varian / Rasa"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             typeface = Typeface.DEFAULT_BOLD
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
         varTopAddBtn = TextView(activity).apply {
             text = "+ Tambah Section"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
             typeface = Typeface.DEFAULT_BOLD
-            setPadding(dp(12), dp(8), dp(12), dp(8))
+            setPadding(dp(10), dp(6), dp(10), dp(6))
             setOnClickListener { addNewVariantSectionInline() }
         }
         varHeaderRow.addView(varHeaderTv)
         varHeaderRow.addView(varTopAddBtn)
-        secVarianCard.addView(varHeaderRow)
+        contentCol.addView(varHeaderRow)
 
         varHintTv = TextView(activity).apply {
-            text = "Opsional · Nama section & pilihannya bisa diketik langsung."
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            text = "Opsional · Nama section & pilihannya langsung bisa diketik di sini."
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 topMargin = dp(4)
                 bottomMargin = dp(8)
             }
         }
-        secVarianCard.addView(varHintTv)
+        contentCol.addView(varHintTv)
 
         varListContainer = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
-        secVarianCard.addView(varListContainer)
+        contentCol.addView(varListContainer)
 
         varBottomAddBtn = TextView(activity).apply {
             text = "+ Tambah Section Baru"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42)).apply {
                 topMargin = dp(4)
             }
             setOnClickListener { addNewVariantSectionInline() }
         }
-        secVarianCard.addView(varBottomAddBtn)
-        contentCol.addView(secVarianCard)
+        contentCol.addView(varBottomAddBtn)
 
-        // ================= SECTION 3: HARGA & STOK =================
-        val secPriceCard = makeSectionCard(topMarginDp = 16)
-        secPriceTitle = makeSectionHeader("3 · HARGA & STOK", topMarginDp = 0)
-        secPriceCard.addView(secPriceTitle)
+        // 3. AMBIL DI KELAS / RUANGAN
+        val roomHeaderRow = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(22)
+            }
+        }
+        secRoomTitle = makeSectionHeader("AMBIL DI KELAS / RUANGAN", topMarginDp = 0)
+        secRoomTrailing = TextView(activity).apply {
+            text = "Tampil di pesanan pembeli"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        roomHeaderRow.addView(secRoomTitle, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        roomHeaderRow.addView(secRoomTrailing)
+        contentCol.addView(roomHeaderRow)
+
+        roomLabel = makeFieldLabel("Kelas / ruangan tempat pembeli mengambil pesanan (wajib)", topMarginDp = 8)
+        contentCol.addView(roomLabel)
+        roomInput = makeInput(
+            hint = "cth. Kelas XII RPL 1 / Kantin Utama",
+            maxLen = 45,
+            multiline = false,
+            numeric = false,
+            imeAction = EditorInfo.IME_ACTION_NEXT,
+        ) { value ->
+            activity.ui.productRoom = value
+            clearError()
+            refreshRoomQuickChips()
+        }
+        contentCol.addView(roomInput)
+
+        roomQuickLabel = makeFieldLabel("Pilih cepat kelas / ruangan:", topMarginDp = 10)
+        contentCol.addView(roomQuickLabel)
+        roomQuickWrap = FlowWrapLayout(activity, dp(6), dp(6)).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(6)
+            }
+        }
+        contentCol.addView(roomQuickWrap)
+
+        // 4. JADWAL & SESI PENGAMBILAN
+        val schedHeaderRow = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(22)
+            }
+        }
+        secSchedTitle = makeSectionHeader("JADWAL & SESI PENGAMBILAN", topMarginDp = 0)
+        secSchedTrailing = TextView(activity).apply {
+            text = "Hari Ini / Pre-Order"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        schedHeaderRow.addView(secSchedTitle, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        schedHeaderRow.addView(secSchedTrailing)
+        contentCol.addView(schedHeaderRow)
+
+        schedSubLabel = makeFieldLabel("Tersedia untuk", topMarginDp = 8)
+        contentCol.addView(schedSubLabel)
+        val schedBtnRow = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42)).apply {
+                topMargin = dp(6)
+            }
+        }
+        schedSameBtn = makePillButton("Hari Ini") {
+            activity.ui.productOrderSchedule = "same_day"
+            refreshScheduleUi()
+        }
+        schedPoBtn = makePillButton("Pre-Order") {
+            activity.ui.productOrderSchedule = "next_day"
+            refreshScheduleUi()
+        }
+        schedBothBtn = makePillButton("Keduanya") {
+            activity.ui.productOrderSchedule = "both"
+            refreshScheduleUi()
+        }
+        schedBtnRow.addView(schedSameBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply { rightMargin = dp(4) })
+        schedBtnRow.addView(schedPoBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply { leftMargin = dp(2); rightMargin = dp(2) })
+        schedBtnRow.addView(schedBothBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply { leftMargin = dp(4) })
+        contentCol.addView(schedBtnRow)
+
+        // Conditional PO Section
+        poContainer = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(12)
+            }
+        }
+        poDateHeaderTv = TextView(activity).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        poContainer.addView(poDateHeaderTv)
+
+        poCalCard = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(10), dp(10), dp(10))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(6)
+            }
+            setOnClickListener {
+                hideKeyboard()
+                activity.showSellerProductPoDatePicker()
+            }
+        }
+        val poCalTextCol = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                rightMargin = dp(8)
+            }
+        }
+        poCalTitleTv = TextView(activity).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        poCalSubTv = TextView(activity).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        poCalTextCol.addView(poCalTitleTv)
+        poCalTextCol.addView(poCalSubTv)
+        poCalBtn = TextView(activity).apply {
+            text = "+ Kalender"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(10), dp(7), dp(10), dp(7))
+        }
+        poCalCard.addView(poCalTextCol)
+        poCalCard.addView(poCalBtn)
+        poContainer.addView(poCalCard)
+
+        poQuickRow = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(8)
+            }
+        }
+        poContainer.addView(poQuickRow)
+
+        poSelectedChipsWrap = FlowWrapLayout(activity, dp(6), dp(6)).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(8)
+            }
+        }
+        poContainer.addView(poSelectedChipsWrap)
+
+        poCutoffLabel = makeFieldLabel("Batas tutup PO (H-1 sebelum hari ambil)", topMarginDp = 12)
+        poContainer.addView(poCutoffLabel)
+        poCutoffRow = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(36)).apply {
+                topMargin = dp(6)
+            }
+        }
+        poContainer.addView(poCutoffRow)
+
+        // Inline PO Daily Quota numeric input (ZERO popup!)
+        poQuotaCard = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(12)
+            }
+        }
+        poQuotaLabel = makeFieldLabel("Kuota PO per tanggal (opsional)", topMarginDp = 0)
+        poQuotaInput = makeInput(
+            hint = "Kosongkan = ikut stok produk (cth. 15)",
+            maxLen = 3,
+            multiline = false,
+            numeric = true,
+            imeAction = EditorInfo.IME_ACTION_NEXT,
+        ) { value ->
+            activity.ui.productPoDailyQuota = value.filter(Char::isDigit)
+        }
+        poQuotaCard.addView(poQuotaLabel)
+        poQuotaCard.addView(poQuotaInput)
+        poContainer.addView(poQuotaCard)
+
+        // Mandatory QRIS toggle row
+        poQrisRow = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(12)
+            }
+            setOnClickListener {
+                activity.ui.productPoRequireQris = !activity.ui.productPoRequireQris
+                refreshScheduleUi()
+            }
+        }
+        val poQrisCol = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                rightMargin = dp(10)
+            }
+        }
+        poQrisTitle = TextView(activity).apply {
+            text = "Wajib Midtrans untuk semua PO"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        poQrisSub = TextView(activity).apply {
+            text = "PO > 3 hari otomatis wajib Midtrans · aktifkan agar PO 1–3 hari juga wajib."
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+        }
+        poQrisCol.addView(poQrisTitle)
+        poQrisCol.addView(poQrisSub)
+        poQrisSwitch = PillSwitchView(activity)
+        poQrisRow.addView(poQrisCol)
+        poQrisRow.addView(poQrisSwitch, LinearLayout.LayoutParams(dp(44), dp(26)))
+        poContainer.addView(poQrisRow)
+
+        contentCol.addView(poContainer)
+
+        sessLabel = makeFieldLabel("Sesi pengambilan (bisa pilih lebih dari 1)", topMarginDp = 12)
+        contentCol.addView(sessLabel)
+        sessRow = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(38)).apply {
+                topMargin = dp(6)
+            }
+        }
+        contentCol.addView(sessRow)
+
+        // 5. HARGA & STOK (side-by-side real numeric EditTexts)
+        secPriceTitle = makeSectionHeader("HARGA & STOK", topMarginDp = 22)
+        contentCol.addView(secPriceTitle)
 
         val priceStockRow = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -514,7 +640,7 @@ internal class NativeProductFormOverlay(
             refreshPriceStockHints()
         }
         priceHintTv = TextView(activity).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 topMargin = dp(4)
             }
@@ -543,7 +669,7 @@ internal class NativeProductFormOverlay(
             refreshPriceStockHints()
         }
         stockHintTv = TextView(activity).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 topMargin = dp(4)
             }
@@ -554,239 +680,108 @@ internal class NativeProductFormOverlay(
 
         priceStockRow.addView(priceCol)
         priceStockRow.addView(stockCol)
-        secPriceCard.addView(priceStockRow)
-        contentCol.addView(secPriceCard)
+        contentCol.addView(priceStockRow)
 
-        // ================= SECTION 4: PENGAMBILAN (Ruangan + Jadwal + PO + Sesi) =================
-        val secPickupCard = makeSectionCard(topMarginDp = 16)
-        val roomHeaderRow = LinearLayout(activity).apply {
+        // 6. FOTO PRODUK (Multi-foto maks. 5)
+        val photoHeaderRow = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(20)
+            }
+        }
+        secPhotoTitle = makeSectionHeader("FOTO PRODUK", topMarginDp = 0)
+        photoCountTv = TextView(activity).apply {
+            text = "0/$MAX_PRODUCT_IMAGES foto"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        photoHeaderRow.addView(secPhotoTitle, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        photoHeaderRow.addView(photoCountTv)
+        contentCol.addView(photoHeaderRow)
+
+        photoHintTv = TextView(activity).apply {
+            text = "Upload hingga $MAX_PRODUCT_IMAGES foto makanan (JPG/PNG maks 5MB). Foto pertama jadi sampul utama; ketuk foto lain untuk jadikan utama."
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(2)
+            }
+        }
+        contentCol.addView(photoHintTv)
+
+        photoCard = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(8)
+            }
+        }
+        photoGridWrap = FlowWrapLayout(activity, dp(8), dp(8)).apply {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
-        secRoomTitle = makeSectionHeader("4 · PENGAMBILAN", topMarginDp = 0)
-        secRoomTrailing = TextView(activity).apply {
-            text = "Lokasi & Jadwal"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            typeface = Typeface.DEFAULT_BOLD
-        }
-        roomHeaderRow.addView(secRoomTitle, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        roomHeaderRow.addView(secRoomTrailing)
-        secPickupCard.addView(roomHeaderRow)
-
-        roomLabel = makeFieldLabel("Kelas / ruangan tempat pembeli mengambil (wajib)", topMarginDp = 8)
-        secPickupCard.addView(roomLabel)
-        roomInput = makeInput(
-            hint = "cth. Kelas XII RPL 1 / Kantin Utama",
-            maxLen = 45,
-            multiline = false,
-            numeric = false,
-            imeAction = EditorInfo.IME_ACTION_NEXT,
-        ) { value ->
-            activity.ui.productRoom = value
-            clearError()
-            refreshRoomQuickChips()
-        }
-        secPickupCard.addView(roomInput)
-
-        roomQuickLabel = makeFieldLabel("Pilih cepat kelas / ruangan:", topMarginDp = 10)
-        secPickupCard.addView(roomQuickLabel)
-        roomQuickWrap = FlowWrapLayout(activity, dp(6), dp(6)).apply {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = dp(6)
-            }
-        }
-        secPickupCard.addView(roomQuickWrap)
-
-        val schedHeaderRow = LinearLayout(activity).apply {
+        photoFooterRow = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = dp(16)
-            }
-        }
-        secSchedTitle = makeSectionHeader("JADWAL & SESI AMBIL", topMarginDp = 0)
-        secSchedTrailing = TextView(activity).apply {
-            text = "Hari Ini / Pre-Order"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            typeface = Typeface.DEFAULT_BOLD
-        }
-        schedHeaderRow.addView(secSchedTitle, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        schedHeaderRow.addView(secSchedTrailing)
-        secPickupCard.addView(schedHeaderRow)
-
-        schedSubLabel = makeFieldLabel("Tersedia untuk", topMarginDp = 6)
-        secPickupCard.addView(schedSubLabel)
-        val schedBtnRow = LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)).apply {
-                topMargin = dp(6)
-            }
-        }
-        schedSameBtn = makePillButton("Hari Ini") {
-            activity.ui.productOrderSchedule = "same_day"
-            refreshScheduleUi()
-        }
-        schedPoBtn = makePillButton("Pre-Order") {
-            activity.ui.productOrderSchedule = "next_day"
-            refreshScheduleUi()
-        }
-        schedBothBtn = makePillButton("Keduanya") {
-            activity.ui.productOrderSchedule = "both"
-            refreshScheduleUi()
-        }
-        schedBtnRow.addView(schedSameBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply { rightMargin = dp(4) })
-        schedBtnRow.addView(schedPoBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply { leftMargin = dp(2); rightMargin = dp(2) })
-        schedBtnRow.addView(schedBothBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply { leftMargin = dp(4) })
-        secPickupCard.addView(schedBtnRow)
-
-        // Conditional PO Section
-        poContainer = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = dp(12)
-            }
-        }
-        poDateHeaderTv = TextView(activity).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            typeface = Typeface.DEFAULT_BOLD
-        }
-        poContainer.addView(poDateHeaderTv)
-
-        poCalCard = LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(12), dp(10), dp(10), dp(10))
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = dp(6)
-            }
-            setOnClickListener {
-                hideKeyboard()
-                activity.showSellerProductPoDatePicker()
-            }
-        }
-        val poCalTextCol = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                rightMargin = dp(8)
-            }
-        }
-        poCalTitleTv = TextView(activity).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-            typeface = Typeface.DEFAULT_BOLD
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-        }
-        poCalSubTv = TextView(activity).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-        }
-        poCalTextCol.addView(poCalTitleTv)
-        poCalTextCol.addView(poCalSubTv)
-        poCalBtn = TextView(activity).apply {
-            text = "+ Kalender"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            typeface = Typeface.DEFAULT_BOLD
-            setPadding(dp(10), dp(8), dp(10), dp(8))
-        }
-        poCalCard.addView(poCalTextCol)
-        poCalCard.addView(poCalBtn)
-        poContainer.addView(poCalCard)
-
-        poQuickRow = LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 topMargin = dp(8)
             }
         }
-        poContainer.addView(poQuickRow)
+        photoProgress = ProgressBar(activity, null, android.R.attr.progressBarStyleSmall).apply {
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(dp(16), dp(16)).apply { rightMargin = dp(6) }
+        }
+        photoStatusTv = TextView(activity).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        photoFooterRow.addView(photoProgress)
+        photoFooterRow.addView(photoStatusTv)
+        photoCard.addView(photoGridWrap)
+        photoCard.addView(photoFooterRow)
+        contentCol.addView(photoCard)
 
-        poSelectedChipsWrap = FlowWrapLayout(activity, dp(6), dp(6)).apply {
+        // 7. VISIBILITAS
+        secVisTitle = makeSectionHeader("VISIBILITAS", topMarginDp = 20)
+        contentCol.addView(secVisTitle)
+
+        visCard = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(14), dp(14), dp(14))
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 topMargin = dp(8)
             }
-        }
-        poContainer.addView(poSelectedChipsWrap)
-
-        poCutoffLabel = makeFieldLabel("Batas tutup PO (H-1 sebelum hari ambil)", topMarginDp = 12)
-        poContainer.addView(poCutoffLabel)
-        poCutoffRow = LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42)).apply {
-                topMargin = dp(6)
-            }
-        }
-        poContainer.addView(poCutoffRow)
-
-        poQuotaCard = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = dp(12)
-            }
-        }
-        poQuotaLabel = makeFieldLabel("Kuota PO per tanggal (opsional)", topMarginDp = 0)
-        poQuotaInput = makeInput(
-            hint = "Kosongkan = ikut stok produk (cth. 15)",
-            maxLen = 3,
-            multiline = false,
-            numeric = true,
-            imeAction = EditorInfo.IME_ACTION_DONE,
-        ) { value ->
-            activity.ui.productPoDailyQuota = value.filter(Char::isDigit)
-        }
-        poQuotaCard.addView(poQuotaLabel)
-        poQuotaCard.addView(poQuotaInput)
-        poContainer.addView(poQuotaCard)
-
-        poQrisRow = LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(14), dp(12), dp(14), dp(12))
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = dp(12)
-            }
             setOnClickListener {
-                activity.ui.productPoRequireQris = !activity.ui.productPoRequireQris
-                refreshScheduleUi()
+                activity.ui.productAvailable = !activity.ui.productAvailable
+                refreshVisibilityUi()
             }
         }
-        val poQrisCol = LinearLayout(activity).apply {
+        val visCol = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
                 rightMargin = dp(10)
             }
         }
-        poQrisTitle = TextView(activity).apply {
-            text = "Wajib Midtrans untuk semua PO"
+        visTitleTv = TextView(activity).apply {
+            text = "Tampil di etalase"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             typeface = Typeface.DEFAULT_BOLD
         }
-        poQrisSub = TextView(activity).apply {
-            text = "PO > 3 hari otomatis wajib Midtrans · aktifkan agar PO 1–3 hari juga wajib."
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-        }
-        poQrisCol.addView(poQrisTitle)
-        poQrisCol.addView(poQrisSub)
-        poQrisSwitch = PillSwitchView(activity)
-        poQrisRow.addView(poQrisCol)
-        poQrisRow.addView(poQrisSwitch, LinearLayout.LayoutParams(dp(44), dp(26)))
-        poContainer.addView(poQrisRow)
-
-        secPickupCard.addView(poContainer)
-
-        sessLabel = makeFieldLabel("Sesi pengambilan (bisa pilih lebih dari 1)", topMarginDp = 12)
-        secPickupCard.addView(sessLabel)
-        sessRow = LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)).apply {
-                topMargin = dp(6)
+        visSubTv = TextView(activity).apply {
+            text = "Pembeli bisa melihat dan memesan produk ini"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(2)
             }
         }
-        secPickupCard.addView(sessRow)
-        contentCol.addView(secPickupCard)
+        visCol.addView(visTitleTv)
+        visCol.addView(visSubTv)
+        visSwitch = PillSwitchView(activity)
+        visCard.addView(visCol)
+        visCard.addView(visSwitch, LinearLayout.LayoutParams(dp(44), dp(26)))
+        contentCol.addView(visCard)
 
-        // HAPUS PRODUK (Mode edit saja)
+        // 8. HAPUS PRODUK (Edit mode only)
         deleteCard = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -870,21 +865,6 @@ internal class NativeProductFormOverlay(
 
         parent.addView(rootContainer)
 
-        // Pastikan kolom input aktif selalu digulir jelas di atas keyboard & tombol Simpan Produk
-        contentCol.viewTreeObserver.addOnGlobalFocusChangeListener { _, newFocus ->
-            if (rootContainer.visibility == View.VISIBLE && newFocus is EditText) {
-                scrollView.postDelayed({ scrollFocusedIntoView(newFocus) }, 110L)
-            }
-        }
-        scrollView.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
-            if (rootContainer.visibility == View.VISIBLE && (bottom - top) < (oldBottom - oldTop)) {
-                val focused = rootContainer.findFocus()
-                if (focused != null) {
-                    scrollView.postDelayed({ scrollFocusedIntoView(focused) }, 60L)
-                }
-            }
-        }
-
         // Edge-to-Edge WindowInsets (status bar + nav bar + display cutout + IME keyboard)
         rootContainer.setOnApplyWindowInsetsListener { _, insets ->
             val safe = ResponsiveLayout.extractSafeInsets(insets)
@@ -905,45 +885,6 @@ internal class NativeProductFormOverlay(
         applyTheme(activity.ui.darkMode)
     }
 
-    private fun isDescendant(parentView: ViewGroup, target: View): Boolean {
-        var cur: View? = target
-        while (cur != null) {
-            if (cur === parentView) return true
-            cur = cur.parent as? View
-        }
-        return false
-    }
-
-    private fun scrollFocusedIntoView(target: View? = rootContainer.findFocus()) {
-        val focused = target ?: return
-        if (focused === scrollView || !isDescendant(scrollView, focused)) return
-        val rect = Rect(0, 0, focused.width, focused.height)
-        runCatching {
-            scrollView.offsetDescendantRectToMyCoords(focused, rect)
-            val viewH = scrollView.height
-            if (viewH <= 0) return
-            val targetBottom = scrollView.scrollY + viewH - dp(20)
-            val targetTop = scrollView.scrollY + dp(16)
-            when {
-                rect.bottom > targetBottom -> scrollView.smoothScrollBy(0, rect.bottom - targetBottom)
-                rect.top < targetTop -> scrollView.smoothScrollBy(0, rect.top - targetTop)
-            }
-        }
-    }
-
-    private fun makeSectionCard(topMarginDp: Int): LinearLayout {
-        return LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(14), dp(14), dp(14))
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-            ).apply {
-                if (topMarginDp > 0) topMargin = dp(topMarginDp)
-            }
-        }.also { sectionCards.add(it) }
-    }
-
     private fun applyInsetPadding() {
         val availW = (rootContainer.width - baseLeftInset - baseRightInset)
             .takeIf { it > 0 } ?: activity.resources.displayMetrics.widthPixels
@@ -951,7 +892,7 @@ internal class NativeProductFormOverlay(
         val sidePad = adaptiveHorizontalPaddingPx(
             availableWidthPx = availW,
             density = curDensity,
-            basePadDp = 16f,
+            basePadDp = 18f,
             maxContentWidthDp = 560f,
         )
         val topSidePad = adaptiveHorizontalPaddingPx(
@@ -960,11 +901,7 @@ internal class NativeProductFormOverlay(
             basePadDp = 12f,
             maxContentWidthDp = 580f,
         )
-        val rootH = rootContainer.height
-        val screenH = activity.resources.displayMetrics.heightPixels
-        val alreadyResizedByIme = rootH > 0 && baseImeBottom > dp(80) && (screenH - rootH) >= (baseImeBottom * 0.7f).toInt()
-        val effectiveBottom = if (baseImeBottom > baseBottomInset && !alreadyResizedByIme) baseImeBottom else baseBottomInset
-        val imeOpen = baseImeBottom > baseBottomInset + dp(40)
+        val effectiveBottom = maxOf(baseBottomInset, baseImeBottom)
         topBar.setPadding(
             baseLeftInset + topSidePad,
             dp(8) + baseTopInset,
@@ -975,17 +912,14 @@ internal class NativeProductFormOverlay(
             baseLeftInset + sidePad,
             dp(14),
             baseRightInset + sidePad,
-            dp(32),
+            dp(24),
         )
         bottomBar.setPadding(
             baseLeftInset + sidePad,
-            if (imeOpen) dp(8) else dp(10),
+            dp(10),
             baseRightInset + sidePad,
-            (if (imeOpen) dp(8) else dp(12)) + effectiveBottom,
+            dp(12) + effectiveBottom,
         )
-        if (imeOpen) {
-            scrollView.post { scrollFocusedIntoView() }
-        }
     }
 
     fun onConfigChanged() {
@@ -1026,14 +960,13 @@ internal class NativeProductFormOverlay(
         backBtn.setImageDrawable(AppIcon.drawable(activity, "chevronLeft", 22f, blueColor))
         titleTv.setTextColor(inkColor)
 
-        sectionCards.forEach { it.background = rounded(sectionCardColor, 12f, borderColor) }
-        sectionHeaders.forEach { it.setTextColor(blueColor) }
+        sectionHeaders.forEach { it.setTextColor(mutedColor) }
         fieldLabels.forEach { it.setTextColor(mutedColor) }
 
         allInputs.forEach { styleEditText(it, it.hasFocus()) }
 
-        varHeaderTv.setTextColor(blueColor)
-        varTopAddBtn.background = rounded(tintColor, 8f, blueColor)
+        varHeaderTv.setTextColor(inkColor)
+        varTopAddBtn.background = rounded(tintColor, 7f, blueColor)
         varTopAddBtn.setTextColor(blueColor)
         varHintTv.setTextColor(mutedColor)
         varBottomAddBtn.background = rounded(cardColor, 10f, blueColor)
@@ -1112,7 +1045,7 @@ internal class NativeProductFormOverlay(
     private fun makeSectionHeader(label: String, topMarginDp: Int = 0): TextView {
         return TextView(activity).apply {
             text = label
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
             typeface = Typeface.DEFAULT_BOLD
             letterSpacing = 0.05f
             layoutParams = LinearLayout.LayoutParams(
@@ -1128,7 +1061,7 @@ internal class NativeProductFormOverlay(
     private fun makeFieldLabel(label: String, topMarginDp: Int = 4): TextView {
         return TextView(activity).apply {
             text = label
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             typeface = Typeface.DEFAULT_BOLD
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -1174,7 +1107,7 @@ internal class NativeProductFormOverlay(
             }
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                if (multiline) ViewGroup.LayoutParams.WRAP_CONTENT else dp(48),
+                if (multiline) ViewGroup.LayoutParams.WRAP_CONTENT else dp(46),
             ).apply {
                 topMargin = dp(6)
             }
@@ -1246,7 +1179,7 @@ internal class NativeProductFormOverlay(
     private fun addNewVariantSectionInline() {
         val list = activity.ui.productVariantSections
         if (list.size >= 5) {
-            activity.showTopNotif("Maksimal 5 section varian per produk.")
+            Toast.makeText(activity, "Maksimal 5 section varian per produk.", Toast.LENGTH_SHORT).show()
             return
         }
         flushPendingVariantInputs()
@@ -1734,7 +1667,7 @@ internal class NativeProductFormOverlay(
                         val picked = ui.productImageUrls.removeAt(realIdx)
                         ui.productImageUrls.add(0, picked)
                         ui.productImageUrl = picked
-                        activity.showTopNotif("Dijadikan foto utama.")
+                        Toast.makeText(activity, "Dijadikan foto utama.", Toast.LENGTH_SHORT).show()
                         refreshPhotoUi()
                     }
                 }

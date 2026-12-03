@@ -2,6 +2,7 @@ package com.jajanin.app.data.model
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -126,5 +127,49 @@ class ProductModelTest {
 
         val custom = blankSessions.copy(pickupSessions = " Istirahat 1 , Pulang , ")
         assertEquals(listOf("Istirahat 1", "Pulang"), custom.parsedPickupSessions)
+    }
+
+    @Test
+    fun productRow_unavailableBadgesAndSellerStatusReflectInventoryAndStoreState() {
+        val base = ProductRow(
+            id = "p-inv",
+            name = "Nasi Kuning",
+            category = "Food",
+            priceIdr = 10000,
+            available = true,
+            stock = 10,
+            stallId = "s1",
+            orderSchedule = "next_day",
+            poDailyQuota = 20,
+        )
+        assertNull(base.buyerUnavailableBadge(storeOpen = true))
+        assertEquals("PO", base.sellerStatusLabel(null))
+
+        val zeroInv = ProductInventoryInfo(
+            menuItemId = "p-inv",
+            totalStock = 20,
+            availableStock = 0,
+            reservedStock = 0,
+            soldStock = 20,
+            poQuota = 20,
+            poRemaining = 0,
+            inventoryStatus = "HABIS",
+        )
+        assertEquals("HABIS", base.buyerUnavailableBadge(zeroInv, storeOpen = true))
+        assertEquals("HABIS", base.sellerStatusLabel(zeroInv))
+
+        val poQuotaOutInv = ProductInventoryInfo(
+            menuItemId = "p-inv",
+            totalStock = 30,
+            availableStock = 10,
+            reservedStock = 0,
+            soldStock = 20,
+            poQuota = 20,
+            poRemaining = 0,
+            inventoryStatus = "KUOTA_PO_HABIS",
+        )
+        assertEquals("KUOTA PO HABIS", base.buyerUnavailableBadge(poQuotaOutInv, storeOpen = true))
+        assertEquals("KUOTA PO HABIS", base.sellerStatusLabel(poQuotaOutInv))
+        assertEquals("TUTUP", base.buyerUnavailableBadge(null, storeOpen = false))
     }
 }

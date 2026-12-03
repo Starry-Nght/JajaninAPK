@@ -76,4 +76,45 @@ class ChatModelsTest {
         val withMsg = convo.copy(lastMessageAt = "2026-11-30T05:00:00Z")
         assertEquals("2026-11-30T05:00:00Z", withMsg.sortTimestamp)
     }
+
+    @Test
+    fun conversationSummaryDisplayTitle_showsBuyerNameFirstForSellerAndStallForBuyer() {
+        val convo = ConversationSummary(
+            id = "c2",
+            conversationType = "order",
+            orderId = "ord-2",
+            productId = null,
+            stallId = "s2",
+            buyerId = "b2",
+            sellerId = "u2",
+            createdAt = "2026-12-03T01:00:00Z",
+            updatedAt = "2026-12-03T01:00:00Z",
+            lastMessageAt = null,
+            counterpartyId = "b2",
+            rawCounterpartyName = "ATHALA MAHOGRA [Kelas: XI PPLG 3] [NIS: 11855]",
+            counterpartyRole = "buyer",
+            stallName = "Warung Enak",
+            unreadCount = 1,
+            lastMessageId = "m1",
+            lastMessageBody = "Halo kak",
+            lastMessageType = "text",
+            lastMessageSenderId = "b2",
+            lastMessageIsRead = false,
+            lastMessageCreatedAt = "2026-12-03T01:01:00Z",
+            timeLabel = "08:01",
+            productContext = null,
+            orderContext = ChatOrderContext(
+                id = "ord-2",
+                pickupCode = "015",
+                status = "pending",
+                totalIdr = 16000,
+                paymentMethod = "qris",
+                paymentStatus = "unpaid",
+                itemsSummary = "1x Nasi Goreng",
+            ),
+        )
+        assertEquals("ATHALA MAHOGRA", convo.displayTitle(viewerIsSeller = true))
+        assertEquals("XI PPLG 3 · NIS 11855", convo.displaySubtitle(viewerIsSeller = true))
+        assertEquals("Warung Enak · ATHALA MAHOGRA", convo.displayTitle(viewerIsSeller = false))
+    }
 }

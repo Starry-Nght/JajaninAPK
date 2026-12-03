@@ -3,15 +3,12 @@ package com.jajanin.app.feature.seller.notifications
 import android.graphics.Canvas
 import android.graphics.RectF
 import com.jajanin.app.JajaninView
-import com.jajanin.app.core.constants.STATUS_CANCELLED
-import com.jajanin.app.core.constants.STATUS_COMPLETED
 import com.jajanin.app.core.constants.STATUS_CONFIRMED
 import com.jajanin.app.core.constants.STATUS_PENDING
 import com.jajanin.app.core.constants.STATUS_PREPARING
 import com.jajanin.app.core.constants.STATUS_PROCESSING_LEGACY
 import com.jajanin.app.core.constants.STATUS_READY
-import com.jajanin.app.core.ui.components.UiGrid
-import com.jajanin.app.core.ui.components.unifiedStatusStyle
+import com.jajanin.app.core.ui.GLASS_TOP_OFFSET
 import com.jajanin.app.core.ui.drawIcon
 import com.jajanin.app.core.ui.isTerminalStatus
 import com.jajanin.app.core.ui.press
@@ -27,8 +24,8 @@ import com.jajanin.app.feature.seller.sellerHeader
 import com.jajanin.app.feature.seller.sellerSection
 import com.jajanin.app.feature.seller.sellerSurface
 
-private const val HEADER_H = UiGrid.HEADER_H
-private const val NAV_CLEAR = UiGrid.NAV_CLEAR
+private const val HEADER_H = 60f
+private const val NAV_CLEAR = GLASS_TOP_OFFSET + 8f
 
 internal fun JajaninView.drawSellerNotif(c: Canvas, w: Float, h: Float) {
     c.drawColor(kit.bg)
@@ -191,10 +188,14 @@ internal fun JajaninView.drawSellerNotif(c: Canvas, w: Float, h: Float) {
     }
 
     c.restoreToCount(bodySave)
-    contentHeight = y - off + NAV_CLEAR
+    contentHeight = y - off + 32f
     sellerHeader(c, "Notifikasi")
     drawAdminNav(c, w, h, "Notifikasi")
 }
 
-private fun JajaninView.statusColor(status: String): Int =
-    unifiedStatusStyle(kit, status).accent
+private fun JajaninView.statusColor(status: String): Int = when (status.lowercase()) {
+    STATUS_PENDING -> kit.star
+    STATUS_CONFIRMED, STATUS_PREPARING, STATUS_PROCESSING_LEGACY -> kit.blue
+    STATUS_READY -> kit.success
+    else -> kit.muted
+}
