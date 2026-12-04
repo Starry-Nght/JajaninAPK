@@ -13,43 +13,6 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 
-/**
- * Token desain terpusat Jajanin (satuan kanvas virtual lebar 390f).
- * Dipakai bersama oleh layar Pembeli, Penjual, Developer, header, badge,
- * overlay native, dan dialog agar jarak, sudut, dan ukuran teks seragam.
- */
-internal object UiTokens {
-    // Layout & jarak (390f virtual canvas)
-    const val SCREEN_MARGIN = 20f
-    const val CONTENT_RIGHT = 370f
-    const val CONTENT_WIDTH = 350f
-    const val CARD_GAP = 12f
-    const val SECTION_GAP = 24f
-    const val CARD_PAD = 16f
-    const val HEADER_H = 64f
-
-    // Radius sudut
-    const val RADIUS_CARD = 18f
-    const val RADIUS_BUTTON = 14f
-    const val RADIUS_INPUT = 14f
-    const val RADIUS_MEDIA = 14f
-    const val RADIUS_CHIP = 999f
-
-    // Skala tipografi (minimal 11f, tidak boleh lebih kecil)
-    const val TEXT_TITLE = 22f
-    const val TEXT_SECTION = 16f
-    const val TEXT_CARD_TITLE = 15f
-    const val TEXT_BODY = 13.5f
-    const val TEXT_CAPTION = 12f
-    const val TEXT_BADGE = 11f
-
-    // Kontrol & aksesibilitas
-    const val BUTTON_H = 48f
-    const val CHIP_H = 36f
-    const val BADGE_H = 26f
-    const val TOUCH_MIN = 48f
-}
-
 internal class DrawKit(private val res: Resources, private val canvasScale: () -> Float) {
 
     var isDark = false; private set
@@ -66,28 +29,27 @@ internal class DrawKit(private val res: Resources, private val canvasScale: () -
     // semua role. Teks di atas tombol berwarna tetap Color.WHITE.
     var ink = Color.rgb(27, 35, 53); private set
     var blue = Color.rgb(0, 99, 214); private set
-    var muted = Color.rgb(98, 107, 126); private set
+    var muted = Color.rgb(112, 120, 137); private set
     var bg = Color.rgb(247, 248, 252); private set
     var card = Color.WHITE; private set
-    var surfaceSoft = Color.rgb(240, 243, 250); private set
     var divider = Color.rgb(232, 234, 240); private set
     var tint = Color.rgb(232, 242, 255); private set
     var border = Color.rgb(224, 228, 236); private set
     var star = Color.rgb(225, 151, 0); private set
-    var warning = Color.rgb(194, 102, 0); private set
     var danger = Color.rgb(206, 60, 60); private set
-    var dangerSoft = Color.rgb(253, 236, 236); private set
     var dangerBorder = Color.rgb(240, 214, 214); private set
     var success = Color.rgb(31, 158, 95); private set
     var successSoft = Color.rgb(230, 248, 239); private set
     var warnSoft = Color.rgb(211, 228, 251); private set
     var warnBox = Color.rgb(255, 244, 224); private set
     var pressOverlay = Color.argb(32, 15, 25, 45); private set
-    // --- Kaca melayang (identitas navy Jajanin): dipakai nav bawah.
+    // --- Kaca melayang (identitas navy Jajanin): dipakai nav bawah +
+    // header fixed di semua role. Navy gelap di kedua tema agar kontras
+    // di atas konten terang maupun gelap.
     var glass = Color.argb(231, 22, 30, 52); private set
     var glassBorder = Color.argb(46, 255, 255, 255); private set
     var glassShadow = Color.argb(42, 5, 10, 25); private set
-    var bgTrans = Color.argb(242, 247, 248, 252); private set
+    var bgTrans = Color.argb(222, 247, 248, 252); private set
 
     /** Terapkan palet terang/gelap. Berlaku untuk buyer, seller, dan developer. */
     fun applyTheme(dark: Boolean) {
@@ -95,17 +57,14 @@ internal class DrawKit(private val res: Resources, private val canvasScale: () -
         if (!dark) {
             ink = Color.rgb(27, 35, 53)
             blue = Color.rgb(0, 99, 214)
-            muted = Color.rgb(98, 107, 126)
+            muted = Color.rgb(112, 120, 137)
             bg = Color.rgb(247, 248, 252)
             card = Color.WHITE
-            surfaceSoft = Color.rgb(240, 243, 250)
             divider = Color.rgb(232, 234, 240)
             tint = Color.rgb(232, 242, 255)
             border = Color.rgb(224, 228, 236)
             star = Color.rgb(225, 151, 0)
-            warning = Color.rgb(194, 102, 0)
             danger = Color.rgb(206, 60, 60)
-            dangerSoft = Color.rgb(253, 236, 236)
             dangerBorder = Color.rgb(240, 214, 214)
             success = Color.rgb(31, 158, 95)
             successSoft = Color.rgb(230, 248, 239)
@@ -115,31 +74,28 @@ internal class DrawKit(private val res: Resources, private val canvasScale: () -
             glass = Color.argb(231, 22, 30, 52)
             glassBorder = Color.argb(46, 255, 255, 255)
             glassShadow = Color.argb(42, 5, 10, 25)
-            bgTrans = Color.argb(242, 247, 248, 252)
+            bgTrans = Color.argb(222, 247, 248, 252)
         } else {
             ink = Color.rgb(235, 238, 245)
             blue = Color.rgb(80, 150, 255)
-            muted = Color.rgb(156, 165, 184)
+            muted = Color.rgb(150, 158, 175)
             bg = Color.rgb(13, 17, 26)
             card = Color.rgb(26, 32, 48)
-            surfaceSoft = Color.rgb(20, 26, 40)
             divider = Color.rgb(48, 56, 76)
             tint = Color.rgb(30, 50, 90)
             border = Color.rgb(48, 56, 76)
             star = Color.rgb(225, 151, 0)
-            warning = Color.rgb(245, 158, 11)
             danger = Color.rgb(235, 110, 110)
-            dangerSoft = Color.rgb(72, 34, 40)
             dangerBorder = Color.rgb(90, 50, 50)
             success = Color.rgb(60, 190, 120)
             successSoft = Color.rgb(24, 60, 45)
             warnSoft = Color.rgb(40, 60, 100)
-            warnBox = Color.rgb(64, 45, 18)
+            warnBox = Color.rgb(64, 48, 20)
             pressOverlay = Color.argb(48, 255, 255, 255)
             glass = Color.argb(228, 24, 33, 58)
             glassBorder = Color.argb(52, 255, 255, 255)
             glassShadow = Color.argb(60, 0, 0, 0)
-            bgTrans = Color.argb(240, 13, 17, 26)
+            bgTrans = Color.argb(222, 13, 17, 26)
         }
     }
 
@@ -172,20 +128,13 @@ internal class DrawKit(private val res: Resources, private val canvasScale: () -
      */
     private val bitmaps = HashMap<Int, Bitmap>()
 
-    fun rounded(
-        c: Canvas,
-        r: RectF,
-        color: Int,
-        radius: Float = UiTokens.RADIUS_CARD,
-        stroke: Int? = null,
-        strokeWidth: Float = 1f,
-    ) {
+    fun rounded(c: Canvas, r: RectF, color: Int, radius: Float = 16f, stroke: Int? = null) {
         paint.style = Paint.Style.FILL
         paint.color = color
         c.drawRoundRect(r, radius, radius, paint)
         if (stroke != null) {
             paint.style = Paint.Style.STROKE
-            paint.strokeWidth = strokeWidth
+            paint.strokeWidth = 1f
             paint.color = stroke
             c.drawRoundRect(r, radius, radius, paint)
             paint.style = Paint.Style.FILL
@@ -198,18 +147,13 @@ internal class DrawKit(private val res: Resources, private val canvasScale: () -
      * terangkat tanpa terlihat berat. Pil/chip/tombol tetap memakai rounded
      * polos supaya tidak semua elemen berbayang.
      */
-    fun card(
-        c: Canvas,
-        r: RectF,
-        radius: Float = UiTokens.RADIUS_CARD,
-        stroke: Int? = border,
-    ) {
+    fun card(c: Canvas, r: RectF, radius: Float = 16f) {
         paint.style = Paint.Style.FILL
-        paint.color = Color.argb(if (isDark) 36 else 14, 5, 10, 25)
+        paint.color = Color.argb(16, 15, 25, 45)
         c.drawRoundRect(RectF(r.left, r.top + 2f, r.right, r.bottom + 3f), radius, radius, paint)
-        paint.color = Color.argb(if (isDark) 22 else 8, 5, 10, 25)
-        c.drawRoundRect(RectF(r.left, r.top + 5f, r.right, r.bottom + 7f), radius, radius, paint)
-        rounded(c, r, card, radius, stroke)
+        paint.color = Color.argb(10, 15, 25, 45)
+        c.drawRoundRect(RectF(r.left, r.top + 5f, r.right, r.bottom + 6f), radius, radius, paint)
+        rounded(c, r, card, radius, border)
     }
 
     /**
@@ -415,106 +359,9 @@ internal class DrawKit(private val res: Resources, private val canvasScale: () -
         paint.style = Paint.Style.FILL
     }
 
-    fun button(
-        c: Canvas,
-        label: String,
-        r: RectF,
-        color: Int = blue,
-        radius: Float = UiTokens.RADIUS_BUTTON,
-    ) {
-        primaryButton(c, label, r, color, radius)
-    }
-
-    fun primaryButton(
-        c: Canvas,
-        label: String,
-        r: RectF,
-        color: Int = blue,
-        radius: Float = UiTokens.RADIUS_BUTTON,
-        textSize: Float = UiTokens.TEXT_CARD_TITLE,
-    ) {
+    fun button(c: Canvas, label: String, r: RectF, color: Int = blue, radius: Float = 14f) {
         rounded(c, r, color, radius)
-        val shown = ellipsize(label, (r.width() - 24f).coerceAtLeast(24f), textSize, true)
-        centerText(c, shown, r, textSize, Color.WHITE, true)
-    }
-
-    fun tintedButton(
-        c: Canvas,
-        label: String,
-        r: RectF,
-        bgColor: Int = tint,
-        fgColor: Int = blue,
-        stroke: Int? = null,
-        radius: Float = UiTokens.RADIUS_BUTTON,
-        textSize: Float = UiTokens.TEXT_BODY,
-    ) {
-        rounded(c, r, bgColor, radius, stroke)
-        val shown = ellipsize(label, (r.width() - 20f).coerceAtLeast(24f), textSize, true)
-        centerText(c, shown, r, textSize, fgColor, true)
-    }
-
-    fun textButton(
-        c: Canvas,
-        label: String,
-        r: RectF,
-        fgColor: Int = blue,
-        textSize: Float = UiTokens.TEXT_BODY,
-    ) {
-        val shown = ellipsize(label, (r.width() - 12f).coerceAtLeast(24f), textSize, true)
-        centerText(c, shown, r, textSize, fgColor, true)
-    }
-
-    fun inputBox(
-        c: Canvas,
-        r: RectF,
-        focused: Boolean = false,
-        radius: Float = UiTokens.RADIUS_INPUT,
-    ) {
-        rounded(
-            c,
-            r,
-            card,
-            radius,
-            if (focused) blue else border,
-            strokeWidth = if (focused) 1.5f else 1f,
-        )
-    }
-
-    /** Pil penuh (fully rounded): dipakai badge status, tag jadwal, dan lencana ringkas. */
-    fun pill(
-        c: Canvas,
-        label: String,
-        r: RectF,
-        bgColor: Int,
-        fgColor: Int,
-        stroke: Int? = null,
-        textSize: Float = UiTokens.TEXT_BADGE,
-        bold: Boolean = true,
-    ) {
-        val pillR = minOf(r.width(), r.height()) * 0.5f
-        rounded(c, r, bgColor, pillR, stroke)
-        val shown = ellipsize(label, (r.width() - 12f).coerceAtLeast(16f), textSize, bold)
-        centerText(c, shown, r, textSize, fgColor, bold)
-    }
-
-    /** Chip filter bundar penuh (`selected` memakai isi tint + garis biru agar tak menyaingi CTA utama). */
-    fun chip(
-        c: Canvas,
-        label: String,
-        r: RectF,
-        selected: Boolean,
-        textSize: Float = UiTokens.TEXT_BODY,
-    ) {
-        val pillR = minOf(r.width(), r.height()) * 0.5f
-        rounded(
-            c,
-            r,
-            if (selected) tint else card,
-            pillR,
-            if (selected) blue else border,
-            strokeWidth = if (selected) 1.4f else 1f,
-        )
-        centerText(c, label, r, textSize, if (selected) blue else muted, selected)
+        centerText(c, label, r, 15f, Color.WHITE, true)
     }
 
     fun image(c: Canvas, resId: Int, r: RectF, radius: Float = 0f) {

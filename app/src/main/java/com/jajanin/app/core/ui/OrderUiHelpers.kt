@@ -11,33 +11,22 @@ import com.jajanin.app.core.constants.STATUS_PENDING
 import com.jajanin.app.core.constants.STATUS_PREPARING
 import com.jajanin.app.core.constants.STATUS_PROCESSING_LEGACY
 import com.jajanin.app.core.constants.STATUS_READY
-import com.jajanin.app.core.ui.components.drawTrailingActionWithArrow
 
 internal fun paymentLabel(status: String): Pair<String, Int> = when (status.lowercase()) {
     "paid" -> "Lunas" to Color.rgb(31, 158, 95)
-    "waiting_verification" -> "Verifikasi bukti" to Color.rgb(194, 102, 0)
+    "waiting_verification" -> "Verifikasi bukti" to Color.rgb(183, 116, 0)
     "rejected" -> "Bukti ditolak" to Color.rgb(206, 60, 60)
-    else -> "Belum bayar" to Color.rgb(98, 107, 126)
+    else -> "Belum bayar" to Color.rgb(112, 120, 137)
 }
 
 internal fun statusLabel(status: String): Pair<String, Int> = when (status.lowercase()) {
-    STATUS_PENDING -> "Menunggu" to Color.rgb(194, 102, 0)
+    STATUS_PENDING -> "Menunggu" to Color.rgb(183, 116, 0)
     STATUS_CONFIRMED -> "Dikonfirmasi" to Color.rgb(0, 99, 214)
     STATUS_PREPARING, STATUS_PROCESSING_LEGACY -> "Disiapkan" to Color.rgb(0, 99, 214)
     STATUS_READY -> "Siap diambil" to Color.rgb(31, 158, 95)
     STATUS_COMPLETED -> "Selesai" to Color.rgb(31, 158, 95)
     STATUS_CANCELLED -> "Dibatalkan" to Color.rgb(206, 60, 60)
-    else -> status to Color.rgb(98, 107, 126)
-}
-
-internal fun statusBadgeVisual(kit: DrawKit, status: String): Triple<String, Int, Int> = when (status.lowercase()) {
-    STATUS_PENDING -> Triple("Menunggu", kit.warning, kit.warnBox)
-    STATUS_CONFIRMED -> Triple("Dikonfirmasi", kit.blue, kit.tint)
-    STATUS_PREPARING, STATUS_PROCESSING_LEGACY -> Triple("Disiapkan", kit.blue, kit.tint)
-    STATUS_READY -> Triple("Siap diambil", kit.success, kit.successSoft)
-    STATUS_COMPLETED -> Triple("Selesai", kit.success, kit.successSoft)
-    STATUS_CANCELLED -> Triple("Dibatalkan", kit.danger, kit.dangerSoft)
-    else -> Triple(status, kit.muted, kit.surfaceSoft)
+    else -> status to Color.rgb(112, 120, 137)
 }
 
 internal fun statusNextAction(status: String): Pair<String, String>? = when (status.lowercase()) {
@@ -53,148 +42,17 @@ internal fun isTerminalStatus(status: String): Boolean {
     return s == STATUS_COMPLETED || s == STATUS_CANCELLED
 }
 
-/**
- * Badge status terpadu di semua layar: kapsul penuh (fully rounded), warna
- * status konsisten (Menunggu=oranye, Dikonfirmasi/Disiapkan=biru, Siap/Selesai=hijau,
- * Dibatalkan=merah), teks minimal 11.5f agar nyaman dibaca di Light & Dark mode.
- */
-internal fun drawStatusBadge(
-    c: Canvas,
-    kit: DrawKit,
-    status: String,
-    anchorX: Float,
-    top: Float,
-    alignRight: Boolean = false,
-    height: Float = UiTokens.BADGE_H,
-    textSize: Float = 11.5f,
-): RectF {
-    val (label, fg, bg) = statusBadgeVisual(kit, status)
-    val w = (kit.measure(label, textSize, true) + 22f).coerceAtLeast(64f)
-    val left = if (alignRight) anchorX - w else anchorX
-    val rect = RectF(left, top, left + w, top + height)
-    kit.pill(c, label, rect, bg, fg, textSize = textSize, bold = true)
-    return rect
-}
-
 internal fun statusPill(c: Canvas, kit: DrawKit, label: String, color: Int, left: Float, top: Float) {
-    val textSize = 11.5f
-    val h = UiTokens.BADGE_H
-    val w = kit.measure(label, textSize, true) + 22f
-    val r = RectF(left, top, left + w, top + h)
-    val (fg, bg) = when (color) {
-        Color.rgb(31, 158, 95), kit.success -> kit.success to kit.successSoft
-        Color.rgb(206, 60, 60), kit.danger -> kit.danger to kit.dangerSoft
-        Color.rgb(183, 116, 0), Color.rgb(194, 102, 0), kit.warning -> kit.warning to kit.warnBox
-        Color.rgb(0, 99, 214), kit.blue -> kit.blue to kit.tint
-        else -> kit.muted to kit.surfaceSoft
+    val w = kit.measure(label, 10f, true) + 22f
+    val r = RectF(left, top, left + w, top + 26f)
+    val bg = when (color) {
+        Color.rgb(31, 158, 95) -> kit.successSoft
+        Color.rgb(206, 60, 60) -> Color.rgb(251, 235, 235)
+        Color.rgb(183, 116, 0) -> kit.warnBox
+        else -> kit.tint
     }
-    kit.pill(c, label, r, bg, fg, textSize = textSize, bold = true)
-}
-
-/**
- * Header layar seragam (`64f` tinggi): latar bersih + garis pemisah tipis,
- * judul 22f, dan tombol kembali `14f` radius dengan target sentuh 48dp.
- */
-internal fun JajaninView.drawUnifiedHeader(
-    c: Canvas,
-    title: String,
-    showBack: Boolean = true,
-) {
-    c.save()
-    c.translate(-slideX, 0f)
-    kit.rect(c, -100f, 0f, 490f, UiTokens.HEADER_H, kit.bgTrans)
-    kit.line(c, UiTokens.SCREEN_MARGIN, UiTokens.HEADER_H, UiTokens.CONTENT_RIGHT, UiTokens.HEADER_H, kit.divider)
-    if (showBack) {
-        val backBtn = RectF(UiTokens.SCREEN_MARGIN, 12f, UiTokens.SCREEN_MARGIN + 40f, 52f)
-        kit.rounded(c, backBtn, kit.card, UiTokens.RADIUS_BUTTON, kit.border)
-        drawIcon(c, "chevronLeft", backBtn.centerX(), backBtn.centerY(), 18f, kit.ink)
-        press(c, "headerBack", backBtn, UiTokens.RADIUS_BUTTON)
-        kit.textEllipsized(
-            c,
-            title,
-            backBtn.right + 12f,
-            40f,
-            UiTokens.CONTENT_RIGHT - (backBtn.right + 12f),
-            UiTokens.TEXT_TITLE,
-            kit.ink,
-            true,
-        )
-    } else {
-        kit.textEllipsized(
-            c,
-            title,
-            UiTokens.SCREEN_MARGIN,
-            40f,
-            UiTokens.CONTENT_WIDTH,
-            UiTokens.TEXT_TITLE,
-            kit.ink,
-            true,
-        )
-    }
-    c.restore()
-    if (showBack) {
-        bounds["headerBack"] = RectF(12f, 8f, 68f, 60f)
-    }
-}
-
-/** Judul section 16f dengan aksi teks opsional rata kanan. */
-internal fun JajaninView.drawSectionHeader(
-    c: Canvas,
-    title: String,
-    top: Float,
-    trailing: String? = null,
-    trailingKey: String? = null,
-    trailingColor: Int = kit.blue,
-    withArrow: Boolean = false,
-    visible: Boolean = true,
-    topLimit: Float = UiTokens.HEADER_H,
-    bottomLimit: Float = Float.MAX_VALUE,
-): Float {
-    val baseline = top + 17f
-    if (visible) {
-        val rightReserved = if (!trailing.isNullOrBlank()) {
-            kit.measure(trailing, UiTokens.TEXT_CAPTION, true) + if (withArrow) 24f else 12f
-        } else 0f
-        kit.textEllipsized(
-            c,
-            title,
-            UiTokens.SCREEN_MARGIN,
-            baseline,
-            (UiTokens.CONTENT_WIDTH - rightReserved).coerceAtLeast(120f),
-            UiTokens.TEXT_SECTION,
-            kit.ink,
-            true,
-        )
-        if (!trailing.isNullOrBlank()) {
-            if (withArrow) {
-                drawTrailingActionWithArrow(
-                    c,
-                    trailing,
-                    UiTokens.CONTENT_RIGHT,
-                    baseline,
-                    UiTokens.TEXT_CAPTION,
-                    trailingColor,
-                )
-            } else {
-                kit.textRight(
-                    c,
-                    trailing,
-                    UiTokens.CONTENT_RIGHT,
-                    baseline,
-                    150f,
-                    UiTokens.TEXT_CAPTION,
-                    trailingColor,
-                    trailingKey != null,
-                )
-            }
-            if (trailingKey != null) {
-                val hitW = (rightReserved + 12f).coerceAtLeast(64f)
-                val hit = RectF(UiTokens.CONTENT_RIGHT - hitW, top - 6f, UiTokens.CONTENT_RIGHT + 4f, top + 28f)
-                bounds.putVisible(trailingKey, hit, topLimit = topLimit, bottomLimit = bottomLimit)
-            }
-        }
-    }
-    return top + 28f
+    kit.rounded(c, r, bg, 13f)
+    kit.centerText(c, label, r, 10f, color, true)
 }
 
 internal fun JajaninView.adminActionableCount(): Int = adminOrders.count { order ->

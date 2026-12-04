@@ -3,13 +3,11 @@ package com.jajanin.app.feature.buyer.store_discovery
 import android.graphics.Canvas
 import android.graphics.RectF
 import com.jajanin.app.JajaninView
-import com.jajanin.app.core.ui.UiTokens
 import com.jajanin.app.core.ui.components.AppIcon
 import com.jajanin.app.core.ui.components.StoreAvatar
 import com.jajanin.app.core.ui.components.StoreCoverImage
 import com.jajanin.app.core.ui.components.StoreVerifiedBadge
 import com.jajanin.app.core.ui.components.drawTrailingActionWithArrow
-import com.jajanin.app.core.ui.drawSectionHeader
 import com.jajanin.app.core.ui.press
 import com.jajanin.app.core.ui.putVisible
 import com.jajanin.app.core.util.formatRupiah
@@ -34,93 +32,61 @@ internal fun JajaninView.drawHomeStoreDiscoverySection(
         )
         .take(3)
 
-    var y = drawSectionHeader(
-        c = c,
-        title = "Jelajahi Warung",
-        top = top,
-        trailing = "Cari toko",
-        trailingKey = "openStoreSearch",
-        trailingColor = kit.blue,
-        withArrow = true,
-        visible = isVisible(top, top + 28f),
-        topLimit = topLimit,
-        bottomLimit = bottomLimit,
-    )
-    y += 8f
+    var y = top
+    if (isVisible(y, y + 24f)) {
+        kit.text(c, "Jelajahi Warung", 20f, y + 16f, 15f, kit.ink, true)
+        drawTrailingActionWithArrow(c, "Cari toko", 370f, y + 16f, 11.5f, kit.blue)
+        val seeAllHit = RectF(268f, y - 4f, 374f, y + 24f)
+        bounds.putVisible("openStoreSearch", seeAllHit, topLimit = topLimit, bottomLimit = bottomLimit)
+    }
+    y += 26f
 
     if (stores.isEmpty()) {
-        val discoverBanner = RectF(UiTokens.SCREEN_MARGIN, y, UiTokens.CONTENT_RIGHT, y + 88f)
+        val discoverBanner = RectF(20f, y, 370f, y + 54f)
         if (isVisible(discoverBanner.top, discoverBanner.bottom)) {
-            kit.card(c, discoverBanner, UiTokens.RADIUS_CARD)
-            val iconWell = RectF(
-                discoverBanner.left + UiTokens.CARD_PAD,
-                y + 18f,
-                discoverBanner.left + UiTokens.CARD_PAD + 52f,
-                y + 70f,
-            )
-            kit.rounded(c, iconWell, kit.tint, UiTokens.RADIUS_MEDIA)
-            AppIcon.draw(c, "store", iconWell.centerX(), iconWell.centerY(), 24f, kit.blue)
-            kit.textEllipsized(
-                c,
-                "Cari & lihat profil warung di Jajanin",
-                iconWell.right + 14f,
-                y + 39f,
-                discoverBanner.right - iconWell.right - 44f,
-                UiTokens.TEXT_CARD_TITLE,
-                kit.ink,
-                true,
-            )
-            kit.textEllipsized(
-                c,
-                "Lihat menu lengkap, status buka, dan lencana toko",
-                iconWell.right + 14f,
-                y + 59f,
-                discoverBanner.right - iconWell.right - 44f,
-                UiTokens.TEXT_CAPTION,
-                kit.muted,
-            )
-            AppIcon.draw(c, "chevronRight", discoverBanner.right - 22f, discoverBanner.centerY(), 16f, kit.blue)
-            press(c, "openStoreSearch", discoverBanner, UiTokens.RADIUS_CARD)
+            kit.rounded(c, discoverBanner, kit.card, 10f, kit.border)
+            AppIcon.draw(c, "store", 42f, discoverBanner.centerY(), 20f, kit.blue)
+            kit.text(c, "Cari & lihat profil warung di Jajanin", 60f, y + 24f, 12.5f, kit.ink, true)
+            kit.text(c, "Lihat menu lengkap, status buka, dan lencana toko", 60f, y + 41f, 10.5f, kit.muted)
+            AppIcon.draw(c, "chevronRight", 354f, discoverBanner.centerY(), 15f, kit.blue)
+            press(c, "openStoreSearch", discoverBanner, 10f)
         }
         bounds.putVisible("openStoreSearch", discoverBanner, topLimit = topLimit, bottomLimit = bottomLimit)
-        return discoverBanner.bottom + UiTokens.SECTION_GAP
+        return y + 66f
     }
 
-    val cardH = 120f
-    stores.forEachIndexed { idx, store ->
-        val card = RectF(UiTokens.SCREEN_MARGIN, y, UiTokens.CONTENT_RIGHT, y + cardH)
-        if (isVisible(card.top, card.bottom)) {
-            kit.card(c, card, UiTokens.RADIUS_CARD)
+    val cardW = (350f - 16f) / 3f
+    val cardH = 122f
+    if (isVisible(y, y + cardH)) {
+        stores.forEachIndexed { idx, store ->
+            val left = 20f + idx * (cardW + 8f)
+            val card = RectF(left, y, left + cardW, y + cardH)
+            kit.rounded(c, card, kit.card, 10f, kit.border)
 
-            // Foto sampul warung berukuran lega di sisi kiri + avatar toko
-            val coverRect = RectF(
-                card.left + UiTokens.CARD_PAD,
-                card.top + UiTokens.CARD_PAD,
-                card.left + UiTokens.CARD_PAD + 116f,
-                card.bottom - UiTokens.CARD_PAD,
-            )
-            StoreCoverImage.draw(this, c, store.bannerUrl, coverRect, cornerRadius = UiTokens.RADIUS_MEDIA)
+            val coverRect = RectF(left + 1f, y + 1f, card.right - 1f, y + 42f)
+            StoreCoverImage.draw(this, c, store.bannerUrl, coverRect, cornerRadius = 9f)
 
-            val avatarRect = RectF(
-                coverRect.left + 8f,
-                coverRect.bottom - 42f,
-                coverRect.left + 42f,
-                coverRect.bottom - 8f,
-            )
-            StoreAvatar.draw(this, c, store.name, store.logoUrl, avatarRect, cornerRadius = 11f, withCardRing = true)
+            // Status dot pill in top-right of mini cover
+            val stDotBg = if (store.isOpen) kit.successSoft else kit.dangerBorder
+            val stDotFg = if (store.isOpen) kit.success else kit.danger
+            val stText = if (store.isOpen) "Buka" else "Tutup"
+            val stW = kit.measure(stText, 8.5f, true) + 10f
+            val stPill = RectF(card.right - stW - 5f, y + 5f, card.right - 5f, y + 21f)
+            kit.rounded(c, stPill, stDotBg, 5f)
+            kit.centerText(c, stText, stPill, 8.5f, stDotFg, true)
 
-            // Kolom informasi warung di sisi kanan
-            val infoLeft = coverRect.right + 14f
-            val infoMaxW = card.right - UiTokens.CARD_PAD - infoLeft
+            val avatarRect = RectF(left + 8f, y + 22f, left + 42f, y + 56f)
+            StoreAvatar.draw(this, c, store.name, store.logoUrl, avatarRect, cornerRadius = 8f, withCardRing = true)
+
             StoreVerifiedBadge.drawInlineWithStoreName(
                 view = this,
                 c = c,
                 storeName = store.name,
                 isVerified = store.isVerified,
-                x = infoLeft,
-                baselineY = card.top + 35f,
-                maxTotalWidth = infoMaxW,
-                textSize = UiTokens.TEXT_CARD_TITLE,
+                x = left + 8f,
+                baselineY = y + 74f,
+                maxTotalWidth = cardW - 16f,
+                textSize = 11.5f,
                 textColor = kit.ink,
                 bold = true,
                 stallId = store.id,
@@ -129,25 +95,12 @@ internal fun JajaninView.drawHomeStoreDiscoverySection(
             kit.textEllipsized(
                 c,
                 store.storeCategory,
-                infoLeft,
-                card.top + 55f,
-                infoMaxW,
-                UiTokens.TEXT_CAPTION,
+                left + 8f,
+                y + 91f,
+                cardW - 16f,
+                9.5f,
                 kit.muted,
             )
-
-            // Baris bawah kartu: status buka/tutup (pil bundar) + rating/jumlah menu
-            val stText = if (store.isOpen) "Buka" else "Tutup"
-            val stBg = if (store.isOpen) kit.successSoft else kit.dangerSoft
-            val stFg = if (store.isOpen) kit.success else kit.danger
-            val stW = (kit.measure(stText, UiTokens.TEXT_BADGE, true) + 20f).coerceAtLeast(54f)
-            val stPill = RectF(
-                card.right - UiTokens.CARD_PAD - stW,
-                card.bottom - UiTokens.CARD_PAD - 24f,
-                card.right - UiTokens.CARD_PAD,
-                card.bottom - UiTokens.CARD_PAD,
-            )
-            kit.pill(c, stText, stPill, stBg, stFg, textSize = UiTokens.TEXT_BADGE, bold = true)
 
             val metaLine = if (store.ratingCount > 0) {
                 "★ ${String.format(java.util.Locale.US, "%.1f", store.avgRating)} · ${store.activeProductCount} menu"
@@ -157,20 +110,19 @@ internal fun JajaninView.drawHomeStoreDiscoverySection(
             kit.textEllipsized(
                 c,
                 metaLine,
-                infoLeft,
-                stPill.centerY() + 4f,
-                (stPill.left - infoLeft - 8f).coerceAtLeast(48f),
-                UiTokens.TEXT_CAPTION,
+                left + 8f,
+                y + 108f,
+                cardW - 16f,
+                9.5f,
                 kit.blue,
                 true,
             )
 
-            press(c, "openStore:${store.id}", card, UiTokens.RADIUS_CARD)
+            press(c, "openStore:${store.id}", card, 10f)
+            bounds.putVisible("openStore:${store.id}", card, topLimit = topLimit, bottomLimit = bottomLimit)
         }
-        bounds.putVisible("openStore:${store.id}", card, topLimit = topLimit, bottomLimit = bottomLimit)
-        y += cardH + if (idx < stores.lastIndex) UiTokens.CARD_GAP else UiTokens.SECTION_GAP
     }
-    return y
+    return y + cardH + 16f
 }
 
 /**

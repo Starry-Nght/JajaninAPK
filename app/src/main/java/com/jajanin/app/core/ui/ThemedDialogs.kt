@@ -20,10 +20,10 @@ import com.jajanin.app.core.ui.components.AppIcon
 
 private fun MainActivity.dialogSurface(): GradientDrawable = GradientDrawable().apply {
     shape = GradientDrawable.RECTANGLE
-    cornerRadius = UiTokens.RADIUS_CARD * resources.displayMetrics.density
+    cornerRadius = 22f * resources.displayMetrics.density
     if (isDarkMode()) {
-        setColor(Color.rgb(26, 32, 48))
-        setStroke((1f * resources.displayMetrics.density).toInt(), Color.rgb(48, 56, 76))
+        setColor(Color.rgb(27, 32, 59))
+        setStroke((1f * resources.displayMetrics.density).toInt(), Color.argb(60, 255, 255, 255))
     } else {
         setColor(Color.WHITE)
         setStroke((1f * resources.displayMetrics.density).toInt(), Color.rgb(224, 228, 236))
@@ -34,7 +34,7 @@ private fun MainActivity.dialogInk(): Int =
     if (isDarkMode()) Color.rgb(235, 238, 245) else Color.rgb(27, 35, 53)
 
 private fun MainActivity.dialogMuted(): Int =
-    if (isDarkMode()) Color.rgb(156, 165, 184) else Color.rgb(98, 107, 126)
+    if (isDarkMode()) Color.rgb(150, 158, 175) else Color.rgb(112, 120, 137)
 
 private fun MainActivity.dialogBlue(): Int =
     if (isDarkMode()) Color.rgb(80, 150, 255) else Color.rgb(0, 99, 214)
@@ -54,25 +54,25 @@ private fun MainActivity.dialogBody(title: String, severity: String? = null): Di
     val root = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         background = dialogSurface()
-        setPadding((20 * d).toInt(), (20 * d).toInt(), (20 * d).toInt(), (16 * d).toInt())
+        setPadding((24 * d).toInt(), (22 * d).toInt(), (24 * d).toInt(), (16 * d).toInt())
     }
     val titleView = TextView(this).apply {
         text = title.take(80)
         setTextColor(dialogInk())
-        textSize = UiTokens.TEXT_SECTION + 2f
+        textSize = 18f
         typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
     }
     root.addView(titleView)
     if (severity != null) {
         val sevColor = when (severity.lowercase()) {
             "critical" -> dialogDanger()
-            "warning" -> if (isDarkMode()) Color.rgb(245, 158, 11) else Color.rgb(194, 102, 0)
+            "warning" -> if (isDarkMode()) Color.rgb(225, 170, 60) else Color.rgb(183, 116, 0)
             else -> dialogBlue()
         }
         val pill = TextView(this).apply {
             text = severity.take(16).uppercase()
             setTextColor(sevColor)
-            textSize = UiTokens.TEXT_CAPTION
+            textSize = 10f
             typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
             setPadding(0, (8 * d).toInt(), 0, 0)
         }

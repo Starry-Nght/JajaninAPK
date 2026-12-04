@@ -21,7 +21,6 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.jajanin.app.MainActivity
-import com.jajanin.app.core.ui.UiTokens
 import com.jajanin.app.notifications.NotificationHelper
 import java.lang.ref.WeakReference
 import kotlin.math.abs
@@ -418,10 +417,10 @@ internal class TopNotifBanner(
 
     private fun applyVisualStyle(tone: TopNotifTone) {
         val accent = when (tone) {
-            TopNotifTone.SUCCESS -> if (darkMode) Color.rgb(60, 190, 120) else Color.rgb(31, 158, 95)
-            TopNotifTone.ERROR -> if (darkMode) Color.rgb(235, 110, 110) else Color.rgb(206, 60, 60)
-            TopNotifTone.WARNING -> if (darkMode) Color.rgb(245, 158, 11) else Color.rgb(194, 102, 0)
-            TopNotifTone.INFO -> if (darkMode) Color.rgb(80, 150, 255) else Color.rgb(0, 99, 214)
+            TopNotifTone.SUCCESS -> if (darkMode) Color.rgb(52, 211, 153) else Color.rgb(22, 163, 74)
+            TopNotifTone.ERROR -> if (darkMode) Color.rgb(248, 113, 113) else Color.rgb(220, 38, 38)
+            TopNotifTone.WARNING -> if (darkMode) Color.rgb(251, 191, 36) else Color.rgb(217, 119, 6)
+            TopNotifTone.INFO -> if (darkMode) Color.rgb(96, 165, 250) else Color.rgb(0, 99, 214)
         }
         val haloBg = Color.argb(
             if (darkMode) 42 else 30,
@@ -429,18 +428,18 @@ internal class TopNotifBanner(
             Color.green(accent),
             Color.blue(accent),
         )
-        val surfaceBg = if (darkMode) Color.rgb(26, 32, 48) else Color.WHITE
+        val surfaceBg = if (darkMode) Color.rgb(24, 31, 48) else Color.WHITE
         val borderColor = if (darkMode) {
-            Color.argb(64, Color.red(accent), Color.green(accent), Color.blue(accent))
+            Color.argb(56, Color.red(accent), Color.green(accent), Color.blue(accent))
         } else {
             Color.argb(72, Color.red(accent), Color.green(accent), Color.blue(accent))
         }
-        val primaryInk = if (darkMode) Color.rgb(235, 238, 245) else Color.rgb(27, 35, 53)
-        val mutedInk = if (darkMode) Color.rgb(156, 165, 184) else Color.rgb(98, 107, 126)
+        val primaryInk = if (darkMode) Color.rgb(241, 245, 249) else Color.rgb(23, 31, 48)
+        val mutedInk = if (darkMode) Color.rgb(168, 179, 198) else Color.rgb(92, 102, 122)
 
         cardView.background = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            cornerRadius = dpf(UiTokens.RADIUS_CARD)
+            cornerRadius = dpf(16f)
             setColor(surfaceBg)
             setStroke(dp(1).coerceAtLeast(1), borderColor)
         }
