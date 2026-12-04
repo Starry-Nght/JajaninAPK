@@ -28,6 +28,7 @@ import com.jajanin.app.core.ui.drawAbout
 import com.jajanin.app.core.ui.drawHelp
 import com.jajanin.app.core.ui.drawIcon
 import com.jajanin.app.core.ui.drawInfoPage
+import com.jajanin.app.core.ui.drawUnifiedHeader
 import com.jajanin.app.core.ui.statusNextAction
 import com.jajanin.app.feature.buyer.store_discovery.PublicStoreDetail
 import com.jajanin.app.feature.buyer.store_discovery.PublicStoreSummary
@@ -1107,22 +1108,10 @@ internal class JajaninView(context: Context) : View(context) {
     }
 
     /**
-     * Toolbar kaca melayang halaman dalam: terlepas dari tepi layar, tombol
-     * kembali + judul putih di atas kaca navy. Konten tiap layar mulai di
-     * y >= 88 sehingga tidak tertutup. Stabil saat slide (counter-translate).
+     * Header layar seragam (`UiTokens.HEADER_H = 64f`) melalui helper terpusat.
      */
     internal fun header(c: Canvas, title: String) {
-        c.save()
-        c.translate(-slideX, 0f)
-        val bar = RectF(16f, 12f, 374f, 68f)
-        kit.rounded(c, RectF(bar.left, bar.top + 2f, bar.right, bar.bottom + 3f), kit.glassShadow, 20f)
-        kit.rounded(c, bar, kit.glass, 20f, kit.glassBorder)
-        val back = RectF(28f, 22f, 64f, 58f)
-        kit.rounded(c, back, kit.tint, 18f)
-        drawIcon(c, "chevronLeft", back.centerX(), back.centerY(), 19f, kit.blue)
-        kit.textEllipsized(c, title, 78f, 46f, 282f, 18f, android.graphics.Color.WHITE, true)
-        c.restore()
-        bounds["headerBack"] = RectF(16f, 12f, 76f, 68f)
+        drawUnifiedHeader(c, title)
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {

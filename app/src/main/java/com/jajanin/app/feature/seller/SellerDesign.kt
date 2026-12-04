@@ -4,34 +4,36 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.RectF
 import com.jajanin.app.JajaninView
+import com.jajanin.app.core.ui.UiTokens
 import com.jajanin.app.core.ui.components.drawTrailingActionWithArrow
 import com.jajanin.app.core.ui.drawIcon
+import com.jajanin.app.core.ui.drawUnifiedHeader
 import com.jajanin.app.core.ui.press
 import com.jajanin.app.core.ui.putVisible
 
 internal object SellerTokens {
-    const val PAD = 20f
-    const val RIGHT = 370f
-    const val WIDTH = 350f
+    const val PAD = UiTokens.SCREEN_MARGIN
+    const val RIGHT = UiTokens.CONTENT_RIGHT
+    const val WIDTH = UiTokens.CONTENT_WIDTH
 
-    const val CONTENT_TOP = 76f
-    const val SECTION_GAP = 22f
-    const val ROW_GAP = 10f
+    const val CONTENT_TOP = UiTokens.HEADER_H + 16f
+    const val SECTION_GAP = UiTokens.SECTION_GAP
+    const val ROW_GAP = UiTokens.CARD_GAP
 
-    const val FIELD_H = 46f
-    const val CONTROL_H = 36f
-    const val TOUCH_MIN = 44f
+    const val FIELD_H = UiTokens.BUTTON_H
+    const val CONTROL_H = 42f
+    const val TOUCH_MIN = UiTokens.TOUCH_MIN
 
-    // Crisp architectural corner radii (non-AI, editorial feel)
-    const val RADIUS_SURFACE = 8f
-    const val RADIUS_CONTROL = 7f
-    const val RADIUS_PILL = 5f
+    // Token sudut & tipografi seragam sesuai Design System terpusat
+    const val RADIUS_SURFACE = UiTokens.RADIUS_CARD
+    const val RADIUS_CONTROL = UiTokens.RADIUS_BUTTON
+    const val RADIUS_PILL = UiTokens.RADIUS_CHIP
 
-    const val T_EYEBROW = 10f
-    const val T_LABEL = 10.5f
-    const val T_BODY = 13f
-    const val T_TITLE = 14.5f
-    const val T_METRIC = 19f
+    const val T_EYEBROW = UiTokens.TEXT_CAPTION
+    const val T_LABEL = UiTokens.TEXT_CAPTION
+    const val T_BODY = UiTokens.TEXT_BODY
+    const val T_TITLE = UiTokens.TEXT_CARD_TITLE
+    const val T_METRIC = UiTokens.TEXT_TITLE
 }
 
 internal fun JajaninView.sellerSection(
@@ -42,17 +44,17 @@ internal fun JajaninView.sellerSection(
     trailingColor: Int = kit.muted,
     trailingArrow: Boolean = false,
 ) {
-    kit.text(c, title.uppercase(), SellerTokens.PAD, baseline, SellerTokens.T_EYEBROW, kit.muted, true)
+    kit.text(c, title, SellerTokens.PAD, baseline, UiTokens.TEXT_SECTION, kit.ink, true)
     if (!trailing.isNullOrBlank()) {
         if (trailingArrow) {
-            drawTrailingActionWithArrow(c, trailing, SellerTokens.RIGHT, baseline, SellerTokens.T_EYEBROW, trailingColor)
+            drawTrailingActionWithArrow(c, trailing, SellerTokens.RIGHT, baseline, UiTokens.TEXT_CAPTION, trailingColor)
         } else {
             kit.text(
                 c,
                 trailing,
-                SellerTokens.RIGHT - kit.measure(trailing, SellerTokens.T_EYEBROW, true),
+                SellerTokens.RIGHT - kit.measure(trailing, UiTokens.TEXT_CAPTION, true),
                 baseline,
-                SellerTokens.T_EYEBROW,
+                UiTokens.TEXT_CAPTION,
                 trailingColor,
                 true,
             )
@@ -60,17 +62,17 @@ internal fun JajaninView.sellerSection(
     }
 }
 
-/** Clean flat surface with 1f hairline border (no heavy blurry drop-shadows). */
+/** Permukaan kartu modern seragam (`18f` radius, bayangan lembut + garis tepi). */
 internal fun JajaninView.sellerSurface(c: Canvas, r: RectF, radius: Float = SellerTokens.RADIUS_SURFACE) {
-    if (r.bottom < 60f || r.top > 2000f) return
-    kit.rounded(c, r, kit.card, radius, kit.border)
+    if (r.bottom < UiTokens.HEADER_H || r.top > 2000f) return
+    kit.card(c, r, radius)
 }
 
 internal fun JajaninView.sellerDivider(c: Canvas, y: Float, left: Float = 20f, right: Float = 370f) {
     kit.line(c, left, y, right, y, kit.divider)
 }
 
-internal fun JajaninView.sellerDot(c: Canvas, cx: Float, cy: Float, color: Int, radius: Float = 3f) {
+internal fun JajaninView.sellerDot(c: Canvas, cx: Float, cy: Float, color: Int, radius: Float = 3.5f) {
     kit.rounded(c, RectF(cx - radius, cy - radius, cx + radius, cy + radius), color, radius)
 }
 
@@ -81,13 +83,14 @@ internal fun JajaninView.sellerPill(
     centerY: Float,
     background: Int,
     foreground: Int,
-    height: Float = 21f,
-    size: Float = 9.5f,
+    height: Float = UiTokens.BADGE_H,
+    size: Float = UiTokens.TEXT_BADGE,
 ): RectF {
-    val width = maxOf(34f, kit.measure(label, size, true) + 16f)
-    val r = RectF(right - width, centerY - height / 2f, right, centerY + height / 2f)
-    kit.rounded(c, r, background, SellerTokens.RADIUS_PILL)
-    kit.centerText(c, label, r, size, foreground, true)
+    val safeSize = maxOf(size, UiTokens.TEXT_BADGE)
+    val safeHeight = maxOf(height, 24f)
+    val width = maxOf(42f, kit.measure(label, safeSize, true) + 20f)
+    val r = RectF(right - width, centerY - safeHeight / 2f, right, centerY + safeHeight / 2f)
+    kit.pill(c, label, r, background, foreground, textSize = safeSize, bold = true)
     return r
 }
 
@@ -96,14 +99,7 @@ internal fun JajaninView.sellerChevron(c: Canvas, x: Float, centerY: Float, colo
 }
 
 internal fun JajaninView.sellerHeader(c: Canvas, title: String) {
-    c.save()
-    c.translate(-slideX, 0f)
-    kit.rect(c, -100f, 0f, 490f, 60f, kit.bg)
-    drawIcon(c, "chevronLeft", 28f, 32f, 18f, kit.ink)
-    kit.textEllipsized(c, title, 50f, 37f, 300f, 18f, kit.ink, true)
-    kit.line(c, SellerTokens.PAD, 60f, SellerTokens.RIGHT, 60f, kit.divider)
-    c.restore()
-    bounds["headerBack"] = RectF(12f, 10f, 56f, 60f)
+    drawUnifiedHeader(c, title)
 }
 
 internal data class SellerSettingRow(
