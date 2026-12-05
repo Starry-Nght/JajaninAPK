@@ -318,6 +318,7 @@ internal class JajaninView(context: Context) : View(context) {
     internal var chatHasMore = false
     internal var chatListError: String? = null
     internal var chatListFilter = "Semua"
+    internal var chatQuery = ""
     internal var unreadChatTotal = 0
     internal var unreadChatByOrder: Map<String, Int> = emptyMap()
     // --- Nomor HP sendiri (wajib sebelum memesan) ---
@@ -601,6 +602,7 @@ internal class JajaninView(context: Context) : View(context) {
         chatLoadingMore = false
         chatHasMore = false
         chatListError = null
+        chatQuery = ""
         unreadChatTotal = 0
         unreadChatByOrder = emptyMap()
         adminNotifOpen = false
@@ -1148,7 +1150,9 @@ internal class JajaninView(context: Context) : View(context) {
                     hitKey != "storeSearchInput" &&
                     hitKey != "storeSearchClear" &&
                     hitKey != "devSearch" &&
-                    hitKey != "devSearchClear"
+                    hitKey != "devSearchClear" &&
+                    hitKey != "chatSearch" &&
+                    hitKey != "chatSearchClear"
                 ) {
                     activity()?.inlineSearch?.dismiss()
                 }
@@ -1501,6 +1505,18 @@ internal class JajaninView(context: Context) : View(context) {
                     }
                     hit.startsWith("chatConvo:") -> {
                         activity()?.openConversationById(hit.substringAfter(':'))
+                    }
+                    hit == "chatSearch" -> {
+                        activity()?.inlineSearch?.open(InlineSearchOverlay.TARGET_CHAT)
+                    }
+                    hit == "chatSearchClear" -> {
+                        if (inlineSearchActiveTarget == InlineSearchOverlay.TARGET_CHAT) {
+                            activity()?.inlineSearch?.clearText()
+                        } else {
+                            chatQuery = ""
+                            scroll = 0f
+                            invalidate()
+                        }
                     }
                     hit.startsWith("chatFilter:") -> {
                         chatListFilter = hit.substringAfter(':')

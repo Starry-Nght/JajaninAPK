@@ -204,6 +204,26 @@ internal fun MainActivity.resumePendingOtaIfPermitted() {
 }
 
 internal fun MainActivity.showOtaAvailableDialog(release: OtaRelease) {
+    val banner = topOtaUpdateBanner
+    if (banner != null && !isFinishing && !isDestroyed) {
+        banner.show(
+            release = release,
+            onLater = {
+                getSharedPreferences(PREFS_OTA, android.content.Context.MODE_PRIVATE)
+                    .edit()
+                    .putInt(PREF_LAST_PROMPTED_CODE, release.versionCode)
+                    .apply()
+            },
+            onUpdateNow = {
+                ensureInstallPermissionAndStart(release)
+            },
+        )
+        return
+    }
+    showOtaFallbackDialog(release)
+}
+
+private fun MainActivity.showOtaFallbackDialog(release: OtaRelease) {
     val d = resources.displayMetrics.density
     val dialog = otaDialog()
     val root = otaContainer()
@@ -233,7 +253,7 @@ internal fun MainActivity.showOtaAvailableDialog(release: OtaRelease) {
             setColor(if (isDarkMode()) Color.argb(38, 255, 255, 255) else Color.rgb(244, 247, 252))
         }
         setPadding((12 * d).toInt(), (10 * d).toInt(), (12 * d).toInt(), (10 * d).toInt())
-        val scroll = ScrollView(this@showOtaAvailableDialog).apply {
+        val scroll = ScrollView(this@showOtaFallbackDialog).apply {
             isVerticalScrollBarEnabled = true
             addView(otaBodyText(formattedNotes))
         }

@@ -342,7 +342,7 @@ internal fun JajaninView.drawSellerProfile(c: Canvas, w: Float, h: Float) {
         c.restore()
     }
 
-    contentHeight = (verY + 12f) - off + GLASS_TOP_OFFSET + 20f
+    contentHeight = (verY + 12f) - off + GLASS_TOP_OFFSET + 64f
     drawAdminNav(c, w, h, "Profil")
 }
 

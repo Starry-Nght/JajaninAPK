@@ -143,7 +143,7 @@ internal fun JajaninView.drawNotif(c: Canvas, w: Float, h: Float) {
         y += rowH + 10f
     }
 
-    contentHeight = y - off + 40f
+    contentHeight = y - off + if (seller) 78f else 40f
     if (seller) drawAdminNav(c, w, h, "Notifikasi")
     else if (myRole != "developer") drawBottomNav(c, w, h, "")
     // Developer: tanpa nav bawah (navigasinya tab atas); kembali via toolbar.

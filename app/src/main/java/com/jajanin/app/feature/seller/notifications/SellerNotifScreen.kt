@@ -188,7 +188,7 @@ internal fun JajaninView.drawSellerNotif(c: Canvas, w: Float, h: Float) {
     }
 
     c.restoreToCount(bodySave)
-    contentHeight = y - off + 32f
+    contentHeight = y - off + 78f
     sellerHeader(c, "Notifikasi")
     drawAdminNav(c, w, h, "Notifikasi")
 }

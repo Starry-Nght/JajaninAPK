@@ -14,6 +14,7 @@ import com.jajanin.app.core.constants.STATUS_PREPARING
 import com.jajanin.app.core.constants.STATUS_PROCESSING_LEGACY
 import com.jajanin.app.core.constants.STATUS_READY
 import com.jajanin.app.core.ui.FloatNavItem
+import com.jajanin.app.core.ui.GLASS_MARGIN
 import com.jajanin.app.core.ui.GLASS_TOP_OFFSET
 import com.jajanin.app.core.ui.NavVariant
 import com.jajanin.app.core.ui.ProductImageCache
@@ -49,9 +50,17 @@ import java.util.Date
 import java.util.Locale
 
 private val adminDateFormat = SimpleDateFormat("EEEE, d MMM yyyy", Locale.forLanguageTag("id"))
+private val fabPlusPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    color = Color.WHITE
+    style = Paint.Style.STROKE
+    strokeCap = Paint.Cap.ROUND
+    strokeWidth = 2.6f
+}
 
 private const val HEADER_H = 64f
 private const val NAV_CLEAR = GLASS_TOP_OFFSET + 8f
+private const val FAB_SIZE = 56f
+private const val FAB_BOTTOM_GAP = 14f
 
 internal fun JajaninView.drawAdminNav(c: Canvas, w: Float, h: Float, active: String) {
     drawFloatingNav(
@@ -59,7 +68,6 @@ internal fun JajaninView.drawAdminNav(c: Canvas, w: Float, h: Float, active: Str
         listOf(
             FloatNavItem("Dashboard", "grid", true),
             FloatNavItem("Pesanan", "receipt", true),
-            FloatNavItem("Produk", "plus", true),
             FloatNavItem("Chat", "chat", true),
             FloatNavItem("Notifikasi", "bell", true),
             FloatNavItem("Profil", "person", true),
@@ -70,10 +78,45 @@ internal fun JajaninView.drawAdminNav(c: Canvas, w: Float, h: Float, active: Str
     )
     val notifCount = adminActionableCount()
     if (unreadChatTotal > 0) {
-        navBadge(index = 3, count = unreadChatTotal)
+        navBadge(index = 2, count = unreadChatTotal)
     } else if (notifCount > 0) {
-        navBadge(index = 4, count = notifCount)
+        navBadge(index = 3, count = notifCount)
     }
+    drawSellerProductFab(c, w, h)
+}
+
+/** Tombol aksi mengambang (+ Produk) di kanan bawah atas dock penjual. */
+private fun JajaninView.drawSellerProductFab(c: Canvas, w: Float, h: Float) {
+    val fabRight = w - GLASS_MARGIN - 2f
+    val fabLeft = fabRight - FAB_SIZE
+    val fabBottom = h - GLASS_TOP_OFFSET - FAB_BOTTOM_GAP
+    val fabTop = fabBottom - FAB_SIZE
+    val fab = RectF(fabLeft, fabTop, fabRight, fabBottom)
+    val radius = FAB_SIZE / 2f
+
+    c.save()
+    c.translate(-slideX, 0f)
+
+    // Bayangan lembut dua lapis agar tombol terasa mengambang di atas konten & dock
+    val shadowNear = RectF(fab.left, fab.top + 2f, fab.right, fab.bottom + 3f)
+    val shadowFar = RectF(fab.left, fab.top + 5f, fab.right, fab.bottom + 7f)
+    kit.rounded(c, shadowFar, if (kit.isDark) Color.argb(64, 0, 0, 0) else Color.argb(26, 0, 50, 140), radius)
+    kit.rounded(c, shadowNear, if (kit.isDark) Color.argb(88, 0, 0, 0) else Color.argb(40, 0, 60, 160), radius)
+
+    val fabColor = if (kit.isDark) Color.rgb(24, 118, 242) else kit.blue
+    val rimColor = Color.argb(if (kit.isDark) 78 else 56, 255, 255, 255)
+    kit.rounded(c, fab, fabColor, radius, rimColor)
+    press(c, "stab:Produk", fab, radius)
+
+    val cx = fab.centerX()
+    val cy = fab.centerY()
+    val arm = 8.5f
+    c.drawLine(cx - arm, cy, cx + arm, cy, fabPlusPaint)
+    c.drawLine(cx, cy - arm, cx, cy + arm, fabPlusPaint)
+
+    c.restore()
+
+    bounds["stab:Produk"] = fab
 }
 
 internal fun JajaninView.drawAdminDashboard(c: Canvas, w: Float, h: Float) {
@@ -262,7 +305,7 @@ internal fun JajaninView.drawAdminDashboard(c: Canvas, w: Float, h: Float) {
 
     c.restoreToCount(bodySave)
 
-    contentHeight = (y - off) + 32f
+    contentHeight = (y - off) + FAB_SIZE + FAB_BOTTOM_GAP + 8f
 
     drawSellerTopHeader(
         c,
@@ -458,7 +501,7 @@ private fun JajaninView.drawSellerOrdersBoard(c: Canvas, w: Float, h: Float) {
     }
 
     c.restoreToCount(bodySave)
-    contentHeight = (y - off) + 32f
+    contentHeight = (y - off) + FAB_SIZE + FAB_BOTTOM_GAP + 8f
 
     drawSellerTopHeader(
         c,

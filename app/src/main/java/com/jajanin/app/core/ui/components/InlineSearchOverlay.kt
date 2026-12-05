@@ -36,6 +36,7 @@ internal class InlineSearchOverlay(
         const val TARGET_MENU = "menu"
         const val TARGET_STORE = "store"
         const val TARGET_DEV = "dev"
+        const val TARGET_CHAT = "chat"
     }
 
     private val density = activity.resources.displayMetrics.density
@@ -110,10 +111,12 @@ internal class InlineSearchOverlay(
         val currentText = when (target) {
             TARGET_STORE -> ui.storeSearchQuery
             TARGET_DEV -> ui.devQuery
+            TARGET_CHAT -> ui.chatQuery
             else -> ui.query
         }
         val hintText = when (target) {
             TARGET_STORE -> "Cari nama warung, kategori, atau menu..."
+            TARGET_CHAT -> "Cari pesan..."
             TARGET_DEV -> if (ui.devTab == "Sellers") {
                 "Cari nama penjual, NIS, atau nama toko..."
             } else {
@@ -232,6 +235,14 @@ internal class InlineSearchOverlay(
                 val trimmed = value.trimStart()
                 if (ui.devQuery != trimmed) {
                     ui.devQuery = trimmed
+                    ui.scroll = 0f
+                    ui.invalidate()
+                }
+            }
+            TARGET_CHAT -> {
+                val trimmed = value.trimStart()
+                if (ui.chatQuery != trimmed) {
+                    ui.chatQuery = trimmed
                     ui.scroll = 0f
                     ui.invalidate()
                 }

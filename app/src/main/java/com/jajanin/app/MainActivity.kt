@@ -45,6 +45,7 @@ import com.jajanin.app.core.ui.showThemedInfo
 import com.jajanin.app.core.ui.showThemedOptions
 import com.jajanin.app.core.update.OtaPublishDraft
 import com.jajanin.app.core.update.OtaRelease
+import com.jajanin.app.core.update.TopOtaUpdateBanner
 import com.jajanin.app.core.update.checkForOtaUpdate
 import com.jajanin.app.core.update.publishOtaApkFromUri
 import com.jajanin.app.core.update.resumePendingOtaIfPermitted
@@ -94,6 +95,7 @@ class MainActivity : Activity() {
     internal val authScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     internal var inlineSearch: InlineSearchOverlay? = null
     internal var topNotifBanner: TopNotifBanner? = null
+    internal var topOtaUpdateBanner: TopOtaUpdateBanner? = null
     internal lateinit var loginOverlay: NativeLoginOverlay
     internal lateinit var productFormOverlay: NativeProductFormOverlay
     private var rootFrame: FrameLayout? = null
@@ -542,6 +544,7 @@ class MainActivity : Activity() {
         loginOverlay = NativeLoginOverlay(this, root)
         productFormOverlay = NativeProductFormOverlay(this, root)
         topNotifBanner = TopNotifBanner(this, root)
+        topOtaUpdateBanner = TopOtaUpdateBanner(this, root)
         ui.screenChangedListener = { screen ->
             inlineSearch?.dismiss()
             val isLogin = screen == Screen.LOGIN
@@ -560,6 +563,7 @@ class MainActivity : Activity() {
             loginOverlay.applyTheme(dark)
             productFormOverlay.applyTheme(dark)
             topNotifBanner?.applyTheme(dark)
+            topOtaUpdateBanner?.applyTheme(dark)
             safeOuter.invalidate()
         }
         @Suppress("DEPRECATION")
@@ -591,6 +595,7 @@ class MainActivity : Activity() {
     private fun applyAdaptiveCanvasLayout() {
         runCatching {
             topNotifBanner?.updateDefaultTopInset(safeInsets.top)
+            topOtaUpdateBanner?.updateTopInset(safeInsets.top)
             val outer = outerSafeBox ?: return
             val inner = safeCanvasFrame ?: return
             if (outer.paddingLeft != safeInsets.left ||
@@ -983,6 +988,8 @@ class MainActivity : Activity() {
         activeSnapDialog = null
         topNotifBanner?.destroy()
         topNotifBanner = null
+        topOtaUpdateBanner?.destroy()
+        topOtaUpdateBanner = null
         runCatching { activeChatDialog?.dismiss() }
         activeChatDialog = null
         runCatching { setNewPasswordDialog?.dismiss() }
@@ -1592,6 +1599,9 @@ class MainActivity : Activity() {
 
     override fun onBackPressed() {
         if (maintenanceOverlay?.visibility == View.VISIBLE) {
+            return
+        }
+        if (topOtaUpdateBanner?.handleBackPressed() == true) {
             return
         }
         if (inlineSearch?.isActive() == true) {
