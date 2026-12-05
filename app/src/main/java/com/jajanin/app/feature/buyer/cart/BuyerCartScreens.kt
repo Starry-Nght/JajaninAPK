@@ -483,7 +483,7 @@ internal fun JajaninView.drawPayment(c: Canvas, w: Float, h: Float) {
     // 1. Live payment deadline & automatic settlement banner
     val remSec = com.jajanin.app.data.repository.remainingPaymentSeconds(qrisExpiresAt)
     val isExpired = remSec != null && remSec <= 0L
-    val isUrgent = remSec != null && remSec in 1L..120L
+    val isUrgent = remSec != null && remSec in 1L..com.jajanin.app.data.repository.PAYMENT_URGENT_THRESHOLD_SECONDS
     if (isExpired) {
         qrisOrderId?.let { oid -> activity()?.onQrisTimerExpired(oid) }
     } else if (remSec != null && currentScreen == Screen.QRIS) {
@@ -496,7 +496,7 @@ internal fun JajaninView.drawPayment(c: Canvas, w: Float, h: Float) {
     val timerHeadline = when {
         isExpired -> "Batas waktu bayar Midtrans habis · Dibatalkan"
         remSec != null -> "Batas waktu bayar: ${com.jajanin.app.data.repository.formatCountdownMmSs(remSec)}"
-        else -> "Pembayaran diproses otomatis oleh Midtrans"
+        else -> "Batas waktu bayar Midtrans: ${com.jajanin.app.data.repository.PAYMENT_EXPIRY_MINUTES} menit"
     }
     kit.textEllipsized(c, timerHeadline, 32f, y + 20f, 326f, 12f, bannerAccent, true)
     kit.textEllipsized(
@@ -997,7 +997,7 @@ internal fun JajaninView.drawProductDetail(c: Canvas, w: Float, h: Float) {
         bounds["fav:${product.id}"] = topFav
 
         val topCart = RectF(338f, 12f, 374f, 48f)
-        AppIcon.draw(c, "box", topCart.centerX(), topCart.centerY(), 18f, kit.ink)
+        AppIcon.draw(c, "cart", topCart.centerX(), topCart.centerY(), 19f, kit.ink)
         if (cartCount > 0) {
             val badgeTxt = if (cartCount > 99) "99+" else cartCount.toString()
             val bw = (kit.measure(badgeTxt, 8.5f, true) + 9f).coerceAtLeast(16f)
@@ -1027,7 +1027,7 @@ internal fun JajaninView.drawProductDetail(c: Canvas, w: Float, h: Float) {
 
         val cartCircle = RectF(338f, 14f, 374f, 50f)
         kit.rounded(c, cartCircle, circleBg, 18f)
-        AppIcon.draw(c, "box", cartCircle.centerX(), cartCircle.centerY(), 17f, Color.WHITE)
+        AppIcon.draw(c, "cart", cartCircle.centerX(), cartCircle.centerY(), 18.5f, Color.WHITE)
         if (cartCount > 0) {
             val badgeTxt = if (cartCount > 99) "99+" else cartCount.toString()
             val bw = (kit.measure(badgeTxt, 8.5f, true) + 9f).coerceAtLeast(16f)

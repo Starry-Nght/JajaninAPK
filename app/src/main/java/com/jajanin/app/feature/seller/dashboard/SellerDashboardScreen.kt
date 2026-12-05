@@ -919,12 +919,12 @@ private fun JajaninView.drawSellerTopHeader(
     kit.textEllipsized(c, subtitle, 20f, 48f, 236f, 10.5f, kit.muted)
 
     // Refresh
-    drawIcon(c, "refresh", 290f, 34f, 17f, kit.ink)
+    drawIcon(c, "refresh", 290f, 34f, 18.5f, kit.ink)
     press(c, "adminRefresh", RectF(272f, 14f, 308f, 54f), 6f)
     bounds["adminRefresh"] = RectF(272f, 14f, 308f, 54f)
 
     // Bell
-    drawIcon(c, "bell", 326f, 34f, 17f, kit.ink)
+    drawIcon(c, "bell", 326f, 34f, 19f, kit.ink)
     press(c, "adminBell", RectF(308f, 14f, 344f, 54f), 6f)
     bounds["adminBell"] = RectF(308f, 14f, 344f, 54f)
     val notifCount = adminActionableCount()

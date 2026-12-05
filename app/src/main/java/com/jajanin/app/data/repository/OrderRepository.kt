@@ -1538,6 +1538,10 @@ internal fun parseIsoInstantMillis(raw: String?): Long? {
     }.getOrNull()
 }
 
+/** Durasi default batas waktu pembayaran Midtrans (menit) & ambang warna mendesak (detik). */
+internal const val PAYMENT_EXPIRY_MINUTES = 5L
+internal const val PAYMENT_URGENT_THRESHOLD_SECONDS = 60L
+
 /** Sisa detik batas waktu pembayaran (<= 0 jika sudah lewat deadline), atau null bila tidak ada batas waktu. */
 internal fun remainingPaymentSeconds(expiresAtIso: String?, nowMs: Long = System.currentTimeMillis()): Long? {
     val expMs = parseIsoInstantMillis(expiresAtIso) ?: return null

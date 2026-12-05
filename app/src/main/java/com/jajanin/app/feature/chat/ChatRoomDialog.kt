@@ -35,7 +35,6 @@ import com.jajanin.app.core.ui.adaptiveHorizontalPaddingPx
 import com.jajanin.app.core.ui.components.AppIcon
 import com.jajanin.app.core.ui.components.StoreVerifiedBadge
 import com.jajanin.app.core.util.formatRupiah
-import com.jajanin.app.core.util.statusLabelShort
 import com.jajanin.app.data.model.ChatMessage
 import com.jajanin.app.data.model.ChatOrderContext
 import com.jajanin.app.data.model.ConversationSummary
@@ -126,6 +125,7 @@ internal class ChatRoomDialog(
 
     private lateinit var subtitleView: TextView
     private lateinit var onlineDotView: View
+    private lateinit var headerAvatarSlot: FrameLayout
     private lateinit var muteBtnView: TextView
     private lateinit var contextBannerContainer: FrameLayout
     private lateinit var scrollView: ScrollView
@@ -246,20 +246,14 @@ internal class ChatRoomDialog(
             }
         }
         val title = summary.displayTitle(viewerIsSeller)
-        val initial = title.trim().firstOrNull { it.isLetterOrDigit() }?.uppercaseChar()?.toString() ?: "J"
-        val avatarView = TextView(activity).apply {
-            text = initial
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-            setTextColor(kit.blue)
-            typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER
-            background = roundedDrawable(kit.tint, dpF(10f))
+        headerAvatarSlot = FrameLayout(activity).apply {
             layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT,
             )
         }
-        avatarFrame.addView(avatarView)
+        avatarFrame.addView(headerAvatarSlot)
+        renderHeaderAvatar()
 
         onlineDotView = View(activity).apply {
             background = roundedDrawable(kit.success, dpF(6f), strokeColor = kit.card, strokeWidthPx = dp(2))
@@ -691,21 +685,55 @@ internal class ChatRoomDialog(
         root.post { root.requestApplyInsets() }
     }
 
+    private fun renderHeaderAvatar() {
+        val slot = if (::headerAvatarSlot.isInitialized) headerAvatarSlot else return
+        slot.removeAllViews()
+        val title = summary.displayTitle(viewerIsSeller)
+        val logoUrl = if (!viewerIsSeller && !summary.stallId.isNullOrBlank()) {
+            activity.ui.storeDirectoryById[summary.stallId]?.logoUrl
+        } else {
+            null
+        }
+        slot.addView(
+            buildRoundedThumbnailView(
+                imageUrl = logoUrl,
+                fallbackLabel = title,
+                sizeDp = 38,
+                cornerDp = 10f,
+                rightMarginDp = 0,
+            )
+        )
+    }
+
+    private fun resolveOrderItemImageUrl(orderId: String): String? {
+        if (orderId.isBlank()) return null
+        val localOrder = activity.ui.adminOrders.firstOrNull { it.id == orderId }
+            ?: activity.ui.myOrders.firstOrNull { it.id == orderId }
+        val firstItem = localOrder?.items?.firstOrNull() ?: return null
+        return activity.ui.resolveOrderItemProduct(firstItem.menuItemId, firstItem.itemName)
+            ?.allImageUrls
+            ?.firstOrNull()
+    }
+
     private fun resolveOrderBannerImageUrl(orderCtx: ChatOrderContext): String? {
         orderCtx.imageUrl?.takeIf { it.startsWith("https://") }?.let { return it }
-        val localOrder = activity.ui.adminOrders.firstOrNull { it.id == orderCtx.id }
-            ?: activity.ui.myOrders.firstOrNull { it.id == orderCtx.id }
-        val firstItem = localOrder?.items?.firstOrNull()
-        if (firstItem != null) {
-            activity.ui.resolveOrderItemProduct(firstItem.menuItemId, firstItem.itemName)
-                ?.imageUrl
-                ?.takeIf { it.startsWith("https://") }
-                ?.let { return it }
-        }
+        resolveOrderItemImageUrl(orderCtx.id)?.let { return it }
         orderCtx.firstProductId?.let { pid ->
-            activity.resolveKnownProduct(pid)?.imageUrl?.takeIf { it.startsWith("https://") }?.let { return it }
+            activity.resolveKnownProduct(pid)?.allImageUrls?.firstOrNull()?.let { return it }
         }
-        return summary.productContext?.imageUrl?.takeIf { it.startsWith("https://") }
+        // Hanya gunakan foto productContext jika memang produk yang sama dengan isi pesanan,
+        // agar foto produk lama yang ditanyakan sebelumnya tidak salah menempel pada pesanan lain.
+        val prodCtx = summary.productContext
+        val matchesOrderProduct = prodCtx != null && (
+            (prodCtx.id != null && prodCtx.id == orderCtx.firstProductId) ||
+                orderCtx.firstItemName.equals(prodCtx.name, ignoreCase = true) ||
+                (prodCtx.name.isNotBlank() && orderCtx.itemsSummary.contains(prodCtx.name, ignoreCase = true))
+            )
+        return if (matchesOrderProduct) {
+            prodCtx?.imageUrl?.takeIf { it.startsWith("https://") }
+        } else {
+            null
+        }
     }
 
     private fun ensureChatImageLoaded(url: String?) {
@@ -731,6 +759,7 @@ internal class ChatRoomDialog(
                     ProductImageCache.images[clean] = bitmap
                     activity.ui.invalidate()
                     if (dialog.isShowing) {
+                        renderHeaderAvatar()
                         renderContextBanner()
                         renderMessageList(scrollToBottom = false)
                     }
@@ -830,7 +859,7 @@ internal class ChatRoomDialog(
                 }
             }
             val topLine = TextView(activity).apply {
-                val stLabel = statusLabelShort(liveStatus)
+                val (stLabel, _) = formatIndonesianOrderStatus(liveStatus)
                 text = "Pesanan #${orderCtx.pickupCode} · $stLabel · ${formatRupiah(orderCtx.totalIdr)}"
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                 setTextColor(kit.blue)
@@ -1069,6 +1098,7 @@ internal class ChatRoomDialog(
             try {
                 runCatching {
                     summary = ChatRepository.fetchConversation(conversationId)
+                    renderHeaderAvatar()
                     renderContextBanner()
                     updateHeaderStatusText()
                 }
@@ -1465,6 +1495,7 @@ internal class ChatRoomDialog(
         }
 
         val resolvedImg = card.imageUrl.takeIf { it.startsWith("https://") }
+            ?: resolveOrderItemImageUrl(card.orderId)
             ?: summary.orderContext?.takeIf { it.id == card.orderId }?.let { resolveOrderBannerImageUrl(it) }
         innerProductBox.addView(
             buildRoundedThumbnailView(
@@ -1850,23 +1881,53 @@ internal class ChatRoomDialog(
                 { it.id },
             )
         )
+        val orderCardsByPickupCode = HashMap<String, OrderCardPayload>()
+        sortedMessages.forEach { msg ->
+            if (msg.messageType == "order_card") {
+                parseOrderCardPayload(msg.body)?.let { oc ->
+                    if (oc.pickupCode.isNotBlank()) orderCardsByPickupCode[oc.pickupCode] = oc
+                }
+            }
+        }
         val orderCtxForFilter = summary.orderContext
         val liveStatusForFilter = orderCtxForFilter?.let { resolveLiveOrderStatus(it.id, it.status) }.orEmpty().lowercase()
         val matchedAdminForFilter = orderCtxForFilter?.let { oc -> activity.ui.adminOrders.firstOrNull { it.id == oc.id } }
         val matchedBuyerForFilter = orderCtxForFilter?.let { oc -> activity.ui.myOrders.firstOrNull { it.id == oc.id } }
         val payStatusForFilter = (matchedAdminForFilter?.paymentStatus ?: matchedBuyerForFilter?.paymentStatus).orEmpty().lowercase()
-        val hidePrematureThanks = orderCtxForFilter != null && (
+        val hidePrematureThanksForContext = orderCtxForFilter != null && (
             liveStatusForFilter == "cancelled" ||
                 (payStatusForFilter.isNotBlank() && payStatusForFilter != "paid") ||
                 (payStatusForFilter.isBlank() && liveStatusForFilter == "pending")
             )
 
         sortedMessages.forEach { msg ->
-            if (hidePrematureThanks &&
-                msg.messageType == "auto_reply" &&
+            if (msg.messageType == "auto_reply" &&
                 msg.body.contains("terima kasih atas pembelian", ignoreCase = true)
             ) {
-                return@forEach
+                val refCode = Regex("""Nomor pesanan:\s*#([A-Za-z0-9]+)""", RegexOption.IGNORE_CASE)
+                    .find(msg.body)?.groupValues?.getOrNull(1).orEmpty()
+                val matchedLocal = if (refCode.isNotBlank()) {
+                    activity.ui.adminOrders.firstOrNull { it.pickupCode.equals(refCode, true) }
+                        ?: activity.ui.myOrders.firstOrNull { it.pickupCode.equals(refCode, true) }
+                } else {
+                    null
+                }
+                val matchedCard = if (refCode.isNotBlank()) orderCardsByPickupCode[refCode] else null
+                val hideThisThanks = when {
+                    matchedLocal != null -> {
+                        val st = matchedLocal.status.lowercase()
+                        val pay = matchedLocal.paymentStatus.lowercase()
+                        st == "cancelled" || (pay.isNotBlank() && pay != "paid") || (pay.isBlank() && st == "pending")
+                    }
+                    matchedCard != null && matchedCard.orderId.isNotBlank() -> {
+                        val st = resolveLiveOrderStatus(matchedCard.orderId, matchedCard.status).lowercase()
+                        st == "cancelled" || st == "pending"
+                    }
+                    else -> hidePrematureThanksForContext
+                }
+                if (hideThisThanks) {
+                    return@forEach
+                }
             }
             val isMine = msg.senderId == myUid
 

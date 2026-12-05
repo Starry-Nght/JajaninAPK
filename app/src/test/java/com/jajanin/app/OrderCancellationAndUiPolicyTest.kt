@@ -8,6 +8,8 @@ import com.jajanin.app.core.constants.STATUS_PREPARING
 import com.jajanin.app.core.constants.STATUS_READY
 import com.jajanin.app.core.ui.ResponsiveLayout
 import com.jajanin.app.data.repository.AdminOrder
+import com.jajanin.app.data.repository.PAYMENT_EXPIRY_MINUTES
+import com.jajanin.app.data.repository.PAYMENT_URGENT_THRESHOLD_SECONDS
 import com.jajanin.app.data.repository.buyerCanCancelOrder
 import com.jajanin.app.data.repository.buyerCanPayOrder
 import com.jajanin.app.data.repository.parseIsoInstantMillis
@@ -300,5 +302,37 @@ class OrderCancellationAndUiPolicyTest {
 
         val canonicalStatuses = listOf(STATUS_PENDING, STATUS_CONFIRMED, STATUS_PREPARING, STATUS_READY, STATUS_COMPLETED, STATUS_CANCELLED)
         assertEquals(6, canonicalStatuses.distinct().size)
+    }
+
+    @Test
+    fun paymentDeadline_defaultsToFiveMinutesAndExpiresAfterFiveMinutes() {
+        assertEquals(5L, PAYMENT_EXPIRY_MINUTES)
+        assertEquals(60L, PAYMENT_URGENT_THRESHOLD_SECONDS)
+
+        val createdIso = "2026-12-05T13:00:00Z"
+        val createdMs = parseIsoInstantMillis(createdIso)!!
+        val deadlineIso = "2026-12-05T13:05:00Z"
+        val order = AdminOrder(
+            id = "ord-5min",
+            userId = "buyer-5m",
+            status = STATUS_PENDING,
+            totalIdr = 12_000,
+            pickupCode = "020",
+            createdAt = createdIso,
+            items = emptyList(),
+            buyerName = "Siswa D",
+            timeLabel = "20:00",
+            paymentMethod = "qris",
+            paymentStatus = "unpaid",
+            expiresAt = deadlineIso,
+        )
+
+        val at4m59s = createdMs + 299_000L
+        assertEquals(1L, remainingPaymentSeconds(order.effectiveDeadlineIso, at4m59s))
+        assertTrue(buyerCanPayOrder(order, at4m59s))
+
+        val at5m00s = createdMs + PAYMENT_EXPIRY_MINUTES * 60_000L
+        assertEquals(0L, remainingPaymentSeconds(order.effectiveDeadlineIso, at5m00s))
+        assertFalse(buyerCanPayOrder(order, at5m00s))
     }
 }

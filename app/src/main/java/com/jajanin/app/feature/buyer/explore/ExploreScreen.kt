@@ -24,81 +24,89 @@ import com.jajanin.app.feature.buyer.home.normalizeCategory
 internal fun JajaninView.drawExplore(c: Canvas, w: Float, h: Float) {
     c.drawColor(kit.bg)
 
-    // Header kaca: judul + Tas. Stabil saat slide.
+    // Header kaca ringkas: judul + ikon keranjang. Stabil saat slide.
     c.save()
     c.translate(-slideX, 0f)
-    val topBar = RectF(16f, 12f, 374f, 68f)
-    kit.rounded(c, RectF(topBar.left, topBar.top + 2f, topBar.right, topBar.bottom + 3f), kit.glassShadow, 20f)
-    kit.rounded(c, topBar, kit.glass, 20f, kit.glassBorder)
-    kit.text(c, "Jelajah menu", 32f, 46f, 18f, Color.WHITE, true)
+    val topBar = RectF(14f, 10f, 376f, 56f)
+    kit.rounded(c, RectF(topBar.left, topBar.top + 2f, topBar.right, topBar.bottom + 3f), kit.glassShadow, 16f)
+    kit.rounded(c, topBar, kit.glass, 16f, kit.glassBorder)
+    kit.text(c, "Jelajah menu", 28f, 38.5f, 16.5f, Color.WHITE, true)
     val cartCount = cart.values.sum()
-    val cartLabel = if (cartCount > 0) "Tas · $cartCount" else "Tas"
-    val cartIcon = 13f
-    val cartTextW = kit.measure(cartLabel, 12f, true)
-    val cartW = cartTextW + cartIcon + 28f
-    val cartButton = RectF(358f - cartW, 22f, 358f, 58f)
-    kit.glassPill(c, cartButton, 18f, onDark = true, accent = if (cartCount > 0) kit.blue else null)
-    val cartGroupW = cartIcon + 4f + cartTextW
-    val cartStartX = cartButton.centerX() - cartGroupW / 2f
-    drawIcon(c, "box", cartStartX + cartIcon / 2f, cartButton.centerY(), cartIcon, Color.WHITE)
-    kit.text(c, cartLabel, cartStartX + cartIcon + 4f, cartButton.centerY() + 12f * .34f, 12f, Color.WHITE, true)
+    val cartButton = if (cartCount > 0) {
+        val countLabel = if (cartCount > 99) "99+" else cartCount.toString()
+        val cartIcon = 16f
+        val countW = kit.measure(countLabel, 11.5f, true)
+        val cartW = countW + cartIcon + 22f
+        RectF(362f - cartW, 18f, 362f, 48f).also { btn ->
+            kit.glassPill(c, btn, 15f, onDark = true, accent = kit.blue)
+            val groupW = cartIcon + 5f + countW
+            val startX = btn.centerX() - groupW / 2f
+            drawIcon(c, "cart", startX + cartIcon / 2f, btn.centerY(), cartIcon, Color.WHITE)
+            kit.text(c, countLabel, startX + cartIcon + 5f, btn.centerY() + 11.5f * .34f, 11.5f, Color.WHITE, true)
+        }
+    } else {
+        RectF(330f, 18f, 362f, 48f).also { btn ->
+            kit.glassPill(c, btn, 15f, onDark = true, accent = null)
+            drawIcon(c, "cart", btn.centerX(), btn.centerY(), 17.5f, Color.WHITE)
+        }
+    }
     bounds["cartCheckout"] = cartButton
     c.restore()
 
     val off = -scroll
     val bodySave = c.save()
-    c.clipRect(0f, 76f, w, h - 82f)
+    c.clipRect(0f, 62f, w, h - 82f)
 
     // Cari langsung di dalam kotak input + pintasan Cari Warung (tanpa popup dialog).
-    val searchBox = RectF(20f, 88f + off, 264f, 128f + off)
+    val searchBox = RectF(16f, 66f + off, 270f, 100f + off)
     val exploreSearchFocused = inlineSearchActiveTarget == InlineSearchOverlay.TARGET_MENU
     val searchActive = exploreSearchFocused || query.isNotBlank()
     kit.rounded(c, searchBox, kit.card, 8f, if (searchActive) kit.blue else kit.border)
-    AppIcon.draw(c, "search", 35f, searchBox.centerY(), 15f, if (searchActive) kit.blue else kit.muted)
+    AppIcon.draw(c, "search", 31f, searchBox.centerY(), 14f, if (searchActive) kit.blue else kit.muted)
     if (exploreSearchFocused) {
         setInlineSearchFieldBounds(
-            left = 50f,
+            left = 46f,
             top = searchBox.top,
-            right = if (query.isNotBlank()) 232f else 256f,
+            right = if (query.isBlank()) 262f else 238f,
             bottom = searchBox.bottom,
-            textSize = 13f,
+            textSize = 12f,
         )
     } else {
         kit.textEllipsized(
             c,
             if (query.isBlank()) "Cari nama menu..." else query,
-            50f,
-            searchBox.top + 25f,
-            if (query.isBlank()) 206f else 180f,
-            13f,
+            46f,
+            searchBox.top + 21.5f,
+            if (query.isBlank()) 214f else 188f,
+            12f,
             if (query.isBlank()) kit.muted else kit.ink,
             query.isNotBlank(),
         )
     }
     if (query.isNotBlank()) {
-        val clearHit = RectF(234f, searchBox.top + 6f, 262f, searchBox.bottom - 6f)
-        AppIcon.draw(c, "close", clearHit.centerX(), clearHit.centerY(), 12f, kit.muted)
+        val clearHit = RectF(240f, searchBox.top + 4f, 268f, searchBox.bottom - 4f)
+        AppIcon.draw(c, "close", clearHit.centerX(), clearHit.centerY(), 11.5f, kit.muted)
         bounds["clearSearch"] = clearHit
     }
-    val storePill = RectF(272f, 88f + off, 370f, 128f + off)
+    val storePill = RectF(276f, 66f + off, 374f, 100f + off)
     kit.rounded(c, storePill, kit.tint, 8f, kit.blue)
-    AppIcon.draw(c, "store", storePill.left + 15f, storePill.centerY(), 13f, kit.blue)
-    kit.text(c, "Cari Warung", storePill.left + 26f, storePill.centerY() + 3.8f, 10.5f, kit.blue, true)
+    AppIcon.draw(c, "store", storePill.left + 14f, storePill.centerY(), 12.5f, kit.blue)
+    kit.text(c, "Cari Warung", storePill.left + 25f, storePill.centerY() + 3.6f, 10f, kit.blue, true)
     press(c, "openStoreSearch", storePill, 8f)
-    bounds["search"] = RectF(20f, searchBox.top, if (query.isNotBlank()) 232f else 264f, searchBox.bottom)
+    bounds["search"] = RectF(16f, searchBox.top, if (query.isNotBlank()) 238f else 270f, searchBox.bottom)
     bounds["openStoreSearch"] = storePill
 
     // Kategori: chip pil ringkas.
-    var x = 20f
+    var x = 16f
     listOf("All", "Food", "Drinks").forEach { category ->
         val label = if (category == "All") "Semua" else category
-        val width = kit.measure(label, 12f, true) + 30f
-        val chip = RectF(x, 140f + off, x + width, 172f + off)
+        val width = kit.measure(label, 11f, true) + 24f
+        val chip = RectF(x, 108f + off, x + width, 134f + off)
         val active = activeCategory == category
-        kit.glassPill(c, chip, 16f, accent = if (active) kit.blue else null)
-        kit.centerText(c, label, chip, 12f, if (active) Color.WHITE else kit.ink, true)
+        kit.glassPill(c, chip, 13f, accent = if (active) kit.blue else null)
+        kit.centerText(c, label, chip, 11f, if (active) Color.WHITE else kit.ink, true)
         bounds["cat:$category"] = chip
-        x += width + 9f
+        x += width + 8f
     }
 
     val matches = products.filter { product ->
@@ -109,25 +117,33 @@ internal fun JajaninView.drawExplore(c: Canvas, w: Float, h: Float) {
         }
         catOk && (query.isBlank() || product.name.contains(query.trim(), ignoreCase = true))
     }
-    kit.text(c, if (matches.isEmpty()) "Nggak ketemu" else "${matches.size} menu", 20f, 198f + off, 12f, kit.muted, true)
+    kit.text(c, if (matches.isEmpty()) "Nggak ketemu" else "${matches.size} menu", 16f, 152f + off, 11f, kit.muted, true)
     when {
-        productsLoading && products.isEmpty() -> kit.centerText(c, "Memuat menu...", RectF(20f, 230f + off, 370f, 290f + off), 14f, kit.muted)
-        productsError != null && products.isEmpty() -> kit.centerText(c, "Menu gagal dimuat. Coba lagi sebentar.", RectF(20f, 230f + off, 370f, 290f + off), 14f, kit.danger)
-        matches.isEmpty() -> kit.centerText(c, "Coba kata kunci atau kategori lain.", RectF(20f, 230f + off, 370f, 290f + off), 13f, kit.muted)
+        productsLoading && products.isEmpty() -> kit.centerText(c, "Memuat menu...", RectF(20f, 184f + off, 370f, 240f + off), 13f, kit.muted)
+        productsError != null && products.isEmpty() -> kit.centerText(c, "Menu gagal dimuat. Coba lagi sebentar.", RectF(20f, 184f + off, 370f, 240f + off), 13f, kit.danger)
+        matches.isEmpty() -> kit.centerText(c, "Coba kata kunci atau kategori lain.", RectF(20f, 184f + off, 370f, 240f + off), 12f, kit.muted)
     }
 
-    // Grid foto: ubin foto + nama + nama warung (verified badge) + harga + tombol tambah.
-    val tileW = (w - 20f * 2f - 12f) / 2f
-    val photoH = 118f
-    val tileH = photoH + 82f
-    val gridTop = 212f
+    // Grid kartu 2 kolom ringkas ala e-commerce: lebih padat, rapi, dan nyaman dilihat.
+    val sidePad = 16f
+    val colGap = 8f
+    val rowGap = 9f
+    val tileW = (w - sidePad * 2f - colGap) / 2f
+    val photoH = 92f
+    val tileH = photoH + 62f
+    val gridTop = 162f
     matches.forEachIndexed { index, product ->
         val col = index % 2
         val row = index / 2
-        val left = 20f + col * (tileW + 12f)
-        val top = gridTop + row * (tileH + 14f) + off
-        if (top > h - 82f || top + tileH < 96f) return@forEachIndexed
-        drawProductImage(c, product, RectF(left, top, left + tileW, top + photoH), 12f)
+        val left = sidePad + col * (tileW + colGap)
+        val top = gridTop + row * (tileH + rowGap) + off
+        if (top > h - 82f || top + tileH < 62f) return@forEachIndexed
+
+        val cardRect = RectF(left, top, left + tileW, top + tileH)
+        kit.rounded(c, cardRect, kit.card, 9f, kit.border)
+
+        val imgRect = RectF(left + 1f, top + 1f, left + tileW - 1f, top + photoH)
+        drawProductImage(c, product, imgRect, 8f)
         val storeInfo = product.stallId?.let { storeDirectoryById[it] }
         val storeOpen = storeInfo?.isOpen != false
         val expInv = catalogInventory[product.id]
@@ -136,56 +152,64 @@ internal fun JajaninView.drawExplore(c: Canvas, w: Float, h: Float) {
         val liveStock = product.effectiveAvailableStock(expInv)
         if (!available) {
             val badgeLabel = unavailBadge ?: "HABIS"
-            val bw = (kit.measure(badgeLabel, 9.5f, true) + 16f).coerceAtMost(tileW - 16f)
-            val tagRect = RectF(left + 8f, top + 8f, left + 8f + bw, top + 30f)
-            kit.rounded(c, tagRect, Color.argb(220, 220, 38, 38), 8f)
-            kit.centerText(c, badgeLabel, tagRect, 9.5f, Color.WHITE, true)
+            val bw = (kit.measure(badgeLabel, 8.5f, true) + 12f).coerceAtMost(tileW - 12f)
+            val tagRect = RectF(left + 6f, top + 6f, left + 6f + bw, top + 23f)
+            kit.rounded(c, tagRect, Color.argb(225, 220, 38, 38), 6f)
+            kit.centerText(c, badgeLabel, tagRect, 8.5f, Color.WHITE, true)
         } else if (liveStock != null && liveStock <= 3) {
-            kit.rounded(c, RectF(left + 8f, top + 8f, left + 96f, top + 30f), Color.argb(200, 20, 25, 40), 8f)
-            kit.centerText(c, "Sisa $liveStock", RectF(left + 8f, top + 8f, left + 96f, top + 30f), 10f, Color.WHITE, true)
+            val stockLabel = "Sisa $liveStock"
+            val sw = (kit.measure(stockLabel, 8.5f, true) + 12f).coerceAtMost(tileW - 12f)
+            val stockRect = RectF(left + 6f, top + 6f, left + 6f + sw, top + 23f)
+            kit.rounded(c, stockRect, Color.argb(200, 20, 25, 40), 6f)
+            kit.centerText(c, stockLabel, stockRect, 8.5f, Color.WHITE, true)
         }
         val schedShort = product.scheduleBadgeLabel
-        val schedW = (kit.measure(schedShort, 9f, true) + 14f).coerceAtMost(tileW - 14f)
-        val schedRect = RectF(left + 7f, top + photoH - 24f, left + 7f + schedW, top + photoH - 6f)
+        val schedW = (kit.measure(schedShort, 8f, true) + 10f).coerceAtMost(tileW - 12f)
+        val schedRect = RectF(left + 6f, top + photoH - 20f, left + 6f + schedW, top + photoH - 5f)
         val schedBg = if (product.orderSchedule == "next_day") Color.argb(225, 183, 116, 0) else Color.argb(215, 0, 99, 214)
-        kit.rounded(c, schedRect, schedBg, 5f)
-        kit.centerText(c, schedShort, schedRect, 9f, Color.WHITE, true)
-        kit.textEllipsized(c, product.name, left + 2f, top + photoH + 20f, tileW - 4f, 13f, kit.ink, true)
+        kit.rounded(c, schedRect, schedBg, 4f)
+        kit.centerText(c, schedShort, schedRect, 8f, Color.WHITE, true)
+
+        val innerX = left + 8f
+        val innerW = tileW - 16f
+        kit.textEllipsized(c, product.name, innerX, top + photoH + 16f, innerW, 11.5f, kit.ink, true)
         if (storeInfo != null) {
             StoreVerifiedBadge.drawInlineWithStoreName(
                 view = this,
                 c = c,
                 storeName = storeInfo.name,
                 isVerified = storeInfo.isVerified,
-                x = left + 2f,
-                baselineY = top + photoH + 36f,
-                maxTotalWidth = tileW - 6f,
-                textSize = 10.5f,
+                x = innerX,
+                baselineY = top + photoH + 30f,
+                maxTotalWidth = innerW,
+                textSize = 9.5f,
                 textColor = kit.muted,
                 bold = false,
                 stallId = storeInfo.id,
             )
         }
-        val priceY = if (storeInfo != null) top + photoH + 60f else top + photoH + 45f
-        kit.text(c, formatRupiah(product.priceIdr), left + 2f, priceY, 13f, kit.ink, true)
-        bounds.putVisible("item:${product.id}", RectF(left, top, left + tileW, top + tileH), topLimit = 76f, bottomLimit = h - 82f)
+
+        val priceY = top + photoH + 52f
+        val priceText = formatRupiah(product.priceIdr)
+        kit.text(c, priceText, innerX, priceY, 12f, kit.blue, true)
+        bounds.putVisible("item:${product.id}", cardRect, topLimit = 62f, bottomLimit = h - 82f)
         if (available) {
             val inCartQty = com.jajanin.app.data.model.totalQtyForProductInCart(cart, product.id)
             val addLabel = when {
                 product.hasVariants && inCartQty > 0 -> "${inCartQty}x · Pilih"
                 product.hasVariants -> "+ Pilih"
-                inCartQty > 0 -> "+ Tambah ($inCartQty)"
+                inCartQty > 0 -> "+ ($inCartQty)"
                 else -> "+ Tambah"
             }
-            val addW = kit.measure(addLabel, 10.5f, true) + 18f
-            val addTop = if (storeInfo != null) top + photoH + 44f else top + photoH + 28f
-            val add = RectF(left + tileW - addW, addTop, left + tileW, addTop + 26f)
-            kit.rounded(c, add, kit.tint, 13f)
-            kit.centerText(c, addLabel, add, 10.5f, kit.blue, true)
-            bounds.putVisible("add:${product.id}", add, topLimit = 76f, bottomLimit = h - 82f)
+            val addW = kit.measure(addLabel, 9.5f, true) + 14f
+            val addTop = top + photoH + 38f
+            val add = RectF(left + tileW - 8f - addW, addTop, left + tileW - 8f, addTop + 20f)
+            kit.rounded(c, add, if (inCartQty > 0) kit.blue else kit.tint, 10f)
+            kit.centerText(c, addLabel, add, 9.5f, if (inCartQty > 0) Color.WHITE else kit.blue, true)
+            bounds.putVisible("add:${product.id}", add, topLimit = 62f, bottomLimit = h - 82f)
         }
     }
     c.restoreToCount(bodySave)
-    contentHeight = gridTop + (matches.size + 1) / 2 * (tileH + 14f) + 40f
+    contentHeight = gridTop + (matches.size + 1) / 2 * (tileH + rowGap) + 32f
     drawBottomNav(c, w, h, "Explore")
 }

@@ -303,7 +303,7 @@ internal fun JajaninView.drawReady(c: Canvas, w: Float, h: Float) {
                 y + 48f,
                 322f,
                 10.5f,
-                if (remSec <= 120L) kit.danger else Color.rgb(183, 116, 0),
+                if (remSec <= com.jajanin.app.data.repository.PAYMENT_URGENT_THRESHOLD_SECONDS) kit.danger else Color.rgb(183, 116, 0),
                 true,
             )
             btnTop = y + 60f
@@ -619,7 +619,7 @@ private fun JajaninView.drawBuyerOrderItem(
             kit.textEllipsized(c, "Alasan: $cancelInfo", 32f, top + 106f + rowOff, 200f, 10.5f, kit.danger, true)
         } else if (orderRemSec != null) {
             val timerInfo = if (orderRemSec <= 0L) "Midtrans · Waktu habis" else "Midtrans · Sisa ${com.jajanin.app.data.repository.formatCountdownMmSs(orderRemSec)}"
-            kit.textEllipsized(c, timerInfo, 32f, top + 106f + rowOff, 190f, 10.5f, if (orderRemSec <= 120L) kit.danger else Color.rgb(183, 116, 0), true)
+            kit.textEllipsized(c, timerInfo, 32f, top + 106f + rowOff, 190f, 10.5f, if (orderRemSec <= com.jajanin.app.data.repository.PAYMENT_URGENT_THRESHOLD_SECONDS) kit.danger else Color.rgb(183, 116, 0), true)
         } else {
             kit.text(c, "$methodName · $payLabel", 32f, top + 106f + rowOff, 10.5f, payColor, true)
         }

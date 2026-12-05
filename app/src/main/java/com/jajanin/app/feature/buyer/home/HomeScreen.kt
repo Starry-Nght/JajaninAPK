@@ -470,28 +470,35 @@ private fun JajaninView.drawCleanTopHeader(c: Canvas, cartCount: Int) {
     kit.centerText(c, "J", logoBox, 15.5f, Color.WHITE, true)
     kit.text(c, "Jajanin", 54f, 36.5f, 18f, kit.ink, true)
 
-    // Right 1: Cart Action
-    val cartLabel = if (cartCount > 0) "Tas ($cartCount)" else "Tas"
-    val cartW = kit.measure(cartLabel, 11.5f, true) + 22f
-    val cartBtn = RectF(370f - cartW, 16f, 370f, 44f)
-    if (cartCount > 0) {
-        kit.rounded(c, cartBtn, kit.blue, 7f)
-        kit.centerText(c, cartLabel, cartBtn, 11.5f, Color.WHITE, true)
+    // Right 1: Cart Action (ikon keranjang)
+    val cartBtn = if (cartCount > 0) {
+        val countLabel = if (cartCount > 99) "99+" else cartCount.toString()
+        val countW = kit.measure(countLabel, 11.5f, true)
+        val iconSz = 17.5f
+        val pillW = iconSz + 5f + countW + 16f
+        RectF(370f - pillW, 15f, 370f, 45f).also { r ->
+            kit.rounded(c, r, kit.blue, 8f)
+            val startX = r.centerX() - (iconSz + 5f + countW) / 2f
+            drawIcon(c, "cart", startX + iconSz / 2f, r.centerY(), iconSz, Color.WHITE)
+            kit.text(c, countLabel, startX + iconSz + 5f, r.centerY() + 11.5f * 0.35f, 11.5f, Color.WHITE, true)
+        }
     } else {
-        kit.rounded(c, cartBtn, kit.card, 7f, kit.border)
-        kit.centerText(c, cartLabel, cartBtn, 11.5f, kit.ink, true)
+        RectF(336f, 15f, 370f, 45f).also { r ->
+            kit.rounded(c, r, kit.card, 8f, kit.border)
+            drawIcon(c, "cart", r.centerX(), r.centerY(), 19.5f, kit.ink)
+        }
     }
-    press(c, "cartCheckout", cartBtn, 7f)
-    bounds["cartCheckout"] = cartBtn
+    press(c, "cartCheckout", cartBtn, 8f)
+    bounds["cartCheckout"] = RectF(cartBtn.left - 2f, 12f, 374f, 48f)
 
-    // Right 2: Bell / Inbox Icon
-    val inboxBtn = RectF(cartBtn.left - 38f, 16f, cartBtn.left - 8f, 44f)
-    drawIcon(c, "bell", inboxBtn.centerX(), inboxBtn.centerY(), 16f, kit.ink)
-    press(c, "inbox", inboxBtn, 6f)
-    bounds["inbox"] = inboxBtn
+    // Right 2: Bell / Inbox Icon (crisp image icon, jelas dan mudah dibaca)
+    val inboxBtn = RectF(cartBtn.left - 40f, 15f, cartBtn.left - 8f, 45f)
+    drawIcon(c, "bell", inboxBtn.centerX(), inboxBtn.centerY(), 19.5f, kit.ink)
+    press(c, "inbox", inboxBtn, 8f)
+    bounds["inbox"] = RectF(inboxBtn.left - 2f, 12f, inboxBtn.right + 2f, 48f)
     val unread = inboxUnreadCount()
     if (unread > 0) {
-        val dot = RectF(inboxBtn.right - 9f, inboxBtn.top + 4f, inboxBtn.right - 1f, inboxBtn.top + 12f)
+        val dot = RectF(inboxBtn.right - 9f, inboxBtn.top + 3.5f, inboxBtn.right - 1f, inboxBtn.top + 11.5f)
         kit.rounded(c, dot, kit.danger, 4f)
     }
 

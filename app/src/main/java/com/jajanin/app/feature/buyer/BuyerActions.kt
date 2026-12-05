@@ -1425,7 +1425,7 @@ internal fun MainActivity.placeCartOrder() {
     }
 }
 
-/** Layar pembayaran Midtrans Sandbox: buat sesi QRIS dinamis / Snap + timer 15 menit + cek status otomatis. */
+/** Layar pembayaran Midtrans Sandbox: buat sesi QRIS dinamis / Snap + timer 5 menit + cek status otomatis. */
 internal fun MainActivity.openMidtransPayment(
     orderId: String,
     amountIdr: Int,
@@ -1826,7 +1826,7 @@ internal fun MainActivity.showPaymentProofPreview(url: String, title: String = "
     }
 }
 
-/** Dipanggil otomatis saat timer pembayaran Midtrans (15 menit) habis di layar pembeli. */
+/** Dipanggil otomatis saat timer pembayaran Midtrans (5 menit) habis di layar pembeli. */
 internal fun MainActivity.onQrisTimerExpired(orderId: String) {
     if (ui.qrisExpiryTriggeredForId == orderId) return
     ui.qrisExpiryTriggeredForId = orderId

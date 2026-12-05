@@ -59,7 +59,7 @@ BEGIN
     PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
 
     -- ------------------------------------------------------------------------
-    -- TEST 1: Default expires_at (~24 hours) + NO "Terima kasih" chat when unpaid
+    -- TEST 1: QRIS expires_at (~5 minutes) + NO "Terima kasih" chat when unpaid
     -- ------------------------------------------------------------------------
     v_res := public.place_order_v3(
         jsonb_build_array(jsonb_build_object('menu_item_id', v_item_id, 'quantity', 5)),
@@ -71,8 +71,8 @@ BEGIN
     v_order_paid := (v_res ->> 'id')::uuid;
 
     SELECT expires_at INTO v_expires_at FROM public.orders WHERE id = v_order_paid;
-    IF v_expires_at IS NULL OR v_expires_at < now() + interval '23 hours' THEN
-        RAISE EXCEPTION 'FAIL Test 1a: expected expires_at ~24h, got %', v_expires_at;
+    IF v_expires_at IS NULL OR v_expires_at < now() + interval '4 minutes' OR v_expires_at > now() + interval '6 minutes' THEN
+        RAISE EXCEPTION 'FAIL Test 1a: expected QRIS expires_at ~5m, got %', v_expires_at;
     END IF;
 
     SELECT count(*) INTO v_chat_thank_count

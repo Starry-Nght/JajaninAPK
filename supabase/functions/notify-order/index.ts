@@ -605,7 +605,7 @@ async function buildOrderJobs(
       // 1. Buyer notification: order successfully created
       const buyerTitle = `Pesanan #${code} Berhasil Dibuat`;
       const buyerBody = isQris
-        ? `Segera selesaikan pembayaran Midtrans (${totalLabel}) untuk ${ctx.stallName} dalam 15 menit.`
+        ? `Segera selesaikan pembayaran Midtrans (${totalLabel}) untuk ${ctx.stallName} dalam 5 menit.`
         : `Pesananmu di ${ctx.stallName} (${ctx.itemsSummary}) menunggu konfirmasi penjual.`;
       const buyerEventKey = `order_created:${ctx.order.id}:buyer`;
       const buyerDedupKey = `order:${ctx.order.id}:created`;

@@ -2,7 +2,10 @@ package com.jajanin.app.core.ui.components
 
 import android.content.Context
 import android.content.res.Resources
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
+import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffColorFilter
 import android.graphics.RectF
@@ -23,6 +26,8 @@ internal object AppIcon {
     private var appResources: Resources? = null
 
     private val cachedDrawables = HashMap<Int, Drawable>()
+    private val cachedBitmaps = HashMap<Int, Bitmap>()
+    private val rasterPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
 
     fun init(context: Context) {
         if (appResources == null) {
@@ -30,13 +35,15 @@ internal object AppIcon {
         }
     }
 
-    /** Maps semantic icon keys to local VectorDrawable resource IDs. */
+    /** Maps semantic icon keys to local image / VectorDrawable resource IDs. */
     fun resolveDrawableRes(name: String): Int = when (name) {
         "home" -> R.drawable.ic_nav_home
         "explore" -> R.drawable.ic_nav_explore
         "orders" -> R.drawable.ic_nav_orders
         "profile", "person" -> R.drawable.ic_nav_profile
-        "bell" -> R.drawable.ic_nav_bell
+        "bell" -> R.drawable.ic_img_bell
+        "cart", "keranjang" -> R.drawable.ic_img_cart
+        "refresh" -> R.drawable.ic_img_refresh
         "box" -> R.drawable.ic_nav_box
         "chat" -> R.drawable.ic_nav_chat
         "grid" -> R.drawable.ic_nav_grid
@@ -73,7 +80,8 @@ internal object AppIcon {
         "orders" -> "Pesanan"
         "profile", "person" -> "Profil"
         "bell" -> "Notifikasi"
-        "box" -> "Keranjang"
+        "cart", "keranjang", "box" -> "Keranjang"
+        "refresh" -> "Muat ulang"
         "chat" -> "Pesan chat"
         "search" -> "Cari"
         "store" -> "Toko"
@@ -98,9 +106,14 @@ internal object AppIcon {
         else -> name
     }
 
+    private fun isRasterImageRes(resId: Int): Boolean =
+        resId == R.drawable.ic_img_bell ||
+            resId == R.drawable.ic_img_cart ||
+            resId == R.drawable.ic_img_refresh
+
     /**
-     * Renders a local VectorDrawable centered at `(cx, cy)` with virtual width `size` at full
-     * native device pixel density. Returns `true` if drawn from XML resource, `false` if caller
+     * Renders a local PNG image icon or VectorDrawable centered at `(cx, cy)` with virtual width
+     * `size` at full device pixel density. Returns `true` if drawn from resource, `false` if caller
      * should fall back to procedural path icon.
      */
     fun draw(c: Canvas, name: String, cx: Float, cy: Float, size: Float, color: Int): Boolean {
@@ -108,13 +121,26 @@ internal object AppIcon {
         val resId = resolveDrawableRes(name)
         if (resId == 0 || size <= 0f) return false
 
+        if (isRasterImageRes(resId)) {
+            val bmp = synchronized(cachedBitmaps) {
+                cachedBitmaps.getOrPut(resId) {
+                    BitmapFactory.decodeResource(res, resId) ?: return false
+                }
+            }
+            val half = size * 0.5f
+            val dst = RectF(cx - half, cy - half, cx + half, cy + half)
+            rasterPaint.colorFilter = PorterDuffColorFilter(color, PorterDuff.Mode.SRC_IN)
+            c.drawBitmap(bmp, null, dst, rasterPaint)
+            return true
+        }
+
         val drawable = synchronized(cachedDrawables) {
             cachedDrawables.getOrPut(resId) {
                 ResourcesCompat.getDrawable(res, resId, null)?.mutate() ?: return false
             }
         }
         val density = res.displayMetrics.density.coerceAtLeast(1f)
-        val pxSize = (size * density * 1.5f).toInt().coerceIn(24, 192)
+        val pxSize = (size * density * 2f).toInt().coerceIn(48, 256)
 
         drawable.colorFilter = PorterDuffColorFilter(color, PorterDuff.Mode.SRC_IN)
         drawable.setBounds(0, 0, pxSize, pxSize)

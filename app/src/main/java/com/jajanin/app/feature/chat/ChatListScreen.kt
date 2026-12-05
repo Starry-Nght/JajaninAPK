@@ -219,7 +219,7 @@ internal fun JajaninView.drawChatList(c: Canvas, w: Float, h: Float) {
     kit.centerText(c, headerTitle, RectF(64f, 8f, 326f, HEADER_H - 4f), 19f, kit.ink, true)
 
     val refreshRect = RectF(336f, 10f, 372f, 46f)
-    drawIcon(c, "refresh", refreshRect.centerX(), refreshRect.centerY(), 17f, kit.ink)
+    drawIcon(c, "refresh", refreshRect.centerX(), refreshRect.centerY(), 18.5f, kit.ink)
     bounds["chatRefresh"] = RectF(328f, 4f, 376f, 52f)
     press(c, "chatRefresh", refreshRect, 18f)
     c.restore()

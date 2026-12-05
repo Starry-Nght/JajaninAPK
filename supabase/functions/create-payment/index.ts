@@ -142,9 +142,9 @@ Deno.serve(async (req: Request) => {
 
   // Enforce the original order deadline (expires_at / payment_expires_at) without infinite extension
   const rawDeadline = order.expires_at ?? order.payment_expires_at;
-  const orderExpMs = rawDeadline ? Date.parse(rawDeadline) : Date.now() + 24 * 3600_000;
+  const orderExpMs = rawDeadline ? Date.parse(rawDeadline) : Date.now() + 5 * 60_000;
   const remainingMs = orderExpMs - Date.now();
-  if (!Number.isFinite(remainingMs) || remainingMs <= 30_000) {
+  if (!Number.isFinite(remainingMs) || remainingMs <= 15_000) {
     await db.rpc("expire_unpaid_qris_orders");
     return json({ error: "Batas waktu pembayaran Midtrans untuk pesanan ini telah habis." }, 400);
   }
@@ -215,7 +215,7 @@ Deno.serve(async (req: Request) => {
   const snapOrderId = `JJN-${String(order.pickup_code ?? "000").slice(0, 6)}-${order.id.slice(0, 8)}-${suffix}`;
 
   // Match Midtrans expiry duration to the order's database deadline (expires_at)
-  const durationMinutes = Math.max(1, Math.floor(remainingMs / 60_000));
+  const durationMinutes = Math.max(1, Math.round(remainingMs / 60_000));
   const expiresAtIso = new Date(orderExpMs).toISOString();
 
   const snapPayload = {
