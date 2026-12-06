@@ -135,7 +135,7 @@ internal class NativeLoginOverlay(
     private val surfaceColor get() = if (darkMode) Color.rgb(20, 27, 42) else Color.WHITE
     private val surfaceSoft get() = if (darkMode) Color.rgb(26, 35, 54) else Color.rgb(241, 245, 252)
     private val inkColor get() = if (darkMode) Color.rgb(241, 245, 252) else Color.rgb(20, 27, 42)
-    private val mutedColor get() = if (darkMode) Color.rgb(142, 154, 176) else Color.rgb(104, 114, 134)
+    private val mutedColor get() = if (darkMode) Color.rgb(142, 154, 176) else Color.rgb(98, 106, 122)
     private val borderColor get() = if (darkMode) Color.rgb(42, 54, 78) else Color.rgb(220, 227, 238)
     private val dividerColor get() = if (darkMode) Color.rgb(34, 45, 66) else Color.rgb(232, 237, 245)
     private val blueColor get() = if (darkMode) Color.rgb(66, 153, 255) else Color.rgb(0, 99, 214)
@@ -1100,7 +1100,7 @@ internal class NativeLoginOverlay(
             else -> selectedStudent != null && selectedStudent?.found == true && termsCheck.isChecked
         }
         val bg = if (ready) blueColor else if (darkMode) Color.rgb(34, 46, 70) else Color.rgb(212, 222, 236)
-        val fg = if (ready) Color.WHITE else mutedColor
+        val fg = if (ready) Color.WHITE else if (darkMode) mutedColor else Color.rgb(68, 78, 96)
         ctaContainer.background = rounded(bg, 26f)
         ctaBtn.setTextColor(fg)
         ctaProgress.visibility = if (busy) View.VISIBLE else View.GONE

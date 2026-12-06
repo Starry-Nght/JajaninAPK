@@ -16,7 +16,7 @@ internal fun paymentLabel(status: String): Pair<String, Int> = when (status.lowe
     "paid" -> "Lunas" to Color.rgb(31, 158, 95)
     "waiting_verification" -> "Verifikasi bukti" to Color.rgb(183, 116, 0)
     "rejected" -> "Bukti ditolak" to Color.rgb(206, 60, 60)
-    else -> "Belum bayar" to Color.rgb(112, 120, 137)
+    else -> "Belum bayar" to Color.rgb(98, 106, 122)
 }
 
 internal fun statusLabel(status: String): Pair<String, Int> = when (status.lowercase()) {
@@ -26,7 +26,7 @@ internal fun statusLabel(status: String): Pair<String, Int> = when (status.lower
     STATUS_READY -> "Siap diambil" to Color.rgb(31, 158, 95)
     STATUS_COMPLETED -> "Selesai" to Color.rgb(31, 158, 95)
     STATUS_CANCELLED -> "Dibatalkan" to Color.rgb(206, 60, 60)
-    else -> status to Color.rgb(112, 120, 137)
+    else -> status to Color.rgb(98, 106, 122)
 }
 
 internal fun statusNextAction(status: String): Pair<String, String>? = when (status.lowercase()) {

@@ -70,7 +70,7 @@ internal class NativeProductFormOverlay(
     private val bgColor get() = if (darkMode) Color.rgb(11, 15, 25) else Color.rgb(248, 250, 253)
     private val cardColor get() = if (darkMode) Color.rgb(20, 27, 42) else Color.WHITE
     private val inkColor get() = if (darkMode) Color.rgb(241, 245, 252) else Color.rgb(20, 27, 42)
-    private val mutedColor get() = if (darkMode) Color.rgb(142, 154, 176) else Color.rgb(104, 114, 134)
+    private val mutedColor get() = if (darkMode) Color.rgb(142, 154, 176) else Color.rgb(98, 106, 122)
     private val borderColor get() = if (darkMode) Color.rgb(42, 54, 78) else Color.rgb(220, 227, 238)
     private val dividerColor get() = if (darkMode) Color.rgb(34, 45, 66) else Color.rgb(232, 237, 245)
     private val blueColor get() = if (darkMode) Color.rgb(66, 153, 255) else Color.rgb(0, 99, 214)

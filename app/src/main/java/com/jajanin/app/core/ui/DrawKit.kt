@@ -29,7 +29,7 @@ internal class DrawKit(private val res: Resources, private val canvasScale: () -
     // semua role. Teks di atas tombol berwarna tetap Color.WHITE.
     var ink = Color.rgb(27, 35, 53); private set
     var blue = Color.rgb(0, 99, 214); private set
-    var muted = Color.rgb(112, 120, 137); private set
+    var muted = Color.rgb(98, 106, 122); private set
     var bg = Color.rgb(247, 248, 252); private set
     var card = Color.WHITE; private set
     var divider = Color.rgb(232, 234, 240); private set
@@ -57,7 +57,7 @@ internal class DrawKit(private val res: Resources, private val canvasScale: () -
         if (!dark) {
             ink = Color.rgb(27, 35, 53)
             blue = Color.rgb(0, 99, 214)
-            muted = Color.rgb(112, 120, 137)
+            muted = Color.rgb(98, 106, 122)
             bg = Color.rgb(247, 248, 252)
             card = Color.WHITE
             divider = Color.rgb(232, 234, 240)
