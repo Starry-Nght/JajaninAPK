@@ -696,7 +696,7 @@ internal fun MainActivity.addToCart(
     }
     val inv = ui.catalogInventory[product.id]
     if (product.isSoldOut(inv)) {
-        this.showTopNotif("HABIS — Stok ${product.name} sedang habis.")
+        this.showTopNotif("Stok ${product.name} sedang habis.")
         return
     }
     if (product.orderSchedule == "next_day" && product.isPoQuotaExhausted(inv)) {
@@ -1335,7 +1335,7 @@ internal fun MainActivity.placeCartOrder() {
         val prod = resolveKnownProduct(pid) ?: continue
         val inv = ui.catalogInventory[pid]
         if (prod.isSoldOut(inv)) {
-            this.showTopNotif("HABIS — Stok ${prod.name} sudah habis. Hapus dari keranjang untuk melanjutkan.", long = true)
+            this.showTopNotif("Stok ${prod.name} sudah habis. Hapus dari keranjang untuk melanjutkan.", long = true)
             ui.invalidate()
             return
         }

@@ -41,7 +41,7 @@ internal fun JajaninView.drawWelcome(c: Canvas, w: Float, h: Float) {
     )
 
     val cta = RectF(24f, ctaTop, w - 24f, ctaBottom)
-    kit.rounded(c, cta, kit.blue, 14f)
+    kit.rounded(c, cta, kit.solidBlue, 14f)
     drawCenteredButtonWithArrow(c, "Mulai sekarang", cta, 15f, Color.WHITE)
     bounds["welcome"] = RectF(cta)
     contentHeight = 0f

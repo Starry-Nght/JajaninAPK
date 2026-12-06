@@ -32,7 +32,7 @@ internal fun JajaninView.drawProductForm(c: Canvas, w: Float, h: Float) {
     var y = SellerTokens.CONTENT_TOP + off
 
     // --- 1. Informasi produk ---
-    sellerSection(c, "Informasi Produk", y + 12f)
+    sellerSection(c, "Informasi produk", y + 12f)
     y += 24f
     y = sellerFormField(
         c, "Nama produk", productName, "cth. Nasi goreng", "pfName", y,
@@ -47,24 +47,24 @@ internal fun JajaninView.drawProductForm(c: Canvas, w: Float, h: Float) {
 
     // --- 1c. Ambil di Kelas / Ruangan (Lokasi Pengambilan — Wajib) ---
     y += 8f
-    sellerSection(c, "Ambil di Kelas / Ruangan", y + 12f, trailing = "Tampil di pesanan pembeli", trailingColor = kit.blue)
+    sellerSection(c, "Ambil di kelas / ruangan", y + 12f, trailing = "Tampil di pesanan pembeli", trailingColor = kit.blue)
     y += 24f
     y = roomPickupSection(c, y, h - 72f)
 
     // --- 2. Jadwal Pemesanan & Sesi Pengambilan (Pre-Order / Hari Ini) ---
     y += 8f
-    sellerSection(c, "Jadwal & Sesi Pengambilan", y + 12f, trailing = "Atur Hari Ini / Pre-Order", trailingColor = kit.blue)
+    sellerSection(c, "Jadwal & sesi pengambilan", y + 12f, trailing = "Atur Hari Ini / Pre-Order", trailingColor = kit.blue)
     y += 24f
     y = scheduleAndSessionPicker(c, y, h - 72f)
 
     // --- 3. Harga & stok ---
     y += 8f
-    sellerSection(c, "Harga & Stok", y + 12f)
+    sellerSection(c, "Harga & stok", y + 12f)
     y += 24f
     y = priceAndStock(c, y)
 
     // --- 4. Foto produk ---
-    sellerSection(c, "Foto Produk", y + 12f)
+    sellerSection(c, "Foto produk", y + 12f)
     y += 24f
     y = photoPicker(c, y)
     if (productImageUploading) postInvalidateDelayed(60)
@@ -97,7 +97,7 @@ internal fun JajaninView.drawProductForm(c: Canvas, w: Float, h: Float) {
             kit.centerText(c, "Menyimpan...", cta, 14f, Color.WHITE, true)
         }
         else -> {
-            kit.rounded(c, cta, kit.blue, SellerTokens.RADIUS_SURFACE)
+            kit.rounded(c, cta, kit.solidBlue, SellerTokens.RADIUS_SURFACE)
             kit.centerText(c, if (editing) "Simpan Perubahan" else "Simpan Produk", cta, 14f, Color.WHITE, true)
             press(c, "pfSave", cta, SellerTokens.RADIUS_SURFACE)
             bounds["pfSave"] = RectF(cta)
@@ -144,7 +144,7 @@ private fun JajaninView.roomPickupSection(c: Canvas, top: Float, bottomLimit: Fl
         val chipRect = RectF(chipX, chipY, chipX + chipW, chipY + chipH)
         val active = productRoom.equals(room, ignoreCase = true)
         if (active) {
-            kit.rounded(c, chipRect, kit.blue, 6f)
+            kit.rounded(c, chipRect, kit.solidBlue, 6f)
         } else {
             kit.rounded(c, chipRect, kit.card, 6f, kit.border)
         }
@@ -374,7 +374,7 @@ private fun JajaninView.scheduleAndSessionPicker(c: Canvas, top: Float, bottomLi
         val chip = RectF(left, y + 16f, left + sessW, y + 50f)
         val active = sess in productPickupSessions
         if (active) {
-            kit.rounded(c, chip, kit.blue, SellerTokens.RADIUS_CONTROL)
+            kit.rounded(c, chip, kit.solidBlue, SellerTokens.RADIUS_CONTROL)
         } else {
             kit.rounded(c, chip, kit.card, SellerTokens.RADIUS_CONTROL, kit.border)
         }
@@ -440,7 +440,7 @@ private fun JajaninView.ingredientsField(c: Canvas, top: Float): Float {
         if (pressedKey == "pfIngredients") kit.blue else kit.border,
     )
     if (productIngredients.isBlank()) {
-        kit.text(c, "Opsional — bahan utama", 34f, top + 44f, 13f, kit.muted)
+        kit.text(c, "Opsional: bahan utama", 34f, top + 44f, 13f, kit.muted)
     } else {
         kit.textWrapped(
             c, productIngredients, 34f, top + 36f, 322f, 13f, kit.ink,

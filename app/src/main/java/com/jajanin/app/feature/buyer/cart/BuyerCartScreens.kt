@@ -252,8 +252,8 @@ internal fun JajaninView.drawCheckout(c: Canvas, w: Float, h: Float) {
     if (poSelected) {
         val dateCard = RectF(18f, y + 4f, 372f, y + 74f)
         kit.rounded(c, dateCard, kit.warnBox, 12f, poAccent)
-        val headerLabel = if (sellerPoDates.isNotEmpty()) "TANGGAL PO DARI PENJUAL (SEN–JUM)" else "TANGGAL PENGAMBILAN PO (SEN–JUM)"
-        kit.text(c, headerLabel, 32f, y + 21f, 9f, poAccent, true)
+        val headerLabel = if (sellerPoDates.isNotEmpty()) "Tanggal PO dari penjual (Sen–Jum)" else "Tanggal pengambilan PO (Sen–Jum)"
+        kit.text(c, headerLabel, 32f, y + 22f, 11f, poAccent, true)
         val fullLabel = formatCalendarFullIdDate(chosenPoDate)
         val dateDisplay = if (chosenPoDate == tomorrowIso) "$fullLabel (Besok)" else fullLabel
         kit.textEllipsized(c, dateDisplay, 32f, y + 41f, 232f, 12.5f, kit.ink, true)
@@ -392,7 +392,7 @@ internal fun JajaninView.drawCheckout(c: Canvas, w: Float, h: Float) {
 
     val summaryOffset = y + 128f
 
-    val subtotal = lines.sumOf { (p, qty) -> p.priceIdr * qty }
+    val subtotal = checkoutSubtotal(lines.map { (p, qty) -> p.priceIdr to qty })
     val totalY = summaryOffset
     kit.text(c, "Ringkasan", 22f, totalY, 15f, kit.ink, true)
     val scheduleText = if (activeMode == "pre_order") {
@@ -404,7 +404,7 @@ internal fun JajaninView.drawCheckout(c: Canvas, w: Float, h: Float) {
     summaryRow(c, "Subtotal", formatRupiah(subtotal), totalY + 54f)
     summaryRow(c, "Biaya layanan", formatRupiah(SERVICE_FEE), totalY + 80f)
     kit.line(c, 22f, totalY + 98f, 368f, totalY + 98f)
-    summaryRow(c, "Total", formatRupiah(subtotal + SERVICE_FEE), totalY + 126f, true)
+    summaryRow(c, "Total", formatRupiah(checkoutTotal(subtotal)), totalY + 126f, true)
     val noteLine = if (activeMode == "pre_order") {
         "Pesanan belum lunas dapat dibatalkan; setelah dibayar lunas tidak dapat dibatalkan."
     } else {
@@ -526,7 +526,7 @@ internal fun JajaninView.drawPayment(c: Canvas, w: Float, h: Float) {
     val snapCardH = if (isSandbox) 216f else 170f
     val snapCard = RectF(20f, y, 370f, y + snapCardH)
     kit.rounded(c, snapCard, kit.card, 14f, kit.border)
-    kit.text(c, "PEMBAYARAN MIDTRANS", 34f, y + 24f, 11f, kit.blue, true)
+    kit.text(c, "Pembayaran Midtrans", 34f, y + 24f, 11f, kit.blue, true)
     when {
         qrisLoading -> {
             kit.text(c, "Membuka jendela pembayaran Midtrans...", 34f, y + 56f, 13f, kit.ink, true)
@@ -536,7 +536,7 @@ internal fun JajaninView.drawPayment(c: Canvas, w: Float, h: Float) {
             kit.text(c, "Gagal memuat Midtrans Snap", 34f, y + 50f, 13f, kit.danger, true)
             kit.textEllipsized(c, qrisError.orEmpty(), 34f, y + 70f, 322f, 10.5f, kit.muted)
             val retryBtn = RectF(34f, y + 90f, 356f, y + 132f)
-            kit.rounded(c, retryBtn, kit.blue, 10f)
+            kit.rounded(c, retryBtn, kit.solidBlue, 10f)
             kit.centerText(c, "Coba Lagi Buka Midtrans", retryBtn, 12.5f, Color.WHITE, true)
             bounds.putVisible("midtransRetryCreate", retryBtn, topLimit = bodyTop, bottomLimit = bodyBottom)
         }
@@ -551,7 +551,7 @@ internal fun JajaninView.drawPayment(c: Canvas, w: Float, h: Float) {
                 kit.ink,
             )
             val openSnapBtn = RectF(34f, y + 68f, 356f, y + 112f)
-            kit.rounded(c, openSnapBtn, kit.blue, 10f)
+            kit.rounded(c, openSnapBtn, kit.solidBlue, 10f)
             kit.centerText(c, "Buka Pembayaran Midtrans", openSnapBtn, 13.5f, Color.WHITE, true)
             bounds.putVisible("midtransOpenSnap", openSnapBtn, topLimit = bodyTop, bottomLimit = bodyBottom)
 
@@ -603,7 +603,7 @@ internal fun JajaninView.drawPayment(c: Canvas, w: Float, h: Float) {
             kit.centerText(c, "Memproses Pembayaran...", cta, 14f, Color.WHITE, true)
         }
         else -> {
-            kit.rounded(c, cta, kit.blue, 14f)
+            kit.rounded(c, cta, kit.solidBlue, 14f)
             kit.centerText(c, "Buka Pembayaran Midtrans", cta, 14f, Color.WHITE, true)
             bounds["midtransOpenSnap"] = RectF(cta)
         }
@@ -1063,7 +1063,7 @@ internal fun JajaninView.drawProductDetail(c: Canvas, w: Float, h: Float) {
     }
 
     val buyRect = RectF(194f, barTop, w, h)
-    kit.rect(c, buyRect.left, buyRect.top, buyRect.right, buyRect.bottom, if (available) kit.blue else kit.muted)
+    kit.rect(c, buyRect.left, buyRect.top, buyRect.right, buyRect.bottom, if (available) kit.solidBlue else kit.muted)
     if (available) {
         press(c, "detailOpenSheet:buy", buyRect, 0f)
         kit.centerText(c, "Beli Sekarang", RectF(buyRect.left, barTop + 11f, buyRect.right, barTop + 33f), 13.5f, Color.WHITE, true)
@@ -1252,7 +1252,7 @@ private fun JajaninView.drawProductVariantBottomSheet(
     } else {
         "Masukkan Keranjang · $totalStr"
     }
-    kit.rounded(c, ctaRect, kit.blue, 12f)
+    kit.rounded(c, ctaRect, kit.solidBlue, 12f)
     kit.centerText(c, ctaLabel, ctaRect, 14f, Color.WHITE, true)
     press(c, "detailSheetConfirm:$mode", ctaRect, 12f)
     bounds["detailSheetConfirm:$mode"] = ctaRect

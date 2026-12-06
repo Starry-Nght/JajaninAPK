@@ -135,10 +135,11 @@ internal class NativeLoginOverlay(
     private val surfaceColor get() = if (darkMode) Color.rgb(20, 27, 42) else Color.WHITE
     private val surfaceSoft get() = if (darkMode) Color.rgb(26, 35, 54) else Color.rgb(241, 245, 252)
     private val inkColor get() = if (darkMode) Color.rgb(241, 245, 252) else Color.rgb(20, 27, 42)
-    private val mutedColor get() = if (darkMode) Color.rgb(142, 154, 176) else Color.rgb(104, 114, 134)
+    private val mutedColor get() = if (darkMode) Color.rgb(142, 154, 176) else Color.rgb(98, 106, 122)
     private val borderColor get() = if (darkMode) Color.rgb(42, 54, 78) else Color.rgb(220, 227, 238)
     private val dividerColor get() = if (darkMode) Color.rgb(34, 45, 66) else Color.rgb(232, 237, 245)
     private val blueColor get() = if (darkMode) Color.rgb(66, 153, 255) else Color.rgb(0, 99, 214)
+    private val solidBlueColor get() = if (darkMode) Color.rgb(37, 99, 235) else Color.rgb(0, 99, 214)
     private val tintColor get() = if (darkMode) Color.rgb(22, 42, 74) else Color.rgb(232, 242, 255)
     private val greenFg get() = if (darkMode) Color.rgb(74, 222, 128) else Color.rgb(21, 128, 61)
     private val greenBg get() = if (darkMode) Color.rgb(19, 48, 36) else Color.rgb(220, 252, 231)
@@ -513,6 +514,7 @@ internal class NativeLoginOverlay(
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             isSingleLine = true
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            typeface = Typeface.DEFAULT
             imeOptions = EditorInfo.IME_ACTION_GO
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
         }
@@ -628,7 +630,7 @@ internal class NativeLoginOverlay(
         contentCol.addView(switchModeBtn)
 
         footerNoteTv = TextView(activity).apply {
-            text = "1 akun otomatis menjadi Pembeli — bisa aktifkan Mode Penjual kapan saja di Profil."
+            text = "1 akun otomatis menjadi Pembeli, bisa aktifkan Mode Penjual kapan saja di Profil."
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(
@@ -815,6 +817,7 @@ internal class NativeLoginOverlay(
         } else {
             InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
         }
+        passwordInput.typeface = Typeface.DEFAULT
         passwordInput.setSelection(cursor.coerceIn(0, passwordInput.text.length))
         showPassBtn.text = if (passVisible) "Sembunyi" else "Lihat"
     }
@@ -831,7 +834,7 @@ internal class NativeLoginOverlay(
             switchModeBtn.text = "Kembali ke Masuk / Daftar dengan NIS"
         } else {
             headingTv.text = "Masuk / Daftar Siswa"
-            subtitleTv.text = "Ketik NIS — Nama Lengkap & Kelas terisi otomatis"
+            subtitleTv.text = "Ketik NIS, nama lengkap & kelas terisi otomatis"
             nisSection.visibility = View.VISIBLE
             emailSection.visibility = View.GONE
             forgotBtn.visibility = View.GONE
@@ -1099,8 +1102,8 @@ internal class NativeLoginOverlay(
             useEmailMode -> true
             else -> selectedStudent != null && selectedStudent?.found == true && termsCheck.isChecked
         }
-        val bg = if (ready) blueColor else if (darkMode) Color.rgb(34, 46, 70) else Color.rgb(212, 222, 236)
-        val fg = if (ready) Color.WHITE else mutedColor
+        val bg = if (ready) solidBlueColor else if (darkMode) Color.rgb(34, 46, 70) else Color.rgb(212, 222, 236)
+        val fg = if (ready) Color.WHITE else if (darkMode) mutedColor else Color.rgb(68, 78, 96)
         ctaContainer.background = rounded(bg, 26f)
         ctaBtn.setTextColor(fg)
         ctaProgress.visibility = if (busy) View.VISIBLE else View.GONE

@@ -264,7 +264,9 @@ internal class ChatRoomDialog(
 
         val titleCol = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                rightMargin = dp(8)
+            }
             if (!viewerIsSeller && !summary.stallId.isNullOrBlank()) {
                 setOnClickListener {
                     val targetStall = summary.stallId ?: return@setOnClickListener
@@ -277,7 +279,7 @@ internal class ChatRoomDialog(
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
             )
         }
@@ -544,8 +546,8 @@ internal class ChatRoomDialog(
             setPadding(0, 0, 0, dp(6))
         }
         val headerTitle = TextView(activity).apply {
-            text = "PESAN CEPAT PENJUAL · KETUK LANGSUNG KIRIM"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
+            text = "Pesan cepat penjual · ketuk langsung kirim"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
             setTextColor(kit.blue)
             typeface = Typeface.DEFAULT_BOLD
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
@@ -635,7 +637,7 @@ internal class ChatRoomDialog(
         val btn = quickChatToggleBtn ?: return
         val iconName = if (quickChatExpanded) "chevronDown" else "chevronUp"
         val iconColor = if (quickChatExpanded) Color.WHITE else kit.blue
-        val bgColor = if (quickChatExpanded) kit.blue else kit.tint
+        val bgColor = if (quickChatExpanded) kit.solidBlue else kit.tint
         val strokeColor = if (quickChatExpanded) null else kit.blue
         btn.setImageDrawable(AppIcon.drawable(activity, iconName, 18f, iconColor))
         btn.background = roundedDrawable(bgColor, dpF(20f), strokeColor = strokeColor, strokeWidthPx = dp(1))
@@ -910,7 +912,7 @@ internal class ChatRoomDialog(
                 val arrowIcon = AppIcon.drawable(activity, "arrowRight", 12f, Color.WHITE)
                 setCompoundDrawables(null, null, arrowIcon, null)
                 compoundDrawablePadding = dp(4)
-                background = roundedDrawable(kit.blue, dpF(7f))
+                background = roundedDrawable(kit.solidBlue, dpF(7f))
                 setPadding(dp(9), dp(7), dp(9), dp(7))
                 setOnClickListener {
                     openOrderScreenFromChat(orderCtx.id)
@@ -1809,7 +1811,7 @@ internal class ChatRoomDialog(
             setTextColor(Color.WHITE)
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
-            background = roundedDrawable(kit.blue, dpF(7f))
+            background = roundedDrawable(kit.solidBlue, dpF(7f))
             layoutParams = LinearLayout.LayoutParams(0, dp(34), 1f)
             setOnClickListener(onCardClick)
         }

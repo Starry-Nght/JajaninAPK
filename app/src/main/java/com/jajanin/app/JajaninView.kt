@@ -22,6 +22,7 @@ import com.jajanin.app.core.ui.DrawKit
 import com.jajanin.app.core.ui.HERO_TOP_OFFSET
 import com.jajanin.app.core.ui.HitBounds
 import com.jajanin.app.core.ui.NavSpec
+import com.jajanin.app.core.ui.ScrollBoundsHelper
 import com.jajanin.app.core.ui.components.AppIcon
 import com.jajanin.app.core.ui.components.InlineSearchOverlay
 import com.jajanin.app.core.ui.drawAbout
@@ -684,6 +685,11 @@ internal class JajaninView(context: Context) : View(context) {
         productSaving = false
         productError = ""
         history.clear()
+        pageScroll.clear()
+        scroll = 0f
+        pullRefreshDragY = 0f
+        swipeMode = 0
+        swipeDragX = 0f
         tab = "Home"
     }
 
@@ -839,7 +845,7 @@ internal class JajaninView(context: Context) : View(context) {
         // Pertahankan posisi scroll tiap tab.
         if (screen != beforeTabScreen) {
             pageScroll[beforeTabKey] = beforeTabScroll
-            scroll = pageScroll["$screen:$tab"] ?: scroll
+            scroll = pageScroll["$screen:$tab"] ?: 0f
         }
         invalidate()
     }
@@ -903,7 +909,17 @@ internal class JajaninView(context: Context) : View(context) {
         invalidate()
     }
 
-    fun showHome() { screen = Screen.HOME; history.clear(); invalidate(); screenChangedListener?.invoke(screen) }
+    fun showHome() {
+        screen = Screen.HOME
+        tab = "Home"
+        history.clear()
+        scroll = 0f
+        pullRefreshDragY = 0f
+        swipeMode = 0
+        swipeDragX = 0f
+        invalidate()
+        screenChangedListener?.invoke(screen)
+    }
 
     fun showSplash() { screen = Screen.SPLASH; history.clear(); invalidate(); screenChangedListener?.invoke(screen) }
 
@@ -999,6 +1015,19 @@ internal class JajaninView(context: Context) : View(context) {
             Screen.HELP -> drawHelp(canvas, 390f, height / s)
             Screen.ABOUT -> drawAbout(canvas, 390f, height / s)
             Screen.INFO -> drawInfoPage(canvas, 390f, height / s)
+        }
+        val detailSheetOpenDraw = screen == Screen.DETAIL && detailSheetMode != null
+        val storeSheetOpenDraw = screen == Screen.STORE_PROFILE && storeRatingsSheetOpen
+        if (s > 0f && height > 0 && !detailSheetOpenDraw && !storeSheetOpenDraw && ScrollBoundsHelper.isScrollableScreen(screen)) {
+            val maxDrawScroll = ScrollBoundsHelper.maxVerticalScroll(contentHeight, height / s, navScrollPad())
+            val clampedScroll = ScrollBoundsHelper.clampScroll(scroll, maxDrawScroll)
+            if (clampedScroll != scroll) {
+                val movedSignificantly = abs(clampedScroll - scroll) > 0.5f
+                scroll = clampedScroll
+                if (movedSignificantly) {
+                    postInvalidateOnAnimation()
+                }
+            }
         }
         drawPullRefreshBanner(canvas)
         canvas.restore()
@@ -1162,20 +1191,14 @@ internal class JajaninView(context: Context) : View(context) {
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
-                val scrollable = screen == Screen.HOME || screen == Screen.EXPLORE ||
-                    screen == Screen.STORE_SEARCH || screen == Screen.STORE_PROFILE ||
-                    screen == Screen.DETAIL || screen == Screen.QRIS || screen == Screen.ORDERS ||
-                    screen == Screen.READY || screen == Screen.ADMIN || screen == Screen.ADMIN_DETAIL ||
-                    screen == Screen.PRODUCT_FORM || screen == Screen.SELLER_MENU || screen == Screen.DEV ||
-                    screen == Screen.CHECKOUT || screen == Screen.NOTIF || screen == Screen.EXP_HISTORY ||
-                    screen == Screen.PROFILE || screen == Screen.CHAT_LIST
+                val scrollable = ScrollBoundsHelper.isScrollableScreen(screen)
                 val detailSheetOpen = screen == Screen.DETAIL && detailSheetMode != null
                 val storeSheetOpen = screen == Screen.STORE_PROFILE && storeRatingsSheetOpen
                 val sheetOpen = detailSheetOpen || storeSheetOpen
                 val maxScroll = when {
                     detailSheetOpen -> detailSheetMaxScroll.coerceAtLeast(0f)
                     storeSheetOpen -> storeRatingsSheetMaxScroll.coerceAtLeast(0f)
-                    else -> (contentHeight - hVirtual + navScrollPad()).coerceAtLeast(0f)
+                    else -> ScrollBoundsHelper.maxVerticalScroll(contentHeight, hVirtual, navScrollPad())
                 }
                 val touchInPinnedHeader = !sheetOpen && touchStartY <= 68f
                 val touchInStickyFooter = when {
@@ -1189,9 +1212,13 @@ internal class JajaninView(context: Context) : View(context) {
                 val absDx = abs(dx)
                 val absDy = abs(dy)
                 if (swipeMode == 0 && !adminNotifOpen && !touchInPinnedHeader && !touchInStickyFooter) {
-                    val canScrollVert = scrollable && (
-                        maxScroll > 0.5f ||
-                            (!sheetOpen && dy > 0f && scroll <= 0.5f && canPullRefresh())
+                    val canScrollVert = ScrollBoundsHelper.canStartVerticalGesture(
+                        scrollable = scrollable,
+                        maxScroll = maxScroll,
+                        currentScroll = scroll,
+                        dy = dy,
+                        sheetOpen = sheetOpen,
+                        canPullRefresh = canPullRefresh(),
                     )
                     if (!sheetOpen && canSwipeHorizontal() && absDx > 12f && absDx >= absDy * 1.1f) {
                         swipeMode = 2
@@ -1238,14 +1265,15 @@ internal class JajaninView(context: Context) : View(context) {
                         } else if (storeSheetOpen) {
                             storeRatingsSheetScroll = (storeRatingsSheetScroll + previousY - y).coerceIn(0f, maxScroll)
                         } else {
-                            val deltaY = y - previousY
-                            if (scroll <= 0.5f && (deltaY > 0f || pullRefreshDragY > 0f) && canPullRefresh()) {
-                                pullRefreshDragY = (pullRefreshDragY + deltaY * 0.58f).coerceIn(0f, 84f)
-                                scroll = 0f
-                            } else {
-                                pullRefreshDragY = 0f
-                                scroll = (scroll + previousY - y).coerceIn(0f, maxScroll)
-                            }
+                            val dragStep = ScrollBoundsHelper.applyVerticalDrag(
+                                currentScroll = scroll,
+                                currentPullRefreshDragY = pullRefreshDragY,
+                                maxScroll = maxScroll,
+                                deltaY = y - previousY,
+                                canPullRefresh = canPullRefresh(),
+                            )
+                            scroll = dragStep.nextScroll
+                            pullRefreshDragY = dragStep.nextPullRefreshDragY
                         }
                         previousY = y
                         invalidate()
@@ -1431,7 +1459,7 @@ internal class JajaninView(context: Context) : View(context) {
                         val storeOpen = prod?.stallId?.let { sid -> storeDirectoryById[sid]?.isOpen } ?: true
                         if (prod != null && !prod.isPurchasable(inv, storeOpen)) {
                             val badge = prod.buyerUnavailableBadge(inv, storeOpen) ?: "HABIS"
-                            context.showTopNotif("$badge — ${prod.name} tidak dapat dipesan saat ini.")
+                            context.showTopNotif("$badge: ${prod.name} tidak dapat dipesan saat ini.")
                         } else {
                             val mode = hit.substringAfter(':')
                             detailSheetMode = if (mode == "buy") "buy" else "cart"

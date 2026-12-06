@@ -178,7 +178,7 @@ internal object StoreProfileComponents {
             val infoRect = RectF(20f, y, 370f, y + infoH)
             kit.rounded(c, infoRect, kit.card, 10f, kit.border)
 
-            kit.text(c, "INFORMASI WARUNG", 32f, y + 20f, 9.5f, kit.muted, true)
+            kit.text(c, "Informasi warung", 32f, y + 20f, 11f, kit.muted, true)
             var iy = y + 36f
             if (bioText.isNotBlank()) {
                 kit.textWrapped(c, bioText, 32f, iy, 326f, 12f, kit.ink, maxLines = 2, lineHeight = 17f)
@@ -303,7 +303,7 @@ internal object StoreProfileComponents {
                 if (product.hasVariants) {
                     val label = if (inCartQty > 0) "${inCartQty}x · Pilih" else "+ Pilih"
                     val addBtn = RectF(card.right - 78f, cardTop + photoH + 44f, card.right - 8f, cardTop + tileH - 7f)
-                    kit.rounded(c, addBtn, if (inCartQty > 0) kit.tint else kit.blue, 6f, if (inCartQty > 0) kit.blue else null)
+                    kit.rounded(c, addBtn, if (inCartQty > 0) kit.tint else kit.solidBlue, 6f, if (inCartQty > 0) kit.blue else null)
                     kit.centerText(c, label, addBtn, 9.5f, if (inCartQty > 0) kit.blue else Color.WHITE, true)
                     view.bounds.putVisible("add:${product.id}", addBtn, topLimit = topLimit, bottomLimit = bottomLimit)
                 } else if (inCartQty > 0) {
@@ -317,9 +317,9 @@ internal object StoreProfileComponents {
                     view.bounds.putVisible("cartMinus:${product.id}", minusHit, topLimit = topLimit, bottomLimit = bottomLimit)
                     view.bounds.putVisible("cartPlus:${product.id}", plusHit, topLimit = topLimit, bottomLimit = bottomLimit)
                 } else {
-                    val addBtn = RectF(card.right - 74f, cardTop + photoH + 44f, card.right - 8f, cardTop + tileH - 7f)
-                    kit.rounded(c, addBtn, kit.blue, 6f)
-                    kit.centerText(c, "+ Tambah", addBtn, 10f, Color.WHITE, true)
+                    val addBtn = RectF(card.right - 82f, cardTop + photoH + 44f, card.right - 8f, cardTop + tileH - 7f)
+                    kit.rounded(c, addBtn, kit.solidBlue, 7f)
+                    kit.centerText(c, "+ Tambah", addBtn, 11f, Color.WHITE, true)
                     view.bounds.putVisible("add:${product.id}", addBtn, topLimit = topLimit, bottomLimit = bottomLimit)
                 }
             } else {

@@ -59,7 +59,7 @@ internal fun JajaninView.drawHome(c: Canvas, w: Float, h: Float) {
         if (isVisible(stripRect.top, stripRect.bottom)) {
             kit.rounded(c, stripRect, kit.tint, 8f)
             kit.rect(c, 20f, y + 8f, 23.5f, y + 40f, kit.blue)
-            val (stLabel, _) = statusLabel(activeOrder.status)
+            val (stLabel, _) = statusLabel(activeOrder.status, kit.isDark)
             kit.text(c, "#${activeOrder.pickupCode}", 32f, y + 21f, 13f, kit.blue, true)
             kit.textEllipsized(
                 c,
@@ -157,7 +157,7 @@ internal fun JajaninView.drawHome(c: Canvas, w: Float, h: Float) {
 
                 // Crisp architectural rank tag (#1, #2, #3)
                 val rankRect = RectF(left + 5f, y + 5f, left + 27f, y + 21f)
-                kit.rounded(c, rankRect, kit.blue, 4f)
+                kit.rounded(c, rankRect, kit.solidBlue, 4f)
                 kit.centerText(c, "#${idx + 1}", rankRect, 9.5f, Color.WHITE, true)
 
                 // Minimal heart toggle on photo corner
@@ -382,7 +382,7 @@ internal fun JajaninView.drawHome(c: Canvas, w: Float, h: Float) {
                         if (product.hasVariants) {
                             val label = if (inCartQty > 0) "${inCartQty}x · Pilih" else "+ Pilih"
                             val addBtn = RectF(286f, rowTop + 79f, 370f, rowTop + 109f)
-                            kit.rounded(c, addBtn, if (inCartQty > 0) kit.tint else kit.blue, 7f, if (inCartQty > 0) kit.blue else null)
+                            kit.rounded(c, addBtn, if (inCartQty > 0) kit.tint else kit.solidBlue, 7f, if (inCartQty > 0) kit.blue else null)
                             kit.centerText(c, label, addBtn, 10.5f, if (inCartQty > 0) kit.blue else Color.WHITE, true)
                             bounds.putVisible("add:${product.id}", addBtn, topLimit = HEADER_H, bottomLimit = bottomClip)
                         } else if (inCartQty > 0) {
@@ -397,7 +397,7 @@ internal fun JajaninView.drawHome(c: Canvas, w: Float, h: Float) {
                             bounds.putVisible("cartPlus:${product.id}", plusHit, topLimit = HEADER_H, bottomLimit = bottomClip)
                         } else {
                             val addBtn = RectF(296f, rowTop + 79f, 370f, rowTop + 109f)
-                            kit.rounded(c, addBtn, kit.blue, 7f)
+                            kit.rounded(c, addBtn, kit.solidBlue, 7f)
                             kit.centerText(c, "+ Tambah", addBtn, 11f, Color.WHITE, true)
                             bounds.putVisible("add:${product.id}", addBtn, topLimit = HEADER_H, bottomLimit = bottomClip)
                         }
@@ -435,7 +435,7 @@ internal fun JajaninView.drawHome(c: Canvas, w: Float, h: Float) {
         c.save()
         c.translate(-slideX, 0f)
         val floatBar = RectF(20f, h - NAV_HEIGHT - 48f, 370f, h - NAV_HEIGHT - 6f)
-        kit.rounded(c, floatBar, kit.blue, 10f)
+        kit.rounded(c, floatBar, kit.solidBlue, 10f)
         kit.text(
             c,
             "$cartCount item  ·  ${formatRupiah(totalCartIdr)}",
@@ -466,7 +466,7 @@ private fun JajaninView.drawCleanTopHeader(c: Canvas, cartCount: Int) {
 
     // Brand Mark (Radius 6f) + Title
     val logoBox = RectF(20f, 17f, 46f, 43f)
-    kit.rounded(c, logoBox, kit.blue, 6f)
+    kit.rounded(c, logoBox, kit.solidBlue, 6f)
     kit.centerText(c, "J", logoBox, 15.5f, Color.WHITE, true)
     kit.text(c, "Jajanin", 54f, 36.5f, 18f, kit.ink, true)
 
@@ -477,7 +477,7 @@ private fun JajaninView.drawCleanTopHeader(c: Canvas, cartCount: Int) {
         val iconSz = 17.5f
         val pillW = iconSz + 5f + countW + 16f
         RectF(370f - pillW, 15f, 370f, 45f).also { r ->
-            kit.rounded(c, r, kit.blue, 8f)
+            kit.rounded(c, r, kit.solidBlue, 8f)
             val startX = r.centerX() - (iconSz + 5f + countW) / 2f
             drawIcon(c, "cart", startX + iconSz / 2f, r.centerY(), iconSz, Color.WHITE)
             kit.text(c, countLabel, startX + iconSz + 5f, r.centerY() + 11.5f * 0.35f, 11.5f, Color.WHITE, true)

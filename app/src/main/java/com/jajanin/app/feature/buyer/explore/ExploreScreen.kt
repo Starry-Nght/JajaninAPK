@@ -38,7 +38,7 @@ internal fun JajaninView.drawExplore(c: Canvas, w: Float, h: Float) {
         val countW = kit.measure(countLabel, 11.5f, true)
         val cartW = countW + cartIcon + 22f
         RectF(362f - cartW, 18f, 362f, 48f).also { btn ->
-            kit.glassPill(c, btn, 15f, onDark = true, accent = kit.blue)
+            kit.glassPill(c, btn, 15f, onDark = true, accent = kit.solidBlue)
             val groupW = cartIcon + 5f + countW
             val startX = btn.centerX() - groupW / 2f
             drawIcon(c, "cart", startX + cartIcon / 2f, btn.centerY(), cartIcon, Color.WHITE)
@@ -103,7 +103,7 @@ internal fun JajaninView.drawExplore(c: Canvas, w: Float, h: Float) {
         val width = kit.measure(label, 11f, true) + 24f
         val chip = RectF(x, 108f + off, x + width, 134f + off)
         val active = activeCategory == category
-        kit.glassPill(c, chip, 13f, accent = if (active) kit.blue else null)
+        kit.glassPill(c, chip, 13f, accent = if (active) kit.solidBlue else null)
         kit.centerText(c, label, chip, 11f, if (active) Color.WHITE else kit.ink, true)
         bounds["cat:$category"] = chip
         x += width + 8f
@@ -204,7 +204,7 @@ internal fun JajaninView.drawExplore(c: Canvas, w: Float, h: Float) {
             val addW = kit.measure(addLabel, 9.5f, true) + 14f
             val addTop = top + photoH + 38f
             val add = RectF(left + tileW - 8f - addW, addTop, left + tileW - 8f, addTop + 20f)
-            kit.rounded(c, add, if (inCartQty > 0) kit.blue else kit.tint, 10f)
+            kit.rounded(c, add, if (inCartQty > 0) kit.solidBlue else kit.tint, 10f)
             kit.centerText(c, addLabel, add, 9.5f, if (inCartQty > 0) Color.WHITE else kit.blue, true)
             bounds.putVisible("add:${product.id}", add, topLimit = 62f, bottomLimit = h - 82f)
         }

@@ -37,7 +37,7 @@ internal fun JajaninView.drawNotif(c: Canvas, w: Float, h: Float) {
             s == STATUS_PENDING || s == STATUS_CONFIRMED ||
                 (!isTerminalStatus(order.status) && order.paymentStatus == "waiting_verification")
         }.sortedWith(compareBy({ statusSortOrder(it.status) }, { it.createdAt }))
-        kit.text(c, "PERLU TINDAKAN · ${actionable.size}".uppercase(), 20f, y + 14f, 11f, if (actionable.isEmpty()) kit.muted else kit.danger, true)
+        kit.text(c, "Perlu tindakan · ${actionable.size}", 20f, y + 14f, 11f, if (actionable.isEmpty()) kit.muted else kit.danger, true)
         y += 28f
         if (actionable.isEmpty()) {
             kit.text(c, "Semua beres.", 20f, y + 22f, 13f, kit.muted)
@@ -56,7 +56,7 @@ internal fun JajaninView.drawNotif(c: Canvas, w: Float, h: Float) {
     }
 
     if (myRole != "developer" && !seller && myOrders.isNotEmpty()) {
-        kit.text(c, "STATUS PESANAN (${myOrders.size})", 20f, y + 14f, 11f, kit.muted, true)
+        kit.text(c, "Status pesanan (${myOrders.size})", 20f, y + 14f, 11f, kit.muted, true)
         y += 28f
         myOrders.take(10).forEach { order ->
             val rowH = 66f
@@ -112,7 +112,7 @@ internal fun JajaninView.drawNotif(c: Canvas, w: Float, h: Float) {
         }
     }
 
-    kit.text(c, "LAINNYA", 20f, y + 14f, 11f, kit.muted, true)
+    kit.text(c, "Lainnya", 20f, y + 14f, 11f, kit.muted, true)
     y += 28f
     val warnRows = myWarnings.sortedByDescending { it.createdAt }.take(20)
     if (warnRows.isEmpty() && myAnnouncements.isEmpty()) {

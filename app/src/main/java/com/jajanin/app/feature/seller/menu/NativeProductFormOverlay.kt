@@ -70,10 +70,11 @@ internal class NativeProductFormOverlay(
     private val bgColor get() = if (darkMode) Color.rgb(11, 15, 25) else Color.rgb(248, 250, 253)
     private val cardColor get() = if (darkMode) Color.rgb(20, 27, 42) else Color.WHITE
     private val inkColor get() = if (darkMode) Color.rgb(241, 245, 252) else Color.rgb(20, 27, 42)
-    private val mutedColor get() = if (darkMode) Color.rgb(142, 154, 176) else Color.rgb(104, 114, 134)
+    private val mutedColor get() = if (darkMode) Color.rgb(142, 154, 176) else Color.rgb(98, 106, 122)
     private val borderColor get() = if (darkMode) Color.rgb(42, 54, 78) else Color.rgb(220, 227, 238)
     private val dividerColor get() = if (darkMode) Color.rgb(34, 45, 66) else Color.rgb(232, 237, 245)
     private val blueColor get() = if (darkMode) Color.rgb(66, 153, 255) else Color.rgb(0, 99, 214)
+    private val solidBlueColor get() = if (darkMode) Color.rgb(37, 99, 235) else Color.rgb(0, 99, 214)
     private val tintColor get() = if (darkMode) Color.rgb(22, 42, 74) else Color.rgb(232, 242, 255)
     private val warnBgColor get() = if (darkMode) Color.rgb(48, 36, 16) else Color.rgb(255, 248, 232)
     private val warnAccent get() = if (darkMode) Color.rgb(245, 178, 56) else Color.rgb(183, 116, 0)
@@ -261,7 +262,7 @@ internal class NativeProductFormOverlay(
         }
 
         // 1. INFORMASI PRODUK
-        secInfoHeader = makeSectionHeader("INFORMASI PRODUK")
+        secInfoHeader = makeSectionHeader("Informasi produk")
         contentCol.addView(secInfoHeader)
 
         nameLabel = makeFieldLabel("Nama produk")
@@ -315,7 +316,7 @@ internal class NativeProductFormOverlay(
         ingLabel = makeFieldLabel("Bahan (opsional)", topMarginDp = 12)
         contentCol.addView(ingLabel)
         ingInput = makeInput(
-            hint = "Opsional — bahan utama",
+            hint = "Opsional: bahan utama",
             maxLen = 120,
             multiline = false,
             numeric = false,
@@ -386,7 +387,7 @@ internal class NativeProductFormOverlay(
                 topMargin = dp(22)
             }
         }
-        secRoomTitle = makeSectionHeader("AMBIL DI KELAS / RUANGAN", topMarginDp = 0)
+        secRoomTitle = makeSectionHeader("Ambil di kelas / ruangan", topMarginDp = 0)
         secRoomTrailing = TextView(activity).apply {
             text = "Tampil di pesanan pembeli"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
@@ -428,7 +429,7 @@ internal class NativeProductFormOverlay(
                 topMargin = dp(22)
             }
         }
-        secSchedTitle = makeSectionHeader("JADWAL & SESI PENGAMBILAN", topMarginDp = 0)
+        secSchedTitle = makeSectionHeader("Jadwal & sesi pengambilan", topMarginDp = 0)
         secSchedTrailing = TextView(activity).apply {
             text = "Hari Ini / Pre-Order"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
@@ -611,7 +612,7 @@ internal class NativeProductFormOverlay(
         contentCol.addView(sessRow)
 
         // 5. HARGA & STOK (side-by-side real numeric EditTexts)
-        secPriceTitle = makeSectionHeader("HARGA & STOK", topMarginDp = 22)
+        secPriceTitle = makeSectionHeader("Harga & stok", topMarginDp = 22)
         contentCol.addView(secPriceTitle)
 
         val priceStockRow = LinearLayout(activity).apply {
@@ -690,7 +691,7 @@ internal class NativeProductFormOverlay(
                 topMargin = dp(20)
             }
         }
-        secPhotoTitle = makeSectionHeader("FOTO PRODUK", topMarginDp = 0)
+        secPhotoTitle = makeSectionHeader("Foto produk", topMarginDp = 0)
         photoCountTv = TextView(activity).apply {
             text = "0/$MAX_PRODUCT_IMAGES foto"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
@@ -741,7 +742,7 @@ internal class NativeProductFormOverlay(
         contentCol.addView(photoCard)
 
         // 7. VISIBILITAS
-        secVisTitle = makeSectionHeader("VISIBILITAS", topMarginDp = 20)
+        secVisTitle = makeSectionHeader("Visibilitas", topMarginDp = 20)
         contentCol.addView(secVisTitle)
 
         visCard = LinearLayout(activity).apply {
@@ -1347,7 +1348,7 @@ internal class NativeProductFormOverlay(
                 typeface = Typeface.DEFAULT_BOLD
                 gravity = Gravity.CENTER
                 setTextColor(Color.WHITE)
-                background = rounded(blueColor, 8f)
+                background = rounded(solidBlueColor, 8f)
                 setPadding(dp(12), dp(8), dp(12), dp(8))
                 setOnClickListener { commitTypedOptions() }
             }
@@ -1431,7 +1432,7 @@ internal class NativeProductFormOverlay(
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(if (active) Color.WHITE else inkColor)
-                background = rounded(if (active) blueColor else cardColor, 7f, if (active) null else borderColor)
+                background = rounded(if (active) solidBlueColor else cardColor, 7f, if (active) null else borderColor)
                 setPadding(dp(11), dp(6), dp(11), dp(6))
                 setOnClickListener {
                     ui.productRoom = room
@@ -1593,7 +1594,7 @@ internal class NativeProductFormOverlay(
                 typeface = if (on) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
                 gravity = Gravity.CENTER
                 setTextColor(if (on) Color.WHITE else inkColor)
-                background = rounded(if (on) blueColor else cardColor, 9f, if (on) null else borderColor)
+                background = rounded(if (on) solidBlueColor else cardColor, 9f, if (on) null else borderColor)
                 setOnClickListener {
                     if (sess in ui.productPickupSessions) {
                         if (ui.productPickupSessions.size > 1) ui.productPickupSessions.remove(sess)
@@ -1703,7 +1704,7 @@ internal class NativeProductFormOverlay(
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f)
                     typeface = Typeface.DEFAULT_BOLD
                     setTextColor(Color.WHITE)
-                    background = rounded(blueColor, 5f)
+                    background = rounded(solidBlueColor, 5f)
                     setPadding(dp(5), dp(2), dp(5), dp(2))
                     layoutParams = FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -1833,7 +1834,8 @@ internal class NativeProductFormOverlay(
             editing -> "Simpan Perubahan"
             else -> "Simpan Produk"
         }
-        saveBtn.background = rounded(if (busy) mutedColor else blueColor, 12f)
+        val busyBg = if (darkMode) Color.rgb(71, 85, 105) else mutedColor
+        saveBtn.background = rounded(if (busy) busyBg else solidBlueColor, 12f)
         saveBtn.setTextColor(Color.WHITE)
         saveBtn.isEnabled = !busy
     }

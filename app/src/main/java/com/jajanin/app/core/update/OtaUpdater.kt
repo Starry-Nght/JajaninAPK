@@ -741,7 +741,7 @@ private fun MainActivity.inkColor(): Int =
     if (isDarkMode()) Color.rgb(235, 238, 245) else Color.rgb(27, 35, 53)
 
 private fun MainActivity.mutedColor(): Int =
-    if (isDarkMode()) Color.rgb(150, 158, 175) else Color.rgb(112, 120, 137)
+    if (isDarkMode()) Color.rgb(150, 158, 175) else Color.rgb(98, 106, 122)
 
 private fun MainActivity.accentColor(): Int =
     if (isDarkMode()) Color.rgb(80, 150, 255) else Color.rgb(0, 99, 214)

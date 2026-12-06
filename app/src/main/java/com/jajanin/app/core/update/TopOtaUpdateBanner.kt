@@ -320,6 +320,7 @@ internal class TopOtaUpdateBanner(
         val ink = if (dark) Color.rgb(235, 238, 245) else Color.rgb(27, 35, 53)
         val muted = if (dark) Color.rgb(156, 165, 184) else Color.rgb(98, 107, 126)
         val blue = if (dark) Color.rgb(80, 150, 255) else Color.rgb(0, 99, 214)
+        val solidBlue = if (dark) Color.rgb(37, 99, 235) else Color.rgb(0, 99, 214)
         val softBlue = if (dark) Color.argb(46, 80, 150, 255) else Color.rgb(232, 242, 255)
         val closeBg = if (dark) Color.argb(38, 255, 255, 255) else Color.rgb(229, 231, 235)
         val okGreen = if (dark) Color.rgb(60, 190, 120) else Color.rgb(21, 128, 61)
@@ -368,7 +369,7 @@ internal class TopOtaUpdateBanner(
         updateBtn.background = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = dpf(24f)
-            setColor(blue)
+            setColor(solidBlue)
         }
         updateBtnIcon.setImageDrawable(AppIcon.drawable(activity, "arrowRight", 16f, Color.WHITE))
 
@@ -505,7 +506,7 @@ internal class TopOtaUpdateBanner(
             .ifEmpty { listOf("Pembaruan aplikasi siap diunduh dan dipasang langsung.") }
 
         val ink = if (darkMode) Color.rgb(235, 238, 245) else Color.rgb(27, 35, 53)
-        val badgeBg = if (darkMode) Color.rgb(80, 150, 255) else Color.rgb(17, 24, 39)
+        val badgeBg = if (darkMode) Color.rgb(37, 99, 235) else Color.rgb(17, 24, 39)
 
         items.forEachIndexed { idx, line ->
             val row = LinearLayout(activity).apply {

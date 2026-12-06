@@ -146,11 +146,7 @@ internal fun JajaninView.drawAdminDashboard(c: Canvas, w: Float, h: Float) {
     }
     val nonCancelledCount = today.count { !it.status.equals(STATUS_CANCELLED, true) }
     val active = pending + confirmed + preparing + ready
-    val revenue = today.filter {
-        it.status.equals(STATUS_COMPLETED, true) &&
-            it.paymentStatus.equals("paid", true) &&
-            (it.pickupDate.isBlank() || it.pickupDate == todayStrRevenue)
-    }.sumOf { it.totalIdr.toLong() }
+    val revenue = SellerRevenueCalculator.computeTodayRevenueIdr(today, todayStrRevenue)
 
     val off = -scroll
     val bottomLimit = h - NAV_CLEAR
@@ -163,7 +159,7 @@ internal fun JajaninView.drawAdminDashboard(c: Canvas, w: Float, h: Float) {
 
     // 1. Open Editorial Revenue & Queue Capacity Section (No heavy outer box)
     if (visible(y, y + 76f)) {
-        kit.text(c, "OMZET HARI INI", 20f, y + 12f, 10f, kit.muted, true)
+        kit.text(c, "Omzet hari ini", 20f, y + 12f, 11f, kit.muted, true)
         kit.textFitted(c, formatRupiahLong(revenue), 20f, y + 44f, 220f, 28f, 18f, kit.ink, true)
         kit.text(c, "$completed selesai  ·  $nonCancelledCount total pesanan", 20f, y + 64f, 11f, kit.muted)
 
@@ -173,7 +169,7 @@ internal fun JajaninView.drawAdminDashboard(c: Canvas, w: Float, h: Float) {
         val poActive = activeOrders.count { it.isPreOrder && (it.pickupDate.isBlank() || it.pickupDate > todayStr) }
         val todayActive = (activeOrders.size - poActive).coerceAtLeast(0)
         kit.line(c, 246f, y + 4f, 246f, y + 66f, kit.divider)
-        kit.text(c, "PESANAN AKTIF", 260f, y + 12f, 9.5f, kit.muted, true)
+        kit.text(c, "Pesanan aktif", 260f, y + 12f, 11f, kit.muted, true)
         kit.text(c, "$active", 260f, y + 42f, 24f, kit.blue, true)
         val activeW = kit.measure("$active", 24f, true)
         kit.text(c, "aktif", 260f + activeW + 5f, y + 40f, 11f, kit.muted, true)
@@ -223,7 +219,7 @@ internal fun JajaninView.drawAdminDashboard(c: Canvas, w: Float, h: Float) {
         if (visible(y, y + 20f)) {
             sellerSection(
                 c,
-                "Pesanan Aktif (${urgentOrders.size})",
+                "Pesanan aktif (${urgentOrders.size})",
                 y + 12f,
                 trailing = "Semua pesanan",
                 trailingColor = kit.blue,
@@ -255,7 +251,7 @@ internal fun JajaninView.drawAdminDashboard(c: Canvas, w: Float, h: Float) {
     // 4. Etalase Menu Warung (Open Hairline-Divided Product Rows — No Individual Boxes)
     val shownProducts = sellerProducts
     if (visible(y, y + 22f)) {
-        sellerSection(c, "Etalase Menu (${shownProducts.size})", y + 13f)
+        sellerSection(c, "Etalase menu (${shownProducts.size})", y + 13f)
         val addLabel = "+ Tambah Produk"
         val addW = kit.measure(addLabel, 11f, true)
         kit.text(c, addLabel, 370f - addW, y + 13f, 11f, kit.blue, true)
@@ -447,7 +443,7 @@ private fun JajaninView.drawSellerOrdersBoard(c: Canvas, w: Float, h: Float) {
             if (visible(recapRect.top, recapRect.bottom)) {
                 val poAccent = Color.rgb(183, 116, 0)
                 kit.rounded(c, recapRect, kit.warnBox, SellerTokens.RADIUS_SURFACE, poAccent)
-                kit.text(c, "REKAP PRODUKSI PO (${upcomingPo.size} PESANAN)", 32f, y + 20f, 10f, poAccent, true)
+                kit.text(c, "Rekap produksi PO (${upcomingPo.size} pesanan)", 32f, y + 20f, 11f, poAccent, true)
                 var ry = y + 32f
                 entries.forEachIndexed { idx, (keyPair, grpOrders) ->
                     val (iso, sess) = keyPair
@@ -551,9 +547,9 @@ private fun JajaninView.drawCompactOrderRow(
     val schedColor = if (order.isPreOrder) Color.rgb(183, 116, 0) else kit.blue
     kit.textEllipsized(c, "Jadwal: ${order.pickupScheduleLabel}", 76f, top + 65f + extraH, 280f, 10f, schedColor, true)
 
-    val (payLabel, payColor) = paymentLabel(order.paymentStatus)
+    val (payLabel, payColor) = paymentLabel(order.paymentStatus, kit.isDark)
     val method = if (order.paymentMethod == "cash") "Tunai" else "Midtrans"
-    val (stLabel, _) = statusLabel(order.status)
+    val (stLabel, _) = statusLabel(order.status, kit.isDark)
     kit.textEllipsized(c, "$stLabel · $method · $payLabel", 32f, top + 92f + extraH, 132f, 10.5f, payColor, true)
 
     bounds.putVisible(
@@ -584,7 +580,7 @@ private fun JajaninView.drawCompactOrderRow(
             kit.centerText(c, lockLabel, actionBtn, 10.5f, Color.rgb(183, 116, 0), true)
             bounds.putVisible("adminStatus:${order.id}", actionBtn, topLimit = HEADER_H, bottomLimit = bottomLimit)
         } else {
-            kit.rounded(c, actionBtn, kit.blue, 6f)
+            kit.rounded(c, actionBtn, kit.solidBlue, 6f)
             kit.centerText(c, nextAction.first, actionBtn, 10.5f, Color.WHITE, true)
             press(c, "adminStatus:${order.id}", actionBtn, 6f)
             bounds.putVisible("adminStatus:${order.id}", actionBtn, topLimit = HEADER_H, bottomLimit = bottomLimit)
@@ -755,7 +751,7 @@ private fun JajaninView.drawOrderCard(
     kit.rounded(c, codeTag, kit.tint, 4f)
     kit.centerText(c, "#${order.pickupCode}", codeTag, 10.5f, kit.blue, true)
 
-    val (label, color) = statusLabel(order.status)
+    val (label, color) = statusLabel(order.status, kit.isDark)
     val pillRect = sellerPill(
         c, label, 358f, top + 21f,
         softBackground(order.status), color,
@@ -794,7 +790,7 @@ private fun JajaninView.drawOrderCard(
     kit.textEllipsized(c, "Jadwal: ${order.pickupScheduleLabel}", 81f, top + 72f + extraH, 266f, 10f, schedColor, order.isPreOrder)
 
     // Row 4: Payment method & status
-    val (payLabel, payColor) = paymentLabel(order.paymentStatus)
+    val (payLabel, payColor) = paymentLabel(order.paymentStatus, kit.isDark)
     val payment = if (order.paymentMethod == "cash") "Tunai" else "Midtrans"
     kit.text(c, "$payment · $payLabel", 32f, top + 99f + extraH, 10.5f, payColor, true)
 
@@ -808,7 +804,7 @@ private fun JajaninView.drawOrderCard(
         kit.rounded(
             c,
             chatBtn,
-            if (unreadOrder > 0) kit.blue else kit.tint,
+            if (unreadOrder > 0) kit.solidBlue else kit.tint,
             6f,
             if (unreadOrder > 0) null else kit.blue,
         )
@@ -843,7 +839,7 @@ private fun JajaninView.drawOrderCard(
             kit.centerText(c, lockedLabel, action, 10f, Color.rgb(183, 116, 0), true)
             bounds.putVisible("adminStatus:${order.id}", action, topLimit = HEADER_H, bottomLimit = bottomLimit)
         } else {
-            kit.rounded(c, action, kit.blue, 6f)
+            kit.rounded(c, action, kit.solidBlue, 6f)
             drawCenteredButtonWithArrow(c, nextAction.first, action, 11f, Color.WHITE)
             press(c, "adminStatus:${order.id}", action, 6f)
             bounds.putVisible("adminStatus:${order.id}", action, topLimit = HEADER_H, bottomLimit = bottomLimit)
@@ -853,7 +849,7 @@ private fun JajaninView.drawOrderCard(
         kit.rounded(
             c,
             chatBtn,
-            if (unreadOrder > 0) kit.blue else kit.tint,
+            if (unreadOrder > 0) kit.solidBlue else kit.tint,
             5f,
             if (unreadOrder > 0) null else kit.blue,
         )

@@ -404,7 +404,7 @@ internal fun MainActivity.showOrderRatingDialog(order: AdminOrder) {
         setTypeface(Typeface.DEFAULT_BOLD)
         setTextColor(Color.WHITE)
         gravity = Gravity.CENTER
-        background = bgBox(kit.blue, 10)
+        background = bgBox(kit.solidBlue, 10)
         setPadding(dp(14), dp(12), dp(14), dp(12))
         layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.8f)
     }

@@ -120,7 +120,7 @@ internal fun JajaninView.drawSellerMenu(c: Canvas, w: Float, h: Float) {
             kit.textEllipsized(c, emptySub, 68f, y + 53f, 286f, 11f, kit.muted)
 
             val addBtn = RectF(68f, y + 68f, 222f, y + 98f)
-            kit.rounded(c, addBtn, kit.blue, 8f)
+            kit.rounded(c, addBtn, kit.solidBlue, 8f)
             kit.centerText(c, "+ Tambah Dagangan", addBtn, 11.5f, Color.WHITE, true)
             press(c, "productAdd", addBtn, 8f)
             bounds.putVisible("productAdd", addBtn, topLimit = HEADER_H, bottomLimit = bottomLimit)

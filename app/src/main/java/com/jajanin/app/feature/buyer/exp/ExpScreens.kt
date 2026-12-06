@@ -38,7 +38,7 @@ internal fun JajaninView.drawExpHistory(c: Canvas, w: Float, h: Float) {
         expHistoryError != null && expHistory.isEmpty() -> {
             kit.centerText(c, expHistoryError ?: "Gagal memuat.", RectF(20f, y, 370f, y + 40f), 13f, kit.danger)
             val retry = RectF(120f, y + 52f, 270f, y + 98f)
-            kit.button(c, "Coba lagi", retry, kit.blue, 14f)
+            kit.button(c, "Coba lagi", retry, radius = 14f)
             bounds["expRetry"] = RectF(retry)
             y += 110f
         }
