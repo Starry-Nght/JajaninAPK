@@ -233,7 +233,7 @@ internal fun MainActivity.showSellerOtpActivationDialog() {
         setTextColor(Color.WHITE)
         typeface = Typeface.DEFAULT_BOLD
         gravity = Gravity.CENTER
-        background = rounded(kit.blue, 12f)
+        background = rounded(kit.solidBlue, 12f)
         setPadding(dp(14), dp(13), dp(14), dp(13))
         layoutParams = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
@@ -298,7 +298,10 @@ internal fun MainActivity.showSellerOtpActivationDialog() {
             else -> "Kirim Kode OTP ke Email"
         }
         verifyBtn.text = if (loading && actionLabel == "verifying") "Memverifikasi OTP..." else "Verifikasi OTP & Buka Warung"
-        verifyBtn.background = rounded(if (loading) kit.muted else kit.blue, 12f)
+        verifyBtn.background = rounded(
+            if (loading) (if (ui.darkMode) Color.rgb(71, 85, 105) else kit.muted) else kit.solidBlue,
+            12f,
+        )
     }
 
     fun requestOtpFlow() {

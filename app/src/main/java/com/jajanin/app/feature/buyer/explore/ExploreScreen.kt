@@ -204,7 +204,7 @@ internal fun JajaninView.drawExplore(c: Canvas, w: Float, h: Float) {
             val addW = kit.measure(addLabel, 9.5f, true) + 14f
             val addTop = top + photoH + 38f
             val add = RectF(left + tileW - 8f - addW, addTop, left + tileW - 8f, addTop + 20f)
-            kit.rounded(c, add, if (inCartQty > 0) kit.blue else kit.tint, 10f)
+            kit.rounded(c, add, if (inCartQty > 0) kit.solidBlue else kit.tint, 10f)
             kit.centerText(c, addLabel, add, 9.5f, if (inCartQty > 0) Color.WHITE else kit.blue, true)
             bounds.putVisible("add:${product.id}", add, topLimit = 62f, bottomLimit = h - 82f)
         }

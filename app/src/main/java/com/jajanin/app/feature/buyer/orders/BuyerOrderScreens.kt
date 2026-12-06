@@ -254,7 +254,7 @@ internal fun JajaninView.drawReady(c: Canvas, w: Float, h: Float) {
 
     if (!targetOrderId.isNullOrBlank()) {
         val chatBtn = RectF(250f, y + 78f + roomBonus, 356f, y + 104f + roomBonus)
-        kit.rounded(c, chatBtn, kit.blue, 6f)
+        kit.rounded(c, chatBtn, kit.solidBlue, 6f)
         val chatLabel = if (unreadForOrder > 0) "Chat ($unreadForOrder)" else "Chat Penjual"
         kit.centerText(c, chatLabel, chatBtn, 10.5f, Color.WHITE, true)
         bounds.putVisible("chatOrder:$targetOrderId", chatBtn, topLimit = HEADER_H, bottomLimit = h - 70f)
@@ -421,12 +421,12 @@ internal fun JajaninView.drawReady(c: Canvas, w: Float, h: Float) {
         bounds["buyerCancel:$targetOrderId"] = RectF(cancelBtn)
 
         val cta = RectF(144f, h - 62f, w - 20f, h - 14f)
-        kit.rounded(c, cta, kit.blue, 8f)
+        kit.rounded(c, cta, kit.solidBlue, 8f)
         kit.centerText(c, "Lihat Semua Pesanan", cta, 13.5f, Color.WHITE, true)
         bounds["orders"] = RectF(cta)
     } else {
         val cta = RectF(20f, h - 62f, w - 20f, h - 14f)
-        kit.rounded(c, cta, kit.blue, 8f)
+        kit.rounded(c, cta, kit.solidBlue, 8f)
         kit.centerText(c, "Lihat Semua Pesanan", cta, 14f, Color.WHITE, true)
         bounds["orders"] = RectF(cta)
     }
@@ -453,7 +453,7 @@ internal fun JajaninView.drawOrders(c: Canvas, w: Float, h: Float) {
             kit.centerText(c, "Gagal memuat pesanan.", RectF(24f, 232f, 366f, 270f), 13.5f, kit.danger, true)
             kit.centerText(c, (myOrdersError ?: "").take(52), RectF(24f, 268f, 366f, 296f), 11f, kit.muted)
             val retry = RectF(125f, 308f, 265f, 350f)
-            kit.rounded(c, retry, kit.blue, 8f)
+            kit.rounded(c, retry, kit.solidBlue, 8f)
             kit.centerText(c, "Muat ulang", retry, 13f, Color.WHITE, true)
             bounds["myOrdersRetry"] = RectF(retry)
             contentHeight = 0f

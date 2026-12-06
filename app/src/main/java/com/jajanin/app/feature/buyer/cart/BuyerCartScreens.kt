@@ -536,7 +536,7 @@ internal fun JajaninView.drawPayment(c: Canvas, w: Float, h: Float) {
             kit.text(c, "Gagal memuat Midtrans Snap", 34f, y + 50f, 13f, kit.danger, true)
             kit.textEllipsized(c, qrisError.orEmpty(), 34f, y + 70f, 322f, 10.5f, kit.muted)
             val retryBtn = RectF(34f, y + 90f, 356f, y + 132f)
-            kit.rounded(c, retryBtn, kit.blue, 10f)
+            kit.rounded(c, retryBtn, kit.solidBlue, 10f)
             kit.centerText(c, "Coba Lagi Buka Midtrans", retryBtn, 12.5f, Color.WHITE, true)
             bounds.putVisible("midtransRetryCreate", retryBtn, topLimit = bodyTop, bottomLimit = bodyBottom)
         }
@@ -551,7 +551,7 @@ internal fun JajaninView.drawPayment(c: Canvas, w: Float, h: Float) {
                 kit.ink,
             )
             val openSnapBtn = RectF(34f, y + 68f, 356f, y + 112f)
-            kit.rounded(c, openSnapBtn, kit.blue, 10f)
+            kit.rounded(c, openSnapBtn, kit.solidBlue, 10f)
             kit.centerText(c, "Buka Pembayaran Midtrans", openSnapBtn, 13.5f, Color.WHITE, true)
             bounds.putVisible("midtransOpenSnap", openSnapBtn, topLimit = bodyTop, bottomLimit = bodyBottom)
 
@@ -603,7 +603,7 @@ internal fun JajaninView.drawPayment(c: Canvas, w: Float, h: Float) {
             kit.centerText(c, "Memproses Pembayaran...", cta, 14f, Color.WHITE, true)
         }
         else -> {
-            kit.rounded(c, cta, kit.blue, 14f)
+            kit.rounded(c, cta, kit.solidBlue, 14f)
             kit.centerText(c, "Buka Pembayaran Midtrans", cta, 14f, Color.WHITE, true)
             bounds["midtransOpenSnap"] = RectF(cta)
         }
@@ -1252,7 +1252,7 @@ private fun JajaninView.drawProductVariantBottomSheet(
     } else {
         "Masukkan Keranjang · $totalStr"
     }
-    kit.rounded(c, ctaRect, kit.blue, 12f)
+    kit.rounded(c, ctaRect, kit.solidBlue, 12f)
     kit.centerText(c, ctaLabel, ctaRect, 14f, Color.WHITE, true)
     press(c, "detailSheetConfirm:$mode", ctaRect, 12f)
     bounds["detailSheetConfirm:$mode"] = ctaRect

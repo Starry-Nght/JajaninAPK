@@ -44,7 +44,7 @@ internal fun JajaninView.drawStoreProfile(c: Canvas, w: Float, h: Float) {
             kit.centerText(c, "Gagal memuat profil warung", RectF(32f, 214f, 358f, 238f), 14f, kit.danger, true)
             kit.centerText(c, (storeProfileError ?: "").take(56), RectF(32f, 238f, 358f, 258f), 11f, kit.muted)
             val retryBtn = RectF(130f, 258f, 260f, 288f)
-            kit.rounded(c, retryBtn, kit.blue, 8f)
+            kit.rounded(c, retryBtn, kit.solidBlue, 8f)
             kit.centerText(c, "Muat Ulang", retryBtn, 12f, Color.WHITE, true)
             bounds["storeProfRetry"] = RectF(retryBtn)
             contentHeight = 0f
@@ -122,7 +122,7 @@ internal fun JajaninView.drawStoreProfile(c: Canvas, w: Float, h: Float) {
         c.save()
         c.translate(-slideX, 0f)
         val floatBar = RectF(20f, h - 56f, 370f, h - 12f)
-        kit.rounded(c, floatBar, kit.blue, 10f)
+        kit.rounded(c, floatBar, kit.solidBlue, 10f)
         kit.text(c, "$cartCount item  ·  ${formatRupiah(totalCartIdr)}", 34f, floatBar.centerY() + 4.5f, 13f, Color.WHITE, true)
         drawTrailingActionWithArrow(c, "Checkout", 356f, floatBar.centerY() + 4.5f, 13f, Color.WHITE)
         press(c, "cartCheckoutBar", floatBar, 10f)

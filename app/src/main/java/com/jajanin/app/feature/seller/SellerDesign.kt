@@ -212,7 +212,7 @@ internal fun JajaninView.sellerFormField(
 
 internal fun JajaninView.sellerSwitch(c: Canvas, on: Boolean, right: Float, centerY: Float) {
     val track = RectF(right - 42f, centerY - 12f, right, centerY + 12f)
-    kit.rounded(c, track, if (on) kit.blue else kit.border, 12f)
+    kit.rounded(c, track, if (on) kit.solidBlue else kit.border, 12f)
     val knobCx = if (on) track.right - 12f else track.left + 12f
     kit.rounded(
         c,

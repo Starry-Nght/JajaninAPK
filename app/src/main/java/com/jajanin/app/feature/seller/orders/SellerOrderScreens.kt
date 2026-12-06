@@ -48,7 +48,7 @@ internal fun JajaninView.drawAdminDetail(c: Canvas, w: Float, h: Float) {
         order == null && adminDetailError != null -> {
             kit.centerText(c, adminDetailError ?: "Gagal memuat pesanan.", RectF(24f, 280f, 366f, 350f), 13f, kit.danger)
             val retry = RectF(125f, 368f, 265f, 410f)
-            kit.rounded(c, retry, kit.blue, 8f)
+            kit.rounded(c, retry, kit.solidBlue, 8f)
             kit.centerText(c, "Muat ulang", retry, 12.5f, Color.WHITE, true)
             bounds["adminRetry"] = RectF(retry)
             contentHeight = 0f
@@ -493,7 +493,7 @@ internal fun JajaninView.drawAdminDetail(c: Canvas, w: Float, h: Float) {
             kit.centerText(c, lockedLabel, cta, 12.5f, Color.rgb(183, 116, 0), true)
             bounds["adminSet:${next.second}"] = RectF(cta)
         } else {
-            kit.rounded(c, cta, kit.blue, 8f)
+            kit.rounded(c, cta, kit.solidBlue, 8f)
             drawCenteredButtonWithArrow(c, next.first, cta, 14f, Color.WHITE)
             press(c, "adminSet:${next.second}", cta, 8f)
             bounds["adminSet:${next.second}"] = RectF(cta)

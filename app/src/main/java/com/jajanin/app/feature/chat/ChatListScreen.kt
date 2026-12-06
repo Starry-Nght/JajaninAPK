@@ -159,7 +159,7 @@ internal fun JajaninView.drawChatList(c: Canvas, w: Float, h: Float) {
             kit.centerText(c, "Gagal memuat percakapan", RectF(24f, 224f, 366f, 258f), 15f, kit.danger, true)
             kit.centerText(c, (chatListError ?: "").take(64), RectF(24f, 256f, 366f, 286f), 12f, kit.muted)
             val retry = RectF(120f, 300f, 270f, 344f)
-            kit.rounded(c, retry, kit.blue, 14f)
+            kit.rounded(c, retry, kit.solidBlue, 14f)
             kit.centerText(c, "Coba Lagi", retry, 13.5f, Color.WHITE, true)
             bounds.putVisible("chatRetry", retry, HEADER_H, bottomClip)
             press(c, "chatRetry", retry, 14f)
@@ -344,7 +344,7 @@ private fun JajaninView.drawConversationItem(
         if (hasUnread) {
             val badgeLabel = if (convo.unreadCount > 99) "99+" else convo.unreadCount.toString()
             val badgeRect = RectF(370f - badgeW, top + 39f, 370f, top + 59f)
-            kit.rounded(c, badgeRect, kit.blue, 10f)
+            kit.rounded(c, badgeRect, kit.solidBlue, 10f)
             kit.centerText(c, badgeLabel, badgeRect, 11f, Color.WHITE, true)
         }
 

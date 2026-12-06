@@ -65,7 +65,7 @@ internal fun JajaninView.drawDeveloper(c: Canvas, w: Float, h: Float) {
 
     // Brand mark + Title
     val logoBox = RectF(20f, 17f, 44f, 41f)
-    kit.rounded(c, logoBox, kit.blue, 6f)
+    kit.rounded(c, logoBox, kit.solidBlue, 6f)
     kit.centerText(c, "D", logoBox, 14f, Color.WHITE, true)
 
     val headerTitle = when (devTab) {
@@ -317,7 +317,7 @@ private fun JajaninView.drawDevOverview(c: Canvas, w: Float, h: Float, off: Floa
         press(c, "checkOta", checkBtn, 6f)
 
         val pubBtn = RectF(296f, y + 12f, 358f, y + 40f)
-        kit.rounded(c, pubBtn, kit.blue, 6f)
+        kit.rounded(c, pubBtn, kit.solidBlue, 6f)
         kit.centerText(c, "Rilis", pubBtn, 11f, android.graphics.Color.WHITE, true)
         bounds.putVisible("devPublishOta", pubBtn, HEADER_H, navClear)
         press(c, "devPublishOta", pubBtn, 6f)
@@ -437,7 +437,7 @@ private fun JajaninView.drawDevUsers(
         val isSel = activeFilter == filter
 
         if (visible(chip.top, chip.bottom)) {
-            kit.rounded(c, chip, if (isSel) kit.blue else kit.card, 6f, if (isSel) null else kit.border)
+            kit.rounded(c, chip, if (isSel) kit.solidBlue else kit.card, 6f, if (isSel) null else kit.border)
             kit.centerText(c, label, chip, 10f, if (isSel) Color.WHITE else kit.muted, true)
             bounds.putVisible("devFilter:$filter", chip, HEADER_H, navClear)
             press(c, "devFilter:$filter", chip, 6f)

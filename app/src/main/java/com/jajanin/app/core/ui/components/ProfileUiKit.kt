@@ -277,7 +277,7 @@ private fun drawIsometricBuyerBagArt(c: Canvas, kit: DrawKit, dark: Boolean, r: 
 
     // Bag front body
     val front = RectF(cx - 28f, cy - 16f, cx + 14f, cy + 24f)
-    kit.rounded(c, front, kit.blue, 8f)
+    kit.rounded(c, front, kit.solidBlue, 8f)
 
     // Bag side gusset
     val side = Path().apply {

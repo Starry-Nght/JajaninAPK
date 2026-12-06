@@ -97,7 +97,7 @@ internal fun JajaninView.drawProductForm(c: Canvas, w: Float, h: Float) {
             kit.centerText(c, "Menyimpan...", cta, 14f, Color.WHITE, true)
         }
         else -> {
-            kit.rounded(c, cta, kit.blue, SellerTokens.RADIUS_SURFACE)
+            kit.rounded(c, cta, kit.solidBlue, SellerTokens.RADIUS_SURFACE)
             kit.centerText(c, if (editing) "Simpan Perubahan" else "Simpan Produk", cta, 14f, Color.WHITE, true)
             press(c, "pfSave", cta, SellerTokens.RADIUS_SURFACE)
             bounds["pfSave"] = RectF(cta)
@@ -144,7 +144,7 @@ private fun JajaninView.roomPickupSection(c: Canvas, top: Float, bottomLimit: Fl
         val chipRect = RectF(chipX, chipY, chipX + chipW, chipY + chipH)
         val active = productRoom.equals(room, ignoreCase = true)
         if (active) {
-            kit.rounded(c, chipRect, kit.blue, 6f)
+            kit.rounded(c, chipRect, kit.solidBlue, 6f)
         } else {
             kit.rounded(c, chipRect, kit.card, 6f, kit.border)
         }
@@ -374,7 +374,7 @@ private fun JajaninView.scheduleAndSessionPicker(c: Canvas, top: Float, bottomLi
         val chip = RectF(left, y + 16f, left + sessW, y + 50f)
         val active = sess in productPickupSessions
         if (active) {
-            kit.rounded(c, chip, kit.blue, SellerTokens.RADIUS_CONTROL)
+            kit.rounded(c, chip, kit.solidBlue, SellerTokens.RADIUS_CONTROL)
         } else {
             kit.rounded(c, chip, kit.card, SellerTokens.RADIUS_CONTROL, kit.border)
         }

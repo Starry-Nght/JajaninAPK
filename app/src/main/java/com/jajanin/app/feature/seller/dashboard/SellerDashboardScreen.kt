@@ -580,7 +580,7 @@ private fun JajaninView.drawCompactOrderRow(
             kit.centerText(c, lockLabel, actionBtn, 10.5f, Color.rgb(183, 116, 0), true)
             bounds.putVisible("adminStatus:${order.id}", actionBtn, topLimit = HEADER_H, bottomLimit = bottomLimit)
         } else {
-            kit.rounded(c, actionBtn, kit.blue, 6f)
+            kit.rounded(c, actionBtn, kit.solidBlue, 6f)
             kit.centerText(c, nextAction.first, actionBtn, 10.5f, Color.WHITE, true)
             press(c, "adminStatus:${order.id}", actionBtn, 6f)
             bounds.putVisible("adminStatus:${order.id}", actionBtn, topLimit = HEADER_H, bottomLimit = bottomLimit)
@@ -839,7 +839,7 @@ private fun JajaninView.drawOrderCard(
             kit.centerText(c, lockedLabel, action, 10f, Color.rgb(183, 116, 0), true)
             bounds.putVisible("adminStatus:${order.id}", action, topLimit = HEADER_H, bottomLimit = bottomLimit)
         } else {
-            kit.rounded(c, action, kit.blue, 6f)
+            kit.rounded(c, action, kit.solidBlue, 6f)
             drawCenteredButtonWithArrow(c, nextAction.first, action, 11f, Color.WHITE)
             press(c, "adminStatus:${order.id}", action, 6f)
             bounds.putVisible("adminStatus:${order.id}", action, topLimit = HEADER_H, bottomLimit = bottomLimit)
