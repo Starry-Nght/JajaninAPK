@@ -146,11 +146,7 @@ internal fun JajaninView.drawAdminDashboard(c: Canvas, w: Float, h: Float) {
     }
     val nonCancelledCount = today.count { !it.status.equals(STATUS_CANCELLED, true) }
     val active = pending + confirmed + preparing + ready
-    val revenue = today.filter {
-        it.status.equals(STATUS_COMPLETED, true) &&
-            it.paymentStatus.equals("paid", true) &&
-            (it.pickupDate.isBlank() || it.pickupDate == todayStrRevenue)
-    }.sumOf { it.totalIdr.toLong() }
+    val revenue = SellerRevenueCalculator.computeTodayRevenueIdr(today, todayStrRevenue)
 
     val off = -scroll
     val bottomLimit = h - NAV_CLEAR
