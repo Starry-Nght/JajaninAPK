@@ -630,7 +630,7 @@ internal class NativeLoginOverlay(
         contentCol.addView(switchModeBtn)
 
         footerNoteTv = TextView(activity).apply {
-            text = "1 akun otomatis menjadi Pembeli — bisa aktifkan Mode Penjual kapan saja di Profil."
+            text = "1 akun otomatis menjadi Pembeli, bisa aktifkan Mode Penjual kapan saja di Profil."
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(
@@ -834,7 +834,7 @@ internal class NativeLoginOverlay(
             switchModeBtn.text = "Kembali ke Masuk / Daftar dengan NIS"
         } else {
             headingTv.text = "Masuk / Daftar Siswa"
-            subtitleTv.text = "Ketik NIS — Nama Lengkap & Kelas terisi otomatis"
+            subtitleTv.text = "Ketik NIS, nama lengkap & kelas terisi otomatis"
             nisSection.visibility = View.VISIBLE
             emailSection.visibility = View.GONE
             forgotBtn.visibility = View.GONE

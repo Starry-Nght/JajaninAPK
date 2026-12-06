@@ -50,7 +50,7 @@ internal fun JajaninView.drawReady(c: Canvas, w: Float, h: Float) {
         myOrders.firstOrNull()
     }
 
-    val pickupCode = matchedOrder?.pickupCode ?: lastOrderPickup ?: "—"
+    val pickupCode = matchedOrder?.pickupCode ?: lastOrderPickup ?: "-"
     val status = matchedOrder?.status ?: lastOrderStatus
     val totalIdr = matchedOrder?.totalIdr ?: lastOrderTotal
     val method = matchedOrder?.paymentMethod ?: lastOrderMethod

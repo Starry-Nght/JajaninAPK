@@ -440,7 +440,7 @@ private fun JajaninView.ingredientsField(c: Canvas, top: Float): Float {
         if (pressedKey == "pfIngredients") kit.blue else kit.border,
     )
     if (productIngredients.isBlank()) {
-        kit.text(c, "Opsional — bahan utama", 34f, top + 44f, 13f, kit.muted)
+        kit.text(c, "Opsional: bahan utama", 34f, top + 44f, 13f, kit.muted)
     } else {
         kit.textWrapped(
             c, productIngredients, 34f, top + 36f, 322f, 13f, kit.ink,

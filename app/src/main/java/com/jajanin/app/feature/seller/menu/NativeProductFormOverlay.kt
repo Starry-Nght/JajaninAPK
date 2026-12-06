@@ -316,7 +316,7 @@ internal class NativeProductFormOverlay(
         ingLabel = makeFieldLabel("Bahan (opsional)", topMarginDp = 12)
         contentCol.addView(ingLabel)
         ingInput = makeInput(
-            hint = "Opsional — bahan utama",
+            hint = "Opsional: bahan utama",
             maxLen = 120,
             multiline = false,
             numeric = false,

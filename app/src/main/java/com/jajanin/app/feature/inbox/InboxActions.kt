@@ -120,11 +120,11 @@ internal fun MainActivity.showInbox() {
         val items = ArrayList<String>()
         val warnIds = ArrayList<String?>()
         warnings.forEach { w ->
-            items.add("[${w.severity}] ${w.title} — ${w.message.take(60)}${if (w.isRead) "" else " (BARU)"}")
+            items.add("[${w.severity}] ${w.title}: ${w.message.take(60)}${if (w.isRead) "" else " (Baru)"}")
             warnIds.add(w.id)
         }
         anns.forEach { a ->
-            items.add("[Info ${a.targetRole}] ${a.title} — ${a.message.take(60)}")
+            items.add("[Info ${a.targetRole}] ${a.title}: ${a.message.take(60)}")
             warnIds.add(null)
         }
         if (items.isEmpty()) {

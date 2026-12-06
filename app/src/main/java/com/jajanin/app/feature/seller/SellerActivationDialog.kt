@@ -122,7 +122,7 @@ internal fun MainActivity.showSellerOtpActivationDialog() {
         typeface = Typeface.DEFAULT_BOLD
     }
     val subTv = TextView(this).apply {
-        text = "Verifikasi email aktif dengan kode OTP 6 digit & isi nomor WA warungmu — tanpa kode developer."
+        text = "Verifikasi email aktif dengan kode OTP 6 digit & isi nomor WA warungmu, tanpa kode developer."
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
         setTextColor(kit.muted)
         setPadding(0, dp(4), 0, dp(14))

@@ -1459,7 +1459,7 @@ internal class JajaninView(context: Context) : View(context) {
                         val storeOpen = prod?.stallId?.let { sid -> storeDirectoryById[sid]?.isOpen } ?: true
                         if (prod != null && !prod.isPurchasable(inv, storeOpen)) {
                             val badge = prod.buyerUnavailableBadge(inv, storeOpen) ?: "HABIS"
-                            context.showTopNotif("$badge — ${prod.name} tidak dapat dipesan saat ini.")
+                            context.showTopNotif("$badge: ${prod.name} tidak dapat dipesan saat ini.")
                         } else {
                             val mode = hit.substringAfter(':')
                             detailSheetMode = if (mode == "buy") "buy" else "cart"
