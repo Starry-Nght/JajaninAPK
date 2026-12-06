@@ -392,7 +392,7 @@ internal fun JajaninView.drawCheckout(c: Canvas, w: Float, h: Float) {
 
     val summaryOffset = y + 128f
 
-    val subtotal = lines.sumOf { (p, qty) -> p.priceIdr * qty }
+    val subtotal = checkoutSubtotal(lines.map { (p, qty) -> p.priceIdr to qty })
     val totalY = summaryOffset
     kit.text(c, "Ringkasan", 22f, totalY, 15f, kit.ink, true)
     val scheduleText = if (activeMode == "pre_order") {
@@ -404,7 +404,7 @@ internal fun JajaninView.drawCheckout(c: Canvas, w: Float, h: Float) {
     summaryRow(c, "Subtotal", formatRupiah(subtotal), totalY + 54f)
     summaryRow(c, "Biaya layanan", formatRupiah(SERVICE_FEE), totalY + 80f)
     kit.line(c, 22f, totalY + 98f, 368f, totalY + 98f)
-    summaryRow(c, "Total", formatRupiah(subtotal + SERVICE_FEE), totalY + 126f, true)
+    summaryRow(c, "Total", formatRupiah(checkoutTotal(subtotal)), totalY + 126f, true)
     val noteLine = if (activeMode == "pre_order") {
         "Pesanan belum lunas dapat dibatalkan; setelah dibayar lunas tidak dapat dibatalkan."
     } else {
