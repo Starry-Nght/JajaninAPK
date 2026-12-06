@@ -317,9 +317,9 @@ internal object StoreProfileComponents {
                     view.bounds.putVisible("cartMinus:${product.id}", minusHit, topLimit = topLimit, bottomLimit = bottomLimit)
                     view.bounds.putVisible("cartPlus:${product.id}", plusHit, topLimit = topLimit, bottomLimit = bottomLimit)
                 } else {
-                    val addBtn = RectF(card.right - 74f, cardTop + photoH + 44f, card.right - 8f, cardTop + tileH - 7f)
-                    kit.rounded(c, addBtn, kit.solidBlue, 6f)
-                    kit.centerText(c, "+ Tambah", addBtn, 10f, Color.WHITE, true)
+                    val addBtn = RectF(card.right - 82f, cardTop + photoH + 44f, card.right - 8f, cardTop + tileH - 7f)
+                    kit.rounded(c, addBtn, kit.solidBlue, 7f)
+                    kit.centerText(c, "+ Tambah", addBtn, 11f, Color.WHITE, true)
                     view.bounds.putVisible("add:${product.id}", addBtn, topLimit = topLimit, bottomLimit = bottomLimit)
                 }
             } else {
