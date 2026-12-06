@@ -112,7 +112,7 @@ internal fun JajaninView.drawChatList(c: Canvas, w: Float, h: Float) {
         val chipRect = RectF(chipX, y, chipX + chipW, y + 34f)
         val isSel = activeFilter == filter
         if (visible(chipRect.top, chipRect.bottom)) {
-            val selBg = if (kit.isDark) kit.blue else kit.ink
+            val selBg = if (kit.isDark) kit.solidBlue else kit.ink
             kit.rounded(
                 c,
                 chipRect,

@@ -27,7 +27,7 @@ internal object SellerTokens {
     const val RADIUS_CONTROL = 7f
     const val RADIUS_PILL = 5f
 
-    const val T_EYEBROW = 10f
+    const val T_EYEBROW = 11f
     const val T_LABEL = 10.5f
     const val T_BODY = 13f
     const val T_TITLE = 14.5f
@@ -42,7 +42,7 @@ internal fun JajaninView.sellerSection(
     trailingColor: Int = kit.muted,
     trailingArrow: Boolean = false,
 ) {
-    kit.text(c, title.uppercase(), SellerTokens.PAD, baseline, SellerTokens.T_EYEBROW, kit.muted, true)
+    kit.text(c, title, SellerTokens.PAD, baseline, SellerTokens.T_EYEBROW, kit.muted, true)
     if (!trailing.isNullOrBlank()) {
         if (trailingArrow) {
             drawTrailingActionWithArrow(c, trailing, SellerTokens.RIGHT, baseline, SellerTokens.T_EYEBROW, trailingColor)

@@ -59,7 +59,7 @@ internal fun JajaninView.drawHome(c: Canvas, w: Float, h: Float) {
         if (isVisible(stripRect.top, stripRect.bottom)) {
             kit.rounded(c, stripRect, kit.tint, 8f)
             kit.rect(c, 20f, y + 8f, 23.5f, y + 40f, kit.blue)
-            val (stLabel, _) = statusLabel(activeOrder.status)
+            val (stLabel, _) = statusLabel(activeOrder.status, kit.isDark)
             kit.text(c, "#${activeOrder.pickupCode}", 32f, y + 21f, 13f, kit.blue, true)
             kit.textEllipsized(
                 c,

@@ -115,7 +115,7 @@ internal fun JajaninView.drawDeveloper(c: Canvas, w: Float, h: Float) {
         val fabTop = h - GLASS_TOP_OFFSET - fabH - 12f
         val fab = RectF(w - fabW - 20f, fabTop, w - 20f, fabTop + fabH)
 
-        val fabBg = if (devTab == "Warn") kit.danger else kit.blue
+        val fabBg = if (devTab == "Warn") kit.danger else kit.solidBlue
         kit.rounded(c, fab, fabBg, 8f)
         drawIcon(c, "plus", fab.left + 18f, fab.centerY(), 13f, Color.WHITE)
         val fabText = if (devTab == "Warn") "Peringatan" else "Pengumuman"

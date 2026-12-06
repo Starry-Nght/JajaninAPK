@@ -32,7 +32,7 @@ internal fun JajaninView.drawProductForm(c: Canvas, w: Float, h: Float) {
     var y = SellerTokens.CONTENT_TOP + off
 
     // --- 1. Informasi produk ---
-    sellerSection(c, "Informasi Produk", y + 12f)
+    sellerSection(c, "Informasi produk", y + 12f)
     y += 24f
     y = sellerFormField(
         c, "Nama produk", productName, "cth. Nasi goreng", "pfName", y,
@@ -47,24 +47,24 @@ internal fun JajaninView.drawProductForm(c: Canvas, w: Float, h: Float) {
 
     // --- 1c. Ambil di Kelas / Ruangan (Lokasi Pengambilan — Wajib) ---
     y += 8f
-    sellerSection(c, "Ambil di Kelas / Ruangan", y + 12f, trailing = "Tampil di pesanan pembeli", trailingColor = kit.blue)
+    sellerSection(c, "Ambil di kelas / ruangan", y + 12f, trailing = "Tampil di pesanan pembeli", trailingColor = kit.blue)
     y += 24f
     y = roomPickupSection(c, y, h - 72f)
 
     // --- 2. Jadwal Pemesanan & Sesi Pengambilan (Pre-Order / Hari Ini) ---
     y += 8f
-    sellerSection(c, "Jadwal & Sesi Pengambilan", y + 12f, trailing = "Atur Hari Ini / Pre-Order", trailingColor = kit.blue)
+    sellerSection(c, "Jadwal & sesi pengambilan", y + 12f, trailing = "Atur Hari Ini / Pre-Order", trailingColor = kit.blue)
     y += 24f
     y = scheduleAndSessionPicker(c, y, h - 72f)
 
     // --- 3. Harga & stok ---
     y += 8f
-    sellerSection(c, "Harga & Stok", y + 12f)
+    sellerSection(c, "Harga & stok", y + 12f)
     y += 24f
     y = priceAndStock(c, y)
 
     // --- 4. Foto produk ---
-    sellerSection(c, "Foto Produk", y + 12f)
+    sellerSection(c, "Foto produk", y + 12f)
     y += 24f
     y = photoPicker(c, y)
     if (productImageUploading) postInvalidateDelayed(60)

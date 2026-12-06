@@ -122,7 +122,7 @@ internal fun JajaninView.drawReady(c: Canvas, w: Float, h: Float) {
     kit.rounded(c, ticketRect, kit.card, 8f, kit.border)
 
     kit.text(c, "Kode pengambilan", 34f, ticketTop + 24f, 11f, kit.muted, true)
-    val (stLabel, stColor) = statusLabel(status)
+    val (stLabel, stColor) = statusLabel(status, kit.isDark)
     val stBg = when (stColor) {
         kit.success -> kit.successSoft
         kit.danger -> kit.dangerBorder
@@ -199,7 +199,7 @@ internal fun JajaninView.drawReady(c: Canvas, w: Float, h: Float) {
     kit.rounded(c, roomCard, kit.card, 8f, kit.border)
     kit.rect(c, 20f, y + 8f, 23.5f, y + roomCardH - 8f, kit.blue)
 
-    kit.text(c, "WARUNG & LOKASI AMBIL", 34f, y + 20f, 9.5f, kit.muted, true)
+    kit.text(c, "Warung & lokasi ambil", 34f, y + 20f, 11f, kit.muted, true)
     val schedLabel = matchedOrder?.pickupScheduleLabel?.takeIf { it.isNotBlank() }
     if (schedLabel != null) {
         val isPo = matchedOrder.isPreOrder
@@ -264,7 +264,7 @@ internal fun JajaninView.drawReady(c: Canvas, w: Float, h: Float) {
     y += roomCardH + 12f
 
     // 3. Payment Info Row
-    val (payLabel, payColor) = paymentLabel(payStatus)
+    val (payLabel, payColor) = paymentLabel(payStatus, kit.isDark)
     val methodLabel = if (method == "cash") "Tunai (Bayar saat ambil)" else "Midtrans (QRIS Dinamis)"
     val activeOrder = !isTerminalStatus(status)
     val needsPayment = matchedOrder?.let { com.jajanin.app.data.repository.buyerCanPayOrder(it) } ?: false
@@ -469,7 +469,7 @@ internal fun JajaninView.drawOrders(c: Canvas, w: Float, h: Float) {
 
             if (activeList.isNotEmpty()) {
                 if (visible(y, y + 20f)) {
-                    kit.text(c, "PESANAN AKTIF (${activeList.size})", 20f, y + 13f, 10.5f, kit.muted, true)
+                    kit.text(c, "Pesanan aktif (${activeList.size})", 20f, y + 13f, 11f, kit.muted, true)
                 }
                 y += 22f
                 activeList.forEach { order ->
@@ -481,7 +481,7 @@ internal fun JajaninView.drawOrders(c: Canvas, w: Float, h: Float) {
 
             if (historyList.isNotEmpty()) {
                 if (visible(y, y + 20f)) {
-                    kit.text(c, "RIWAYAT PESANAN (${historyList.size})", 20f, y + 13f, 10.5f, kit.muted, true)
+                    kit.text(c, "Riwayat pesanan (${historyList.size})", 20f, y + 13f, 11f, kit.muted, true)
                 }
                 y += 22f
                 historyList.forEach { order ->
@@ -550,7 +550,7 @@ private fun JajaninView.drawBuyerOrderItem(
 
         kit.text(c, order.timeLabel, 92f, top + 27f, 11f, kit.muted)
 
-        val (stLabel, stColor) = statusLabel(order.status)
+        val (stLabel, stColor) = statusLabel(order.status, kit.isDark)
         val stBg = when (stColor) {
             kit.success -> kit.successSoft
             kit.danger -> kit.dangerBorder
@@ -602,7 +602,7 @@ private fun JajaninView.drawBuyerOrderItem(
         }
 
         // Row 5: Payment method & status + Detail chevron
-        val (payLabel, payColor) = paymentLabel(order.paymentStatus)
+        val (payLabel, payColor) = paymentLabel(order.paymentStatus, kit.isDark)
         val methodName = if (order.paymentMethod == "cash") "Tunai" else "Midtrans"
         val cancelInfo = order.cancelReason.takeIf {
             it.isNotBlank() && order.status.equals(STATUS_CANCELLED, ignoreCase = true)
@@ -630,7 +630,7 @@ private fun JajaninView.drawBuyerOrderItem(
         kit.rounded(
             c,
             chatPill,
-            if (unreadOrder > 0) kit.blue else kit.tint,
+            if (unreadOrder > 0) kit.solidBlue else kit.tint,
             5f,
             if (unreadOrder > 0) null else kit.blue,
         )

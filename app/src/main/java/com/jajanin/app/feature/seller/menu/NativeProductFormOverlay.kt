@@ -262,7 +262,7 @@ internal class NativeProductFormOverlay(
         }
 
         // 1. INFORMASI PRODUK
-        secInfoHeader = makeSectionHeader("INFORMASI PRODUK")
+        secInfoHeader = makeSectionHeader("Informasi produk")
         contentCol.addView(secInfoHeader)
 
         nameLabel = makeFieldLabel("Nama produk")
@@ -387,7 +387,7 @@ internal class NativeProductFormOverlay(
                 topMargin = dp(22)
             }
         }
-        secRoomTitle = makeSectionHeader("AMBIL DI KELAS / RUANGAN", topMarginDp = 0)
+        secRoomTitle = makeSectionHeader("Ambil di kelas / ruangan", topMarginDp = 0)
         secRoomTrailing = TextView(activity).apply {
             text = "Tampil di pesanan pembeli"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
@@ -429,7 +429,7 @@ internal class NativeProductFormOverlay(
                 topMargin = dp(22)
             }
         }
-        secSchedTitle = makeSectionHeader("JADWAL & SESI PENGAMBILAN", topMarginDp = 0)
+        secSchedTitle = makeSectionHeader("Jadwal & sesi pengambilan", topMarginDp = 0)
         secSchedTrailing = TextView(activity).apply {
             text = "Hari Ini / Pre-Order"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
@@ -612,7 +612,7 @@ internal class NativeProductFormOverlay(
         contentCol.addView(sessRow)
 
         // 5. HARGA & STOK (side-by-side real numeric EditTexts)
-        secPriceTitle = makeSectionHeader("HARGA & STOK", topMarginDp = 22)
+        secPriceTitle = makeSectionHeader("Harga & stok", topMarginDp = 22)
         contentCol.addView(secPriceTitle)
 
         val priceStockRow = LinearLayout(activity).apply {
@@ -691,7 +691,7 @@ internal class NativeProductFormOverlay(
                 topMargin = dp(20)
             }
         }
-        secPhotoTitle = makeSectionHeader("FOTO PRODUK", topMarginDp = 0)
+        secPhotoTitle = makeSectionHeader("Foto produk", topMarginDp = 0)
         photoCountTv = TextView(activity).apply {
             text = "0/$MAX_PRODUCT_IMAGES foto"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
@@ -742,7 +742,7 @@ internal class NativeProductFormOverlay(
         contentCol.addView(photoCard)
 
         // 7. VISIBILITAS
-        secVisTitle = makeSectionHeader("VISIBILITAS", topMarginDp = 20)
+        secVisTitle = makeSectionHeader("Visibilitas", topMarginDp = 20)
         contentCol.addView(secVisTitle)
 
         visCard = LinearLayout(activity).apply {

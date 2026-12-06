@@ -12,21 +12,21 @@ import com.jajanin.app.core.constants.STATUS_PREPARING
 import com.jajanin.app.core.constants.STATUS_PROCESSING_LEGACY
 import com.jajanin.app.core.constants.STATUS_READY
 
-internal fun paymentLabel(status: String): Pair<String, Int> = when (status.lowercase()) {
+internal fun paymentLabel(status: String, dark: Boolean = false): Pair<String, Int> = when (status.lowercase()) {
     "paid" -> "Lunas" to Color.rgb(31, 158, 95)
     "waiting_verification" -> "Verifikasi bukti" to Color.rgb(183, 116, 0)
     "rejected" -> "Bukti ditolak" to Color.rgb(206, 60, 60)
-    else -> "Belum bayar" to Color.rgb(98, 106, 122)
+    else -> "Belum bayar" to UiPaletteTokens.mutedColor(dark)
 }
 
-internal fun statusLabel(status: String): Pair<String, Int> = when (status.lowercase()) {
+internal fun statusLabel(status: String, dark: Boolean = false): Pair<String, Int> = when (status.lowercase()) {
     STATUS_PENDING -> "Menunggu" to Color.rgb(183, 116, 0)
     STATUS_CONFIRMED -> "Dikonfirmasi" to Color.rgb(0, 99, 214)
     STATUS_PREPARING, STATUS_PROCESSING_LEGACY -> "Disiapkan" to Color.rgb(0, 99, 214)
     STATUS_READY -> "Siap diambil" to Color.rgb(31, 158, 95)
     STATUS_COMPLETED -> "Selesai" to Color.rgb(31, 158, 95)
     STATUS_CANCELLED -> "Dibatalkan" to Color.rgb(206, 60, 60)
-    else -> status to Color.rgb(98, 106, 122)
+    else -> status to UiPaletteTokens.mutedColor(dark)
 }
 
 internal fun statusNextAction(status: String): Pair<String, String>? = when (status.lowercase()) {

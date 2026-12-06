@@ -46,7 +46,7 @@ internal fun JajaninView.drawSellerNotif(c: Canvas, w: Float, h: Float) {
 
     if (visible(y, y + 20f)) {
         sellerSection(
-            c, "Perlu Tindakan", y + 12f,
+            c, "Perlu tindakan", y + 12f,
             trailing = if (actionable.isEmpty()) "Semua beres" else "${actionable.size} pesanan",
             trailingColor = if (actionable.isEmpty()) kit.success else kit.danger,
         )
@@ -70,7 +70,7 @@ internal fun JajaninView.drawSellerNotif(c: Canvas, w: Float, h: Float) {
         actionable.forEachIndexed { index, order ->
             val top = y + index * rowH
             if (visible(top, top + rowH)) {
-                val (label, _) = statusLabel(order.status)
+                val (label, _) = statusLabel(order.status, kit.isDark)
                 sellerDot(c, 34f, top + 23f, statusColor(order.status), 3.5f)
                 kit.textEllipsized(
                     c, "${order.buyerName} · ${order.timeLabel}",
@@ -98,7 +98,7 @@ internal fun JajaninView.drawSellerNotif(c: Canvas, w: Float, h: Float) {
     val invites = myInvites.filter { it.status == "pending" }
     if (invites.isNotEmpty()) {
         if (visible(y, y + 20f)) {
-            sellerSection(c, "Undangan Toko", y + 12f)
+            sellerSection(c, "Undangan toko", y + 12f)
         }
         y += 20f
         val rowH = 56f
@@ -125,7 +125,7 @@ internal fun JajaninView.drawSellerNotif(c: Canvas, w: Float, h: Float) {
     }
 
     if (visible(y, y + 20f)) {
-        sellerSection(c, "Peringatan & Pengumuman", y + 12f)
+        sellerSection(c, "Peringatan & pengumuman", y + 12f)
     }
     y += 20f
 

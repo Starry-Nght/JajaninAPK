@@ -252,8 +252,8 @@ internal fun JajaninView.drawCheckout(c: Canvas, w: Float, h: Float) {
     if (poSelected) {
         val dateCard = RectF(18f, y + 4f, 372f, y + 74f)
         kit.rounded(c, dateCard, kit.warnBox, 12f, poAccent)
-        val headerLabel = if (sellerPoDates.isNotEmpty()) "TANGGAL PO DARI PENJUAL (SEN–JUM)" else "TANGGAL PENGAMBILAN PO (SEN–JUM)"
-        kit.text(c, headerLabel, 32f, y + 21f, 9f, poAccent, true)
+        val headerLabel = if (sellerPoDates.isNotEmpty()) "Tanggal PO dari penjual (Sen–Jum)" else "Tanggal pengambilan PO (Sen–Jum)"
+        kit.text(c, headerLabel, 32f, y + 22f, 11f, poAccent, true)
         val fullLabel = formatCalendarFullIdDate(chosenPoDate)
         val dateDisplay = if (chosenPoDate == tomorrowIso) "$fullLabel (Besok)" else fullLabel
         kit.textEllipsized(c, dateDisplay, 32f, y + 41f, 232f, 12.5f, kit.ink, true)
@@ -1063,7 +1063,7 @@ internal fun JajaninView.drawProductDetail(c: Canvas, w: Float, h: Float) {
     }
 
     val buyRect = RectF(194f, barTop, w, h)
-    kit.rect(c, buyRect.left, buyRect.top, buyRect.right, buyRect.bottom, if (available) kit.blue else kit.muted)
+    kit.rect(c, buyRect.left, buyRect.top, buyRect.right, buyRect.bottom, if (available) kit.solidBlue else kit.muted)
     if (available) {
         press(c, "detailOpenSheet:buy", buyRect, 0f)
         kit.centerText(c, "Beli Sekarang", RectF(buyRect.left, barTop + 11f, buyRect.right, barTop + 33f), 13.5f, Color.WHITE, true)

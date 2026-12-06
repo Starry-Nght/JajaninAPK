@@ -82,7 +82,7 @@ internal fun JajaninView.drawStoreSearch(c: Canvas, w: Float, h: Float) {
                 kit.rounded(
                     c,
                     chip,
-                    if (active) kit.blue else kit.card,
+                    if (active) kit.solidBlue else kit.card,
                     15f,
                     if (active) null else kit.border,
                 )
@@ -141,7 +141,7 @@ internal fun JajaninView.drawStoreSearch(c: Canvas, w: Float, h: Float) {
             kit.centerText(c, "Gagal memuat daftar warung", RectF(32f, y + 64f, 358f, y + 86f), 13.5f, kit.danger, true)
             kit.centerText(c, (storeSearchError ?: "").take(56), RectF(32f, y + 84f, 358f, y + 104f), 11f, kit.muted)
             val retryBtn = RectF(130f, y + 104f, 260f, y + 134f)
-            kit.rounded(c, retryBtn, kit.blue, 8f)
+            kit.rounded(c, retryBtn, kit.solidBlue, 8f)
             kit.centerText(c, "Coba Lagi", retryBtn, 12f, Color.WHITE, true)
             bounds.putVisible("storeSearchRetry", retryBtn, topLimit = HEADER_TOP_LIMIT, bottomLimit = bottomLimit)
             y += 164f

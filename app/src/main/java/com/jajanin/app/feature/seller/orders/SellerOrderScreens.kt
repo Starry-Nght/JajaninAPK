@@ -77,7 +77,7 @@ internal fun JajaninView.drawAdminDetail(c: Canvas, w: Float, h: Float) {
             kit.text(c, "Kode ambil", 20f, y + 12f, 11f, kit.muted, true)
             kit.text(c, "#${order.pickupCode}", 20f, y + 46f, 32f, kit.blue, true)
 
-            val (label, _) = statusLabel(order.status)
+            val (label, _) = statusLabel(order.status, kit.isDark)
             sellerPill(
                 c, label, 370f, y + 28f,
                 statusSoft(order.status), statusColor(order.status),
@@ -110,7 +110,7 @@ internal fun JajaninView.drawAdminDetail(c: Canvas, w: Float, h: Float) {
             kit.rounded(
                 c,
                 chatBtn,
-                if (unreadForOrder > 0) kit.blue else kit.tint,
+                if (unreadForOrder > 0) kit.solidBlue else kit.tint,
                 6f,
                 if (unreadForOrder > 0) null else kit.blue,
             )
@@ -144,7 +144,7 @@ internal fun JajaninView.drawAdminDetail(c: Canvas, w: Float, h: Float) {
                 true,
             )
             if (roomNote != null) {
-                kit.text(c, "KELAS / RUANGAN", 32f, y + 42f, 9.5f, kit.muted, true)
+                kit.text(c, "Kelas / ruangan", 32f, y + 42f, 11f, kit.muted, true)
                 kit.textRight(c, roomNote, 358f, y + 42.5f, 200f, 11.5f, kit.ink, true)
             }
             y += schedH + 10f
@@ -300,7 +300,7 @@ internal fun JajaninView.drawAdminDetail(c: Canvas, w: Float, h: Float) {
             val receiptBottom = receiptTop + 34f + itemsH + 52f
             sellerSurface(c, RectF(SellerTokens.PAD, receiptTop, SellerTokens.RIGHT, receiptBottom))
 
-            kit.text(c, "RINCIAN PESANAN (${order.itemCount} ITEM)", 34f, receiptTop + 23f, 10f, kit.muted, true)
+            kit.text(c, "Rincian pesanan (${order.itemCount} item)", 34f, receiptTop + 23f, 11f, kit.muted, true)
 
             var iy = receiptTop + 34f
             if (receiptLayouts.isEmpty()) {

@@ -67,7 +67,7 @@ internal fun JajaninView.drawProfile(c: Canvas, w: Float, h: Float) {
         }
         // Subtle circular edit icon badge on bottom-right of avatar
         val editDot = RectF(61f, y + 47f, 81f, y + 67f)
-        kit.rounded(c, editDot, kit.blue, 10f, kit.bg)
+        kit.rounded(c, editDot, kit.solidBlue, 10f, kit.bg)
         drawIcon(c, "edit", editDot.centerX(), editDot.centerY(), 10f, Color.WHITE)
 
         val isDevUser = StoreVerifiedBadge.isDevIdentity(
