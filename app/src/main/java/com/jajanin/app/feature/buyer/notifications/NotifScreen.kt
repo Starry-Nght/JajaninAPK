@@ -112,7 +112,7 @@ internal fun JajaninView.drawNotif(c: Canvas, w: Float, h: Float) {
         }
     }
 
-    kit.text(c, "LAINNYA", 20f, y + 14f, 11f, kit.muted, true)
+    kit.text(c, "Lainnya", 20f, y + 14f, 11f, kit.muted, true)
     y += 28f
     val warnRows = myWarnings.sortedByDescending { it.createdAt }.take(20)
     if (warnRows.isEmpty() && myAnnouncements.isEmpty()) {

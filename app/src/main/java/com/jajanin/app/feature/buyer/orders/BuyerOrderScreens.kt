@@ -121,7 +121,7 @@ internal fun JajaninView.drawReady(c: Canvas, w: Float, h: Float) {
     val ticketRect = RectF(20f, ticketTop, 370f, ticketBottom)
     kit.rounded(c, ticketRect, kit.card, 8f, kit.border)
 
-    kit.text(c, "KODE PENGAMBILAN", 34f, ticketTop + 24f, 10f, kit.muted, true)
+    kit.text(c, "Kode pengambilan", 34f, ticketTop + 24f, 11f, kit.muted, true)
     val (stLabel, stColor) = statusLabel(status)
     val stBg = when (stColor) {
         kit.success -> kit.successSoft
@@ -152,7 +152,7 @@ internal fun JajaninView.drawReady(c: Canvas, w: Float, h: Float) {
     dashedPaint.color = kit.divider
     c.drawLine(28f, dashY, 362f, dashY, dashedPaint)
 
-    kit.text(c, "RINCIAN ITEM", 34f, dashY + 20f, 10f, kit.muted, true)
+    kit.text(c, "Rincian item", 34f, dashY + 20f, 11f, kit.muted, true)
     kit.textRight(c, timeText, 356f, dashY + 20f, 90f, 10f, kit.muted)
 
     var itemY = dashY + 30f

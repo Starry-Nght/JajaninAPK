@@ -178,7 +178,7 @@ internal object StoreProfileComponents {
             val infoRect = RectF(20f, y, 370f, y + infoH)
             kit.rounded(c, infoRect, kit.card, 10f, kit.border)
 
-            kit.text(c, "INFORMASI WARUNG", 32f, y + 20f, 9.5f, kit.muted, true)
+            kit.text(c, "Informasi warung", 32f, y + 20f, 11f, kit.muted, true)
             var iy = y + 36f
             if (bioText.isNotBlank()) {
                 kit.textWrapped(c, bioText, 32f, iy, 326f, 12f, kit.ink, maxLines = 2, lineHeight = 17f)

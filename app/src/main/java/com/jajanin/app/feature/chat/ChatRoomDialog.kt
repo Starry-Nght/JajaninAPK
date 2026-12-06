@@ -544,8 +544,8 @@ internal class ChatRoomDialog(
             setPadding(0, 0, 0, dp(6))
         }
         val headerTitle = TextView(activity).apply {
-            text = "PESAN CEPAT PENJUAL · KETUK LANGSUNG KIRIM"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
+            text = "Pesan cepat penjual · ketuk langsung kirim"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
             setTextColor(kit.blue)
             typeface = Typeface.DEFAULT_BOLD
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)

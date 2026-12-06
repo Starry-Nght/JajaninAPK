@@ -159,7 +159,7 @@ internal fun JajaninView.drawAdminDashboard(c: Canvas, w: Float, h: Float) {
 
     // 1. Open Editorial Revenue & Queue Capacity Section (No heavy outer box)
     if (visible(y, y + 76f)) {
-        kit.text(c, "OMZET HARI INI", 20f, y + 12f, 10f, kit.muted, true)
+        kit.text(c, "Omzet hari ini", 20f, y + 12f, 11f, kit.muted, true)
         kit.textFitted(c, formatRupiahLong(revenue), 20f, y + 44f, 220f, 28f, 18f, kit.ink, true)
         kit.text(c, "$completed selesai  ·  $nonCancelledCount total pesanan", 20f, y + 64f, 11f, kit.muted)
 
@@ -169,7 +169,7 @@ internal fun JajaninView.drawAdminDashboard(c: Canvas, w: Float, h: Float) {
         val poActive = activeOrders.count { it.isPreOrder && (it.pickupDate.isBlank() || it.pickupDate > todayStr) }
         val todayActive = (activeOrders.size - poActive).coerceAtLeast(0)
         kit.line(c, 246f, y + 4f, 246f, y + 66f, kit.divider)
-        kit.text(c, "PESANAN AKTIF", 260f, y + 12f, 9.5f, kit.muted, true)
+        kit.text(c, "Pesanan aktif", 260f, y + 12f, 11f, kit.muted, true)
         kit.text(c, "$active", 260f, y + 42f, 24f, kit.blue, true)
         val activeW = kit.measure("$active", 24f, true)
         kit.text(c, "aktif", 260f + activeW + 5f, y + 40f, 11f, kit.muted, true)

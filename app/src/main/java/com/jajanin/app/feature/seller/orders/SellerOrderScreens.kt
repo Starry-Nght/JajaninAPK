@@ -74,7 +74,7 @@ internal fun JajaninView.drawAdminDetail(c: Canvas, w: Float, h: Float) {
             }
 
             // 1. Open Editorial Buyer & Pickup Code Header (No heavy box)
-            kit.text(c, "KODE AMBIL", 20f, y + 12f, 10f, kit.muted, true)
+            kit.text(c, "Kode ambil", 20f, y + 12f, 11f, kit.muted, true)
             kit.text(c, "#${order.pickupCode}", 20f, y + 46f, 32f, kit.blue, true)
 
             val (label, _) = statusLabel(order.status)
@@ -132,7 +132,7 @@ internal fun JajaninView.drawAdminDetail(c: Canvas, w: Float, h: Float) {
                 7f,
                 if (isPo) Color.rgb(183, 116, 0) else kit.border,
             )
-            kit.text(c, "JADWAL AMBIL", 32f, y + 22f, 9.5f, kit.muted, true)
+            kit.text(c, "Jadwal ambil", 32f, y + 22f, 11f, kit.muted, true)
             kit.textRight(
                 c,
                 order.pickupScheduleLabel,

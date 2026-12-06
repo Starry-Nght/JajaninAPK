@@ -526,7 +526,7 @@ internal fun JajaninView.drawPayment(c: Canvas, w: Float, h: Float) {
     val snapCardH = if (isSandbox) 216f else 170f
     val snapCard = RectF(20f, y, 370f, y + snapCardH)
     kit.rounded(c, snapCard, kit.card, 14f, kit.border)
-    kit.text(c, "PEMBAYARAN MIDTRANS", 34f, y + 24f, 11f, kit.blue, true)
+    kit.text(c, "Pembayaran Midtrans", 34f, y + 24f, 11f, kit.blue, true)
     when {
         qrisLoading -> {
             kit.text(c, "Membuka jendela pembayaran Midtrans...", 34f, y + 56f, 13f, kit.ink, true)
