@@ -145,25 +145,29 @@ class ProductModelTest {
         assertNull(base.buyerUnavailableBadge(storeOpen = true))
         assertEquals("PO", base.sellerStatusLabel(null))
 
-        val zeroInv = ProductInventoryInfo(
+        val sameDayBase = base.copy(orderSchedule = "same_day", poDailyQuota = null)
+        val zeroSameDayInv = ProductInventoryInfo(
             menuItemId = "p-inv",
-            totalStock = 20,
+            totalStock = 10,
             availableStock = 0,
             reservedStock = 0,
-            soldStock = 20,
-            poQuota = 20,
-            poRemaining = 0,
+            soldStock = 10,
             inventoryStatus = "HABIS",
         )
-        assertEquals("HABIS", base.buyerUnavailableBadge(zeroInv, storeOpen = true))
-        assertEquals("HABIS", base.sellerStatusLabel(zeroInv))
+        assertEquals("HABIS", sameDayBase.buyerUnavailableBadge(zeroSameDayInv, storeOpen = true))
+        assertEquals("HABIS", sameDayBase.sellerStatusLabel(zeroSameDayInv))
+
+        val bothBase = base.copy(orderSchedule = "both", dailyStockCapacity = 10)
+        val bothTodayOutPoOpenInv = zeroSameDayInv.copy(poQuota = 20, poRemaining = 5, inventoryStatus = "PO")
+        assertNull(bothBase.buyerUnavailableBadge(bothTodayOutPoOpenInv, storeOpen = true))
+        assertEquals("PO Saja", bothBase.sellerStatusLabel(bothTodayOutPoOpenInv))
 
         val poQuotaOutInv = ProductInventoryInfo(
             menuItemId = "p-inv",
-            totalStock = 30,
-            availableStock = 10,
+            totalStock = 0,
+            availableStock = 0,
             reservedStock = 0,
-            soldStock = 20,
+            soldStock = 0,
             poQuota = 20,
             poRemaining = 0,
             inventoryStatus = "KUOTA_PO_HABIS",

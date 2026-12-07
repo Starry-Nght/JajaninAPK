@@ -52,6 +52,7 @@ internal data class ProductRow(
     @SerialName("image_urls") val imageUrls: List<String> = emptyList(),
     @SerialName("is_available") val available: Boolean = true,
     @SerialName("stock") val stock: Int? = null,
+    @SerialName("daily_stock_capacity") val dailyStockCapacity: Int? = null,
     @SerialName("stall_id") val stallId: String,
     @SerialName("ingredients") val ingredients: String = "",
     @SerialName("order_schedule") val orderSchedule: String = "both",
@@ -159,16 +160,41 @@ internal data class ProductRow(
             .filter { it.isNotEmpty() }
             .ifEmpty { DEFAULT_PICKUP_SESSIONS }
 
-    fun effectiveAvailableStock(inv: ProductInventoryInfo? = null): Int? =
-        inv?.availableStock ?: stock
+    /** Kapasitas Stok Harian default yang reset tiap pagi WIB (null untuk produk PO Saja). */
+    val effectiveDailyCapacity: Int?
+        get() = if (orderSchedule == "next_day") null else (dailyStockCapacity ?: stock)
 
+    /** Kuota PO efektif per tanggal kalender (pakai poDailyQuota atau ikuti kapasitas harian pada mode both). */
+    val effectivePoQuota: Int?
+        get() = if (!allowsNextDay) null else (poDailyQuota ?: effectiveDailyCapacity)
+
+    /** Memastikan produk punya konfigurasi kapasitas valid sebelum diaktifkan/dijual seller. */
+    fun hasValidSellerCapacity(): Boolean = when (orderSchedule) {
+        "next_day" -> (poDailyQuota ?: 0) in 1..100
+        else -> (effectiveDailyCapacity ?: 0) in 1..100
+    }
+
+    /** Sisa Stok Harian (Ready Stock) hari ini. Mengembalikan null untuk produk khusus PO (`next_day`). */
+    fun effectiveAvailableStock(inv: ProductInventoryInfo? = null): Int? =
+        if (orderSchedule == "next_day") null else (inv?.availableStock ?: stock ?: dailyStockCapacity)
+
+    /** True jika Stok Harian hari ini sedang habis (0) atau menu nonaktif; false untuk menu khusus PO. */
+    fun isTodaySoldOut(inv: ProductInventoryInfo? = null): Boolean {
+        if (!available) return true
+        if (orderSchedule == "next_day") return false
+        if (inv != null && inv.inventoryStatus.equals("HABIS", ignoreCase = true)) return true
+        val avail = effectiveAvailableStock(inv)
+        return avail != null && avail <= 0
+    }
+
+    /** True hanya jika seluruh mode jual produk tidak bisa dipesan (hari ini habis DAN kuota PO habis). */
     fun isSoldOut(inv: ProductInventoryInfo? = null): Boolean {
         if (!available) return true
-        if (inv != null) {
-            if (inv.inventoryStatus.equals("HABIS", ignoreCase = true)) return true
-            if (stock != null && inv.availableStock <= 0) return true
+        return when (orderSchedule) {
+            "same_day" -> isTodaySoldOut(inv)
+            "next_day" -> isPoQuotaExhausted(inv)
+            else -> isTodaySoldOut(inv) && isPoQuotaExhausted(inv)
         }
-        return stock != null && stock <= 0
     }
 
     fun isPoQuotaExhausted(inv: ProductInventoryInfo? = null): Boolean {
@@ -179,35 +205,47 @@ internal data class ProductRow(
     }
 
     fun isPurchasable(inv: ProductInventoryInfo? = null, storeOpen: Boolean = true): Boolean {
-        if (!storeOpen || isSoldOut(inv)) return false
-        if (orderSchedule == "next_day" && isPoQuotaExhausted(inv)) return false
-        return true
+        if (!storeOpen || !available) return false
+        return when (orderSchedule) {
+            "same_day" -> !isTodaySoldOut(inv)
+            "next_day" -> !isPoQuotaExhausted(inv)
+            else -> !isTodaySoldOut(inv) || !isPoQuotaExhausted(inv)
+        }
     }
 
     /** Badge otomatis pembeli: TUTUP / HABIS / KUOTA PO HABIS, atau null bila masih bisa dibeli. */
     fun buyerUnavailableBadge(inv: ProductInventoryInfo? = null, storeOpen: Boolean = true): String? = when {
         !storeOpen -> "TUTUP"
-        isSoldOut(inv) -> "HABIS"
+        !available -> "HABIS"
+        orderSchedule == "same_day" && isTodaySoldOut(inv) -> "HABIS"
         orderSchedule == "next_day" && isPoQuotaExhausted(inv) -> "KUOTA PO HABIS"
+        orderSchedule == "both" && isTodaySoldOut(inv) && isPoQuotaExhausted(inv) -> "HABIS"
         else -> null
     }
 
-    /** Status ringkas produk untuk dashboard & etalase seller (Tersedia / PO / Habis / Kuota PO Habis / Nonaktif). */
+    /** Status ringkas produk untuk dashboard & etalase seller (Tersedia / PO / PO Saja / Habis / Kuota PO Habis / Nonaktif). */
     fun sellerStatusLabel(inv: ProductInventoryInfo? = null): String = when {
         !available || inv?.inventoryStatus.equals("NONAKTIF", ignoreCase = true) -> "Nonaktif"
-        isSoldOut(inv) -> "HABIS"
+        orderSchedule == "same_day" && isTodaySoldOut(inv) -> "HABIS"
         orderSchedule == "next_day" && isPoQuotaExhausted(inv) -> "KUOTA PO HABIS"
+        orderSchedule == "both" && isTodaySoldOut(inv) && isPoQuotaExhausted(inv) -> "HABIS"
+        orderSchedule == "both" && isTodaySoldOut(inv) -> "PO Saja"
         orderSchedule == "next_day" || inv?.inventoryStatus.equals("PO", ignoreCase = true) -> "PO"
         else -> "Tersedia"
     }
 
     fun effectiveMaxOrderQty(inv: ProductInventoryInfo? = null, orderMode: String = "same_day"): Int {
-        val stockCap = effectiveAvailableStock(inv)?.coerceIn(0, 99) ?: 99
-        if (orderMode.equals("pre_order", ignoreCase = true)) {
-            val poCap = inv?.poRemaining?.coerceIn(0, 99)
-            if (poCap != null) return minOf(stockCap, poCap)
+        return when {
+            orderMode.equals("pre_order", ignoreCase = true) ->
+                (inv?.poRemaining ?: effectivePoQuota ?: 99).coerceIn(0, 99)
+            orderMode.equals("same_day", ignoreCase = true) ->
+                (effectiveAvailableStock(inv) ?: 99).coerceIn(0, 99)
+            else -> {
+                val sd = if (allowsSameDay) (effectiveAvailableStock(inv) ?: 99).coerceIn(0, 99) else 0
+                val po = if (allowsNextDay) (inv?.poRemaining ?: effectivePoQuota ?: 99).coerceIn(0, 99) else 0
+                maxOf(sd, po)
+            }
         }
-        return stockCap
     }
 }
 

@@ -552,13 +552,15 @@ internal class NativeProductFormOverlay(
         }
         poQuotaLabel = makeFieldLabel("Kuota PO per tanggal (opsional)", topMarginDp = 0)
         poQuotaInput = makeInput(
-            hint = "Kosongkan = ikut stok produk (cth. 15)",
+            hint = "Kosongkan = ikut stok harian (cth. 15)",
             maxLen = 3,
             multiline = false,
             numeric = true,
             imeAction = EditorInfo.IME_ACTION_NEXT,
         ) { value ->
             activity.ui.productPoDailyQuota = value.filter(Char::isDigit)
+            clearError()
+            refreshPriceStockHints()
         }
         poQuotaCard.addView(poQuotaLabel)
         poQuotaCard.addView(poQuotaInput)
@@ -656,9 +658,9 @@ internal class NativeProductFormOverlay(
                 leftMargin = dp(5)
             }
         }
-        stockLabel = makeFieldLabel("Stok (Wajib 1–100)", topMarginDp = 0)
+        stockLabel = makeFieldLabel("Stok Harian (Wajib 1–100)", topMarginDp = 0)
         stockInput = makeInput(
-            hint = "1–100",
+            hint = "1–100 (reset/hari)",
             maxLen = 3,
             multiline = false,
             numeric = true,
@@ -1582,7 +1584,23 @@ internal class NativeProductFormOverlay(
 
             poQrisRow.background = rounded(cardColor, 10f, if (ui.productPoRequireQris) warnAccent else borderColor)
             poQrisSwitch.checked = ui.productPoRequireQris
+
+            val isPoOnly = ui.productOrderSchedule == "next_day"
+            poQuotaLabel.text = if (isPoOnly) {
+                "Kuota PO per tanggal (Wajib 1–100)"
+            } else {
+                "Kuota PO per tanggal (opsional)"
+            }
+            poQuotaInput.hint = if (isPoOnly) {
+                "Wajib 1–100 porsi per tanggal (cth. 15)"
+            } else {
+                "Kosongkan = ikut stok harian (cth. 15)"
+            }
+            val qVal = ui.productPoDailyQuota.filter(Char::isDigit).toIntOrNull()
+            val invalidPoQ = ui.productPoDailyQuota.isNotBlank() && (qVal == null || qVal !in 1..100)
+            styleEditText(poQuotaInput, poQuotaInput.hasFocus(), forceError = invalidPoQ)
         }
+        refreshPriceStockHints()
 
         // Pickup sessions
         sessRow.removeAllViews()
@@ -1626,20 +1644,42 @@ internal class NativeProductFormOverlay(
             priceHintTv.setTextColor(mutedColor)
         }
 
+        val isPoOnly = ui.productOrderSchedule == "next_day"
         val sVal = ui.productStock.filter(Char::isDigit).toIntOrNull()
-        val invalidStock = sVal != null && sVal !in 1..100
+        val inv = ui.productEditId?.let { ui.sellerInventory[it] }
+        val usedToday = if (inv != null && !isPoOnly) (inv.reservedStock + inv.soldStock) else 0
+        val invalidStock = if (isPoOnly) false else (sVal != null && sVal !in 1..100)
+        stockLabel.text = if (isPoOnly) "Stok Harian (Opsional · PO Saja)" else "Stok Harian (Wajib 1–100)"
+        stockInput.hint = if (isPoOnly) "Kosong / 0" else "1–100"
+        stockInput.isEnabled = !isPoOnly
+        stockInput.alpha = if (isPoOnly) 0.55f else 1f
         styleEditText(stockInput, stockInput.hasFocus(), forceError = invalidStock)
         when {
+            isPoOnly -> {
+                val qVal = ui.productPoDailyQuota.filter(Char::isDigit).toIntOrNull()
+                if (qVal != null && qVal in 1..100) {
+                    stockHintTv.text = "Pakai Kuota PO $qVal porsi/tgl"
+                    stockHintTv.setTextColor(successColor)
+                } else {
+                    stockHintTv.text = "Boleh kosong (pakai Kuota PO)"
+                    stockHintTv.setTextColor(mutedColor)
+                }
+            }
             invalidStock -> {
                 stockHintTv.text = "Harus antara 1–100 porsi"
                 stockHintTv.setTextColor(dangerColor)
             }
+            sVal != null && usedToday > 0 -> {
+                val remToday = (sVal - usedToday).coerceAtLeast(0)
+                stockHintTv.text = "Reset $sVal/hari · Hari ini terpakai $usedToday, sisa $remToday"
+                stockHintTv.setTextColor(successColor)
+            }
             sVal != null -> {
-                stockHintTv.text = "$sVal porsi tersedia"
+                stockHintTv.text = "$sVal porsi/hari (reset tiap pagi)"
                 stockHintTv.setTextColor(successColor)
             }
             else -> {
-                stockHintTv.text = "Wajib 1–100 porsi"
+                stockHintTv.text = "Wajib 1–100 porsi/hari"
                 stockHintTv.setTextColor(mutedColor)
             }
         }

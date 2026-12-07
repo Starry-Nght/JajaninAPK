@@ -419,7 +419,7 @@ internal fun JajaninView.drawCheckout(c: Canvas, w: Float, h: Float) {
 
     header(c, "Checkout")
 
-    // Evaluasi status ketersediaan stok & kuota PO aktual untuk seluruh isi keranjang
+    // Evaluasi status ketersediaan Dual-Bucket (Stok Harian vs Kuota PO per tanggal)
     val groupedQty = checkoutLines.groupBy { it.product.id }.mapValues { (_, items) -> items.sumOf { it.qty } }
     val activeSlot = if (activeMode == "pre_order") checkoutPoSlots[chosenPoDate] else null
     val checkoutBlockReason: String? = run {
@@ -427,17 +427,25 @@ internal fun JajaninView.drawCheckout(c: Canvas, w: Float, h: Float) {
             val prod = checkoutLines.first { it.product.id == pid }.product
             val inv = catalogInventory[pid]
             if (prod.isSoldOut(inv)) return@run "HABIS · ${prod.name}"
-            val avail = prod.effectiveAvailableStock(inv)
-            if (avail != null && reqQty > avail) return@run "Stok ${prod.name} tersisa $avail"
-            if (activeMode == "pre_order") {
+            if (activeMode == "same_day") {
+                val avail = prod.effectiveAvailableStock(inv)
+                if (prod.isTodaySoldOut(inv) || (avail != null && reqQty > avail)) {
+                    return@run if (prod.allowsNextDay && !prod.isPoQuotaExhausted(inv)) {
+                        "Stok hari ini ${if (avail != null && avail > 0) "sisa $avail" else "habis"} · Pilih Pre-Order"
+                    } else {
+                        "Stok hari ini ${prod.name} sisa ${avail ?: 0}"
+                    }
+                }
+            } else {
                 if (activeSlot != null && activeSlot.closed) {
                     return@run activeSlot.closeReason?.uppercase() ?: "KUOTA PO HABIS"
                 }
-                if (activeSlot?.remaining != null && reqQty > activeSlot.remaining) {
-                    return@run "Sisa kuota PO hanya ${activeSlot.remaining} porsi"
-                }
-                if (prod.isPoQuotaExhausted(inv) && activeSlot == null) {
+                val poRem = activeSlot?.remaining ?: prod.effectivePoQuota
+                if (activeSlot == null && prod.isPoQuotaExhausted(inv)) {
                     return@run "KUOTA PO HABIS"
+                }
+                if (poRem != null && reqQty > poRem) {
+                    return@run "Sisa kuota PO hanya $poRem porsi"
                 }
             }
         }
@@ -689,8 +697,13 @@ internal fun JajaninView.drawProductDetail(c: Canvas, w: Float, h: Float) {
         unavailBadge ?: "HABIS"
     } else if (photos.size > 1) {
         "${safePhotoIdx + 1}/${photos.size}"
+    } else if (product.orderSchedule == "next_day") {
+        val poRem = prodInv?.poRemaining ?: product.effectivePoQuota
+        if (poRem != null) "$catText · Kuota PO $poRem" else "$catText · Pre-Order"
+    } else if (product.isTodaySoldOut(prodInv) && product.allowsNextDay) {
+        "$catText · PO Tersedia"
     } else if (liveStock != null) {
-        "$catText · Stok $liveStock"
+        "$catText · Stok Hari Ini $liveStock"
     } else {
         "$catText · Tersedia"
     }
@@ -789,7 +802,7 @@ internal fun JajaninView.drawProductDetail(c: Canvas, w: Float, h: Float) {
     val poRuleLine = if (product.allowsNextDay) {
         buildList {
             if (poSummary.isNotBlank()) add("PO: $poSummary")
-            val poQuota = prodInv?.poQuota ?: product.poDailyQuota
+            val poQuota = prodInv?.poQuota ?: product.effectivePoQuota
             val poRem = prodInv?.poRemaining
             val poSold = prodInv?.poSoldQty ?: 0
             when {
@@ -857,7 +870,15 @@ internal fun JajaninView.drawProductDetail(c: Canvas, w: Float, h: Float) {
         unavailBadge == "KUOTA PO HABIS" -> "KUOTA PO HABIS"
         unavailBadge == "TUTUP" -> "Warung sedang tutup"
         !available -> "HABIS · Stok sedang habis"
-        liveStock != null -> "Tersedia · Sisa stok $liveStock porsi"
+        product.orderSchedule == "next_day" -> {
+            val poQuota = prodInv?.poQuota ?: product.effectivePoQuota
+            val poRem = prodInv?.poRemaining ?: poQuota
+            if (poQuota != null && poRem != null) "Pre-Order · Sisa kuota $poRem/$poQuota porsi"
+            else "Tersedia untuk Pre-Order"
+        }
+        product.isTodaySoldOut(prodInv) && product.allowsNextDay ->
+            "Stok hari ini habis · Tersedia Pre-Order (PO)"
+        liveStock != null -> "Hari Ini tersedia $liveStock porsi"
         else -> "Tersedia untuk dipesan"
     }
     kit.textEllipsized(c, stockHeadline, 48f, curY + 14f, 324f, 13f, if (available) kit.ink else kit.danger, true)

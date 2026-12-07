@@ -633,12 +633,19 @@ private fun JajaninView.drawCleanSellerProductRow(
     kit.rounded(c, pillRect, pillBg, 4f)
     kit.centerText(c, statusText, pillRect, 8.5f, pillColor, true)
 
-    // Real-time inventory metrics directly from DB (Total · Tersedia · Reservasi · Terjual)
-    val avail = inv?.availableStock ?: product.stock ?: 0
-    val reserved = inv?.reservedStock ?: 0
-    val sold = inv?.soldStock ?: 0
-    val total = inv?.totalStock ?: (avail + reserved + sold)
-    val invLine = "Total $total · Tersedia $avail · Reservasi $reserved · Terjual $sold"
+    // Real-time Dual-Bucket inventory metrics directly from DB
+    val invLine = if (product.orderSchedule == "next_day") {
+        val quota = inv?.poQuota ?: product.effectivePoQuota ?: 0
+        val poRes = inv?.poReservedQty ?: 0
+        val poSold = inv?.poSoldQty ?: 0
+        "Kuota PO $quota/tgl · Reservasi $poRes · Terjual $poSold"
+    } else {
+        val avail = inv?.availableStock ?: product.effectiveAvailableStock() ?: 0
+        val reserved = inv?.reservedStock ?: 0
+        val sold = inv?.soldStock ?: 0
+        val total = inv?.totalStock ?: (avail + reserved + sold)
+        "Hari Ini $avail/$total · Reservasi $reserved · Terjual $sold"
+    }
     kit.textEllipsized(
         c,
         invLine,
@@ -653,12 +660,12 @@ private fun JajaninView.drawCleanSellerProductRow(
     // Price + Schedule + Live PO Quota remaining
     val poSuffix = if (product.allowsNextDay) {
         val rem = inv?.poRemaining
-        val quota = inv?.poQuota ?: product.poDailyQuota
+        val quota = inv?.poQuota ?: product.effectivePoQuota
         when {
             rem != null && rem <= 0 -> " · KUOTA PO HABIS"
             rem != null && quota != null -> " · Sisa PO $rem/$quota"
             rem != null -> " · Sisa PO $rem"
-            quota != null -> " · Kuota PO $quota"
+            quota != null -> " · Kuota PO $quota/tgl"
             else -> ""
         }
     } else ""

@@ -526,13 +526,24 @@ private fun MainActivity.cartQrisRequiredReason(pickupDate: String): String =
         "Menu Pre-Order ini mewajibkan pembayaran Midtrans di muka."
     }
 
-private fun MainActivity.syncCheckoutScheduleDefaults() {
+private fun MainActivity.syncCheckoutScheduleDefaults(preferPoWhenTodaySoldOut: Boolean = true) {
     val modes = allowedCartOrderModes()
     if (ui.checkoutOrderMode !in modes) {
         ui.checkoutOrderMode = when {
             "same_day" in modes -> "same_day"
             "pre_order" in modes -> "pre_order"
             else -> "same_day"
+        }
+    }
+    if (preferPoWhenTodaySoldOut && ui.checkoutOrderMode == "same_day" && "pre_order" in modes) {
+        val todayInsufficient = cartProducts().any { prod ->
+            val inv = ui.catalogInventory[prod.id]
+            val qtyInCart = com.jajanin.app.data.model.totalQtyForProductInCart(ui.cart, prod.id)
+            val avail = prod.effectiveAvailableStock(inv)
+            (prod.isTodaySoldOut(inv) || (avail != null && qtyInCart > avail)) && !prod.isPoQuotaExhausted(inv)
+        }
+        if (todayInsufficient) {
+            ui.checkoutOrderMode = "pre_order"
         }
     }
     val sellerPoDates = allowedCartPoDates()
@@ -750,7 +761,12 @@ internal fun MainActivity.addToCart(
     val cartKey = com.jajanin.app.data.model.cartKeyOf(productId, variantLabel)
     val currentLineQty = ui.cart[cartKey] ?: 0
     val totalOtherQty = com.jajanin.app.data.model.totalQtyForProductInCart(ui.cart, productId) - currentLineQty
-    val modeHint = if (product.orderSchedule == "next_day") "pre_order" else "same_day"
+    val modeHint = when {
+        product.orderSchedule == "next_day" -> "pre_order"
+        product.orderSchedule == "same_day" -> "same_day"
+        product.isTodaySoldOut(inv) -> "pre_order"
+        else -> "any"
+    }
     val maxAllowed = product.effectiveMaxOrderQty(inv, modeHint)
     val availableForLine = (maxAllowed - totalOtherQty).coerceAtLeast(0)
     if (availableForLine <= 0) {
@@ -1028,7 +1044,16 @@ internal fun MainActivity.setCartQty(cartKey: String, qty: Int) {
     } else {
         val pid = com.jajanin.app.data.model.productIdFromCartKey(cartKey)
         val product = resolveKnownProduct(pid)
-        val maxAllowed = product?.stock?.coerceIn(0, 99) ?: 99
+        val inv = product?.let { ui.catalogInventory[it.id] }
+        val modeHint = when {
+            product == null -> "same_day"
+            ui.currentScreen == Screen.CHECKOUT && ui.checkoutOrderMode in allowedCartOrderModes() -> ui.checkoutOrderMode
+            product.orderSchedule == "next_day" -> "pre_order"
+            product.orderSchedule == "same_day" -> "same_day"
+            product.isTodaySoldOut(inv) -> "pre_order"
+            else -> "any"
+        }
+        val maxAllowed = product?.effectiveMaxOrderQty(inv, modeHint) ?: 99
         val otherQty = com.jajanin.app.data.model.totalQtyForProductInCart(ui.cart, pid) - (ui.cart[cartKey] ?: 0)
         val availableForLine = (maxAllowed - otherQty).coerceAtLeast(0)
         val clamped = qty.coerceAtMost(availableForLine)
@@ -1294,7 +1319,7 @@ internal fun MainActivity.placeCartOrder() {
     val beforeMode = ui.checkoutOrderMode
     val beforeDate = ui.checkoutPickupDate
     val beforePayment = ui.checkoutPayment
-    syncCheckoutScheduleDefaults()
+    syncCheckoutScheduleDefaults(preferPoWhenTodaySoldOut = false)
     if (ui.checkoutOrderMode == "pre_order") {
         val restrictedDates = allowedCartPoDates()
         if (restrictedDates != null && restrictedDates.isEmpty()) {
@@ -1329,31 +1354,39 @@ internal fun MainActivity.placeCartOrder() {
         this.showTopNotif("Keranjang masih kosong.")
         return
     }
-    // Validasi cepat stok & kuota PO di sisi klien (database place_order_v3 tetap penegak atomik akhir)
+    // Validasi cepat Dual-Bucket di sisi klien (database place_order_v3 tetap penegak atomik akhir)
     val groupedByProd = lines.groupBy { it.menuItemId }.mapValues { (_, list) -> list.sumOf { it.quantity } }
     for ((pid, totalQty) in groupedByProd) {
         val prod = resolveKnownProduct(pid) ?: continue
         val inv = ui.catalogInventory[pid]
         if (prod.isSoldOut(inv)) {
-            this.showTopNotif("Stok ${prod.name} sudah habis. Hapus dari keranjang untuk melanjutkan.", long = true)
+            this.showTopNotif("Stok ${prod.name} sedang habis. Hapus dari keranjang untuk melanjutkan.", long = true)
             ui.invalidate()
             return
         }
-        val availStock = prod.effectiveAvailableStock(inv)
-        if (availStock != null && totalQty > availStock) {
-            this.showTopNotif("Stok ${prod.name} tersisa $availStock porsi (di keranjang: $totalQty).", long = true)
-            ui.invalidate()
-            return
-        }
-        if (ui.checkoutOrderMode == "pre_order") {
+        if (ui.checkoutOrderMode == "same_day") {
+            val availStock = prod.effectiveAvailableStock(inv)
+            if (prod.isTodaySoldOut(inv) || (availStock != null && totalQty > availStock)) {
+                val poHint = if (prod.allowsNextDay && !prod.isPoQuotaExhausted(inv)) " Pilih Pre-Order (PO) untuk tanggal berikutnya." else ""
+                this.showTopNotif("Stok hari ini ${prod.name} tersisa ${availStock ?: 0} porsi (di keranjang: $totalQty).$poHint", long = true)
+                ui.invalidate()
+                return
+            }
+        } else {
             val slot = ui.checkoutPoSlots[ui.checkoutPickupDate]
             if (slot != null && slot.closed) {
                 this.showTopNotif(slot.closeReason ?: "KUOTA PO HABIS untuk tanggal ini.", long = true)
                 ui.invalidate()
                 return
             }
-            if (slot?.remaining != null && totalQty > slot.remaining) {
-                this.showTopNotif("Sisa kuota PO ${prod.name} hanya ${slot.remaining} porsi.", long = true)
+            val poRem = slot?.remaining ?: prod.effectivePoQuota
+            if (slot == null && prod.isPoQuotaExhausted(inv)) {
+                this.showTopNotif("KUOTA PO HABIS untuk ${prod.name}.", long = true)
+                ui.invalidate()
+                return
+            }
+            if (poRem != null && totalQty > poRem) {
+                this.showTopNotif("Sisa kuota PO ${prod.name} pada tanggal ini hanya $poRem porsi.", long = true)
                 ui.invalidate()
                 return
             }

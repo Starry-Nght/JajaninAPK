@@ -340,6 +340,11 @@ internal fun JajaninView.drawHome(c: Canvas, w: Float, h: Float) {
                     val liveStock = product.effectiveAvailableStock(rowInv)
                     val stockInfo = when {
                         unavailBadge != null -> unavailBadge
+                        product.orderSchedule == "next_day" -> {
+                            val poRem = rowInv?.poRemaining ?: product.effectivePoQuota
+                            if (poRem != null) "Kuota PO $poRem" else "Pre-Order"
+                        }
+                        product.isTodaySoldOut(rowInv) && product.allowsNextDay -> "Hari ini habis · Bisa PO"
                         liveStock != null -> "Stok $liveStock"
                         else -> "Tersedia"
                     }

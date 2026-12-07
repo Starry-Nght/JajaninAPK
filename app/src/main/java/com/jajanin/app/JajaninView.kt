@@ -1904,7 +1904,12 @@ internal class JajaninView(context: Context) : View(context) {
                                 ?: sel
                         }
                         val inv = live?.let { catalogInventory[it.id] }
-                        val mode = if (live?.orderSchedule == "next_day") "pre_order" else "same_day"
+                        val mode = when {
+                            live?.orderSchedule == "next_day" -> "pre_order"
+                            live?.orderSchedule == "same_day" -> "same_day"
+                            live?.isTodaySoldOut(inv) == true -> "pre_order"
+                            else -> "any"
+                        }
                         val stockCap = live?.effectiveMaxOrderQty(inv, mode) ?: 99
                         val inCart = live?.let { com.jajanin.app.data.model.totalQtyForProductInCart(cart, it.id) } ?: 0
                         val remaining = (stockCap - inCart).coerceAtLeast(0)

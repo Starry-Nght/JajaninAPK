@@ -156,12 +156,18 @@ internal fun JajaninView.drawExplore(c: Canvas, w: Float, h: Float) {
             val tagRect = RectF(left + 6f, top + 6f, left + 6f + bw, top + 23f)
             kit.rounded(c, tagRect, Color.argb(225, 220, 38, 38), 6f)
             kit.centerText(c, badgeLabel, tagRect, 8.5f, Color.WHITE, true)
-        } else if (liveStock != null && liveStock <= 3) {
+        } else if (liveStock != null && liveStock in 1..3) {
             val stockLabel = "Sisa $liveStock"
             val sw = (kit.measure(stockLabel, 8.5f, true) + 12f).coerceAtMost(tileW - 12f)
             val stockRect = RectF(left + 6f, top + 6f, left + 6f + sw, top + 23f)
             kit.rounded(c, stockRect, Color.argb(200, 20, 25, 40), 6f)
             kit.centerText(c, stockLabel, stockRect, 8.5f, Color.WHITE, true)
+        } else if (liveStock != null && liveStock <= 0 && product.allowsNextDay) {
+            val poTag = "PO Tersedia"
+            val sw = (kit.measure(poTag, 8.5f, true) + 12f).coerceAtMost(tileW - 12f)
+            val stockRect = RectF(left + 6f, top + 6f, left + 6f + sw, top + 23f)
+            kit.rounded(c, stockRect, Color.argb(220, 183, 116, 0), 6f)
+            kit.centerText(c, poTag, stockRect, 8.5f, Color.WHITE, true)
         }
         val schedShort = product.scheduleBadgeLabel
         val schedW = (kit.measure(schedShort, 8f, true) + 10f).coerceAtMost(tileW - 12f)

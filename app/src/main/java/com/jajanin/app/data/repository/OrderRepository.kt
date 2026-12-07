@@ -337,6 +337,7 @@ internal data class PoDateSlot(
 @Serializable
 internal data class PoAvailabilityResponse(
     val stock: Int? = null,
+    @SerialName("daily_stock_capacity") val dailyStockCapacity: Int? = null,
     @SerialName("cutoff_hour") val cutoffHour: Int = 20,
     @SerialName("daily_quota") val dailyQuota: Int? = null,
     @SerialName("require_qris") val requireQris: Boolean = false,
@@ -411,7 +412,7 @@ internal object OrderRepository {
     )
 
     private val productColumns = Columns.raw(
-        "id,name,description,category,price_idr,image_url,image_urls,is_available,stock,stall_id,ingredients,order_schedule,pickup_sessions,po_dates,po_cutoff_hour,po_daily_quota,po_require_qris,po_allow_weekend,po_start_date,po_end_date,variant_sections"
+        "id,name,description,category,price_idr,image_url,image_urls,is_available,stock,daily_stock_capacity,stall_id,ingredients,order_schedule,pickup_sessions,po_dates,po_cutoff_hour,po_daily_quota,po_require_qris,po_allow_weekend,po_start_date,po_end_date,variant_sections"
     )
 
     private val realtimeJson = Json {
@@ -513,9 +514,22 @@ internal object OrderRepository {
     }
 
     suspend fun createProduct(draft: ProductDraft): ProductRow {
-        val stockVal = draft.stock
-        require(stockVal != null && stockVal in 1..100) {
-            "Stok wajib diisi antara 1 sampai 100 sebelum menjual produk."
+        val isPoOnly = draft.orderSchedule == "next_day"
+        val dailyCapVal = if (isPoOnly) null else draft.stock
+        if (isPoOnly) {
+            val quotaVal = draft.poDailyQuota
+            require(quotaVal != null && quotaVal in 1..100) {
+                "Kuota PO per tanggal wajib diisi antara 1 sampai 100 untuk produk Pre-Order."
+            }
+        } else {
+            require(dailyCapVal != null && dailyCapVal in 1..100) {
+                "Stok harian wajib diisi antara 1 sampai 100 sebelum menjual produk."
+            }
+            if (draft.orderSchedule == "both" && draft.poDailyQuota != null) {
+                require(draft.poDailyQuota in 1..100) {
+                    "Kuota PO per tanggal harus antara 1 sampai 100."
+                }
+            }
         }
         val uid = SupabaseRepository.currentUid() ?: error("Silakan masuk untuk menyimpan produk.")
         val stallId = resolveSellerStall(uid)
@@ -534,10 +548,11 @@ internal object OrderRepository {
             put("pickup_sessions", draft.pickupSessions)
             put("po_dates", draft.poDates)
             put("po_cutoff_hour", draft.poCutoffHour.coerceIn(12, 23))
-            draft.poDailyQuota?.let { put("po_daily_quota", it) }
+            put("po_daily_quota", draft.poDailyQuota)
             put("po_require_qris", draft.poRequireQris)
             put("po_allow_weekend", draft.poAllowWeekend)
-            put("stock", stockVal)
+            put("daily_stock_capacity", dailyCapVal)
+            put("stock", dailyCapVal)
             put("variant_sections", encodeVariantSectionsJson(draft.variantSections))
         }
         return client.postgrest.from("menu_items").insert(payload) {
@@ -546,9 +561,22 @@ internal object OrderRepository {
     }
 
     suspend fun updateProduct(productId: String, draft: ProductDraft) {
-        val stockVal = draft.stock
-        require(stockVal != null && stockVal in 1..100) {
-            "Stok wajib diisi antara 1 sampai 100 sebelum menjual produk."
+        val isPoOnly = draft.orderSchedule == "next_day"
+        val dailyCapVal = if (isPoOnly) null else draft.stock
+        if (isPoOnly) {
+            val quotaVal = draft.poDailyQuota
+            require(quotaVal != null && quotaVal in 1..100) {
+                "Kuota PO per tanggal wajib diisi antara 1 sampai 100 untuk produk Pre-Order."
+            }
+        } else {
+            require(dailyCapVal != null && dailyCapVal in 1..100) {
+                "Stok harian wajib diisi antara 1 sampai 100 sebelum menjual produk."
+            }
+            if (draft.orderSchedule == "both" && draft.poDailyQuota != null) {
+                require(draft.poDailyQuota in 1..100) {
+                    "Kuota PO per tanggal harus antara 1 sampai 100."
+                }
+            }
         }
         val (primaryImg, imgArray) = normalizeProductImages(draft.imageUrls, draft.imageUrl)
         val patch = buildJsonObject {
@@ -567,7 +595,10 @@ internal object OrderRepository {
             put("po_daily_quota", draft.poDailyQuota)
             put("po_require_qris", draft.poRequireQris)
             put("po_allow_weekend", draft.poAllowWeekend)
-            put("stock", stockVal)
+            put("daily_stock_capacity", dailyCapVal)
+            if (isPoOnly) {
+                put("stock", kotlinx.serialization.json.JsonNull)
+            }
             put("variant_sections", encodeVariantSectionsJson(draft.variantSections))
         }
         val result = client.postgrest.from("menu_items").update(patch) {

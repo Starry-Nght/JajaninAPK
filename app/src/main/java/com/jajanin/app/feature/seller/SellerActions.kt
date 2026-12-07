@@ -215,7 +215,7 @@ internal fun MainActivity.openProductForm(existing: ProductRow?) {
         ui.productDescription = existing.description
         ui.productCategory = normalizeCategory(existing.category)
         ui.productPrice = existing.priceIdr.toString()
-        ui.productStock = existing.stock?.toString().orEmpty()
+        ui.productStock = existing.effectiveDailyCapacity?.toString().orEmpty()
         ui.productImageUrls = existing.allImageUrls.toMutableList()
         ui.productImageUrl = ui.productImageUrls.firstOrNull().orEmpty()
         ui.productIngredients = existing.cleanIngredients
@@ -468,11 +468,13 @@ internal fun MainActivity.saveProductForm() {
     }
     val cleanName = ui.productName.trim()
     val priceValue = ui.productPrice.filter(Char::isDigit).toIntOrNull()
+    val isPoOnly = ui.productOrderSchedule == "next_day"
     val stockText = ui.productStock.trim()
     val stockValue = stockText.filter(Char::isDigit).toIntOrNull()
     val poQuotaText = ui.productPoDailyQuota.trim()
     val poQuotaValue = poQuotaText.filter(Char::isDigit).toIntOrNull()
-    val invalidPoQuota = ui.productOrderSchedule != "same_day" &&
+    val missingPoQuotaForNextDay = isPoOnly && (poQuotaValue == null || poQuotaValue !in 1..100)
+    val invalidPoQuota = ui.productOrderSchedule == "both" &&
         poQuotaText.isNotBlank() &&
         (poQuotaValue == null || poQuotaValue !in 1..100)
     ui.productError = when {
@@ -480,12 +482,14 @@ internal fun MainActivity.saveProductForm() {
         ui.productRoom.isBlank() -> "Kelas / ruangan pengambilan (Ambil di Kelas / Ruangan) wajib diisi."
         priceValue == null || priceValue < 500 -> "Harga minimal Rp 500."
         priceValue > 10_000_000 -> "Harga maksimal Rp 10.000.000."
-        stockText.isBlank() || stockValue == null ->
-            "Stok wajib diisi antara 1 sampai 100 sebelum menjual produk."
-        stockValue !in 1..100 ->
-            "Stok produk wajib antara 1 sampai 100 porsi."
+        !isPoOnly && (stockText.isBlank() || stockValue == null) ->
+            "Stok harian wajib diisi antara 1 sampai 100 sebelum menjual produk."
+        !isPoOnly && stockValue!! !in 1..100 ->
+            "Stok harian produk wajib antara 1 sampai 100 porsi."
+        missingPoQuotaForNextDay ->
+            "Kuota PO per tanggal wajib diisi antara 1 sampai 100 untuk produk Pre-Order."
         invalidPoQuota ->
-            "Kuota PO harian harus antara 1 sampai 100 (atau kosongkan)."
+            "Kuota PO per tanggal harus antara 1 sampai 100 (atau kosongkan)."
         else -> ""
     }
     if (ui.productError.isNotBlank()) {
@@ -709,7 +713,8 @@ internal fun MainActivity.saveProduct(dialog: Dialog? = null) {
     val cleanName = ui.productName.trim()
     val cleanDesc = ui.productDescription.trim()
     val price = ui.productPrice.filter(Char::isDigit).toIntOrNull()
-    val stock = ui.productStock.filter(Char::isDigit).toIntOrNull()
+    val isPoOnly = ui.productOrderSchedule == "next_day"
+    val stock = if (isPoOnly) null else ui.productStock.filter(Char::isDigit).toIntOrNull()
     val rawPoQuota = ui.productPoDailyQuota.trim()
     val poDailyQuota = if (ui.productOrderSchedule == "same_day" || rawPoQuota.isBlank()) {
         null
@@ -730,16 +735,24 @@ internal fun MainActivity.saveProduct(dialog: Dialog? = null) {
         productFormOverlay.syncAsyncState()
         return
     }
-    if (stock == null || stock !in 1..100) {
-        ui.productError = "Stok wajib diisi antara 1 sampai 100 sebelum menjual produk."
+    if (!isPoOnly && (stock == null || stock !in 1..100)) {
+        ui.productError = "Stok harian wajib diisi antara 1 sampai 100 sebelum menjual produk."
         ui.productSaving = false
         ui.invalidate()
         productFormOverlay.syncAsyncState()
         this.showTopNotif(ui.productError, long = true)
         return
     }
-    if (ui.productOrderSchedule != "same_day" && rawPoQuota.isNotBlank() && (poDailyQuota == null || poDailyQuota !in 1..100)) {
-        ui.productError = "Kuota PO harian harus antara 1 sampai 100 (atau kosongkan)."
+    if (isPoOnly && (poDailyQuota == null || poDailyQuota !in 1..100)) {
+        ui.productError = "Kuota PO per tanggal wajib diisi antara 1 sampai 100 untuk produk Pre-Order."
+        ui.productSaving = false
+        ui.invalidate()
+        productFormOverlay.syncAsyncState()
+        this.showTopNotif(ui.productError, long = true)
+        return
+    }
+    if (ui.productOrderSchedule == "both" && rawPoQuota.isNotBlank() && (poDailyQuota == null || poDailyQuota !in 1..100)) {
+        ui.productError = "Kuota PO per tanggal harus antara 1 sampai 100 (atau kosongkan)."
         ui.productSaving = false
         ui.invalidate()
         productFormOverlay.syncAsyncState()
@@ -897,9 +910,14 @@ internal fun MainActivity.toggleProductAvailability(productId: String) {
         return
     }
     val optimistic = !product.available
-    if (optimistic && (product.stock == null || product.stock !in 1..100)) {
+    if (optimistic && !product.hasValidSellerCapacity()) {
         togglingProductIds.remove(productId)
-        self.showTopNotif("Isi stok antara 1 sampai 100 terlebih dahulu sebelum menjual produk.", long = true)
+        val msg = if (product.orderSchedule == "next_day") {
+            "Isi kuota PO per tanggal (1–100) terlebih dahulu sebelum menjual produk."
+        } else {
+            "Isi stok harian antara 1 sampai 100 terlebih dahulu sebelum menjual produk."
+        }
+        self.showTopNotif(msg, long = true)
         openProductForm(product.copy(available = true))
         return
     }
