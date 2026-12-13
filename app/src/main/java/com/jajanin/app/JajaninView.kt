@@ -312,6 +312,9 @@ internal class JajaninView(context: Context) : View(context) {
     internal var myAnnouncements: List<DevAnnouncementRow> = emptyList()
     internal var myInvites: List<SellerInvite> = emptyList()
     internal var devInvites: List<SellerInvite> = emptyList()
+    internal var notifFilter = "Semua"
+    internal var notifChipScroll = 0f
+    internal var notifChipMaxScroll = 0f
     internal var inboxObserver: OrderObserver? = null
     internal var onlineUserIds: Set<String> = emptySet()
     // --- Real-time chat & DM state ---
@@ -426,10 +429,11 @@ internal class JajaninView(context: Context) : View(context) {
     private val pageScroll = HashMap<String, Float>()
     private var touchStartX = 0f
     private var touchStartY = 0f
+    private var previousX = 0f
     private var previousY = 0f
     private var touchDownAt = 0L
     private var moved = false
-    private var swipeMode = 0 // 0 = undecided, 1 = vertical scroll, 2 = horizontal tab swipe
+    private var swipeMode = 0 // 0 = undecided, 1 = vertical scroll, 2 = horizontal tab swipe, 3 = notif chip scroll
     private var swipeDragX = 0f
     private var downHitKey: String? = null
 
@@ -813,6 +817,7 @@ internal class JajaninView(context: Context) : View(context) {
             Screen.EXPLORE -> motion.exploreStagger.trigger(now, "enter:${products.size}:$activeCategory")
             Screen.ORDERS -> motion.buyerOrdersStagger.trigger(now, "enter:${myOrders.size}")
             Screen.ADMIN -> motion.sellerDashboardStagger.trigger(now, "enter:$sellerTab:${adminOrders.size}")
+            Screen.NOTIF -> motion.buyerNotifStagger.trigger(now, "enter:${myOrders.size}:${myWarnings.size}:${myAnnouncements.size}")
             else -> Unit
         }
     }
@@ -1389,7 +1394,7 @@ internal class JajaninView(context: Context) : View(context) {
         val hVirtual = height / s
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                touchStartX = x; touchStartY = y; previousY = y
+                touchStartX = x; touchStartY = y; previousX = x; previousY = y
                 touchDownAt = SystemClock.uptimeMillis()
                 moved = false
                 swipeMode = 0
@@ -1481,7 +1486,14 @@ internal class JajaninView(context: Context) : View(context) {
                         sheetOpen = sheetOpen,
                         canPullRefresh = canPullRefresh(),
                     )
-                    if (!sheetOpen && canSwipeHorizontal() && absDx > 12f && absDx >= absDy * 1.1f) {
+                    if (!sheetOpen && screen == Screen.NOTIF && myRole != "seller" &&
+                        touchStartY in 58f..106f && notifChipMaxScroll > 0.5f &&
+                        absDx > 10f && absDx >= absDy
+                    ) {
+                        swipeMode = 3
+                        moved = true
+                        downHitKey = null
+                    } else if (!sheetOpen && canSwipeHorizontal() && absDx > 12f && absDx >= absDy * 1.1f) {
                         swipeMode = 2
                         moved = true
                         downHitKey = null
@@ -1514,6 +1526,11 @@ internal class JajaninView(context: Context) : View(context) {
                     }
                 }
                 when (swipeMode) {
+                    3 -> {
+                        notifChipScroll = (notifChipScroll - (x - previousX)).coerceIn(0f, notifChipMaxScroll)
+                        previousX = x
+                        invalidate()
+                    }
                     2 -> {
                         val range = currentHorizontalBounds()
                         val atLeftEdge = range != null && range.first == 0 && dx > 0f
@@ -1614,6 +1631,11 @@ internal class JajaninView(context: Context) : View(context) {
                     invalidate()
                 }
                 val elapsed = SystemClock.uptimeMillis() - touchDownAt
+                if (swipeMode == 3) {
+                    swipeMode = 0
+                    invalidate()
+                    return true
+                }
                 if (swipeMode == 2) {
                     val drag = swipeDragX
                     swipeMode = 0
@@ -2165,6 +2187,16 @@ internal class JajaninView(context: Context) : View(context) {
                     hit == "devPublishOta" -> activity()?.showDevOtaPublishForm()
                     hit.startsWith("notifWarn:") -> activity()?.showNotifWarning(hit.substringAfter(':'))
                     hit.startsWith("notifAnn:") -> activity()?.showNotifAnn(hit.substringAfter(':'))
+                    hit == "notifMarkAllRead" -> activity()?.markAllNotifsRead()
+                    hit.startsWith("notifFilter:") -> {
+                        val nextFilter = hit.removePrefix("notifFilter:")
+                        if (nextFilter != notifFilter) {
+                            motion.buyerNotifLayout.beginFilterChange(nowMs)
+                            notifFilter = nextFilter
+                            scroll = 0f
+                            invalidate()
+                        }
+                    }
                     hit.startsWith("notifOrder:") -> {
                         val orderId = hit.substringAfter(':')
                         adminDetailOrder = adminOrders.firstOrNull { it.id == orderId }

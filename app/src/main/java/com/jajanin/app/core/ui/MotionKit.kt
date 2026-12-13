@@ -731,10 +731,12 @@ class MotionKit {
     val exploreStagger = StaggerMotion()
     val buyerOrdersStagger = StaggerMotion()
     val sellerDashboardStagger = StaggerMotion()
+    val buyerNotifStagger = StaggerMotion()
 
     val homeLayout = LayoutMotion()
     val exploreLayout = LayoutMotion()
     val sellerLayout = LayoutMotion()
+    val buyerNotifLayout = LayoutMotion()
 
     val checkoutMorph = MorphCtaMotion()
     val paymentMorph = MorphCtaMotion()
@@ -999,14 +1001,22 @@ class MotionKit {
     }
 
     /** Draws a fading ghost card shell for items exiting during a layout filter change. */
-    internal fun drawExitingGhosts(c: Canvas, kit: DrawKit, scrollOffsetY: Float, radius: Float, alpha: Float) {
+    internal fun drawExitingGhosts(
+        c: Canvas,
+        kit: DrawKit,
+        scrollOffsetY: Float,
+        radius: Float,
+        alpha: Float,
+        fillColor: Int = kit.card,
+        borderColor: Int? = kit.border,
+    ) {
         if (alpha <= 0.01f || scratchExiting.isEmpty()) return
         val a = (alpha * 255f).roundToInt().coerceIn(0, 255)
         val save = c.saveLayerAlpha(null, a)
         for (i in 0 until scratchExiting.size) {
             val r = scratchExiting[i]
             scratchRect.set(r.left, r.top + scrollOffsetY, r.right, r.bottom + scrollOffsetY)
-            kit.rounded(c, scratchRect, kit.card, radius, kit.border)
+            kit.rounded(c, scratchRect, fillColor, radius, borderColor)
         }
         c.restoreToCount(save)
     }
@@ -1021,9 +1031,11 @@ class MotionKit {
         exploreStagger.reset()
         buyerOrdersStagger.reset()
         sellerDashboardStagger.reset()
+        buyerNotifStagger.reset()
         homeLayout.clear()
         exploreLayout.clear()
         sellerLayout.clear()
+        buyerNotifLayout.clear()
         checkoutMorph.reset()
         paymentMorph.reset()
         adminStatusMorph.reset()

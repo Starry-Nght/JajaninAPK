@@ -206,6 +206,23 @@ internal fun MainActivity.showNotifAnn(annId: String) {
     )
 }
 
+/** Tandai semua peringatan belum dibaca sebagai sudah dibaca. */
+internal fun MainActivity.markAllNotifsRead() {
+    ui.unreadOrderNotifCount = 0
+    val unreadIds = ui.myWarnings.filterNot { it.isRead }.map { it.id }
+    if (unreadIds.isEmpty() || ui.myRole == "developer") {
+        ui.invalidate()
+        return
+    }
+    ui.myWarnings = ui.myWarnings.map { if (it.isRead) it else it.copy(isRead = true) }
+    ui.invalidate()
+    authScope.launch {
+        unreadIds.forEach { DeveloperRepository.markWarningRead(it) }
+        refreshInbox()
+    }
+    this.showTopNotif("Semua notifikasi ditandai dibaca.", tone = com.jajanin.app.core.ui.components.TopNotifTone.INFO)
+}
+
 // ================= Nomor HP =================
 
 /** Menangkap intent tap dari push notification Android (cold start & warm start). */
