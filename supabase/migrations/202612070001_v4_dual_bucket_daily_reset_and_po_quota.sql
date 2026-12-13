@@ -1221,6 +1221,7 @@ begin
         'id', v_order_id,
         'pickup_code', new_pickup_code,
         'total_idr', total::integer,
+        'payment_method', method,
         'status', 'pending',
         'payment_status', 'unpaid',
         'order_mode', v_mode,

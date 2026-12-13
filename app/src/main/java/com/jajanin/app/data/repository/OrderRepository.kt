@@ -234,7 +234,7 @@ internal data class PlacedOrder(
     val id: String,
     @SerialName("pickup_code") val pickupCode: String,
     @SerialName("total_idr") val totalIdr: Int,
-    @SerialName("payment_method") val paymentMethod: String,
+    @SerialName("payment_method") val paymentMethod: String = "",
     @SerialName("payment_status") val paymentStatus: String = "unpaid",
     val status: String = "pending",
     @SerialName("order_mode") val orderMode: String = "same_day",
@@ -735,7 +735,8 @@ internal object OrderRepository {
             }
         }
         return try {
-            client.postgrest.rpc("place_order_v3", params).decodeAs<PlacedOrder>()
+            val placed = client.postgrest.rpc("place_order_v3", params).decodeAs<PlacedOrder>()
+            if (placed.paymentMethod.isBlank()) placed.copy(paymentMethod = method) else placed
         } catch (t: Throwable) {
             throw IllegalStateException(parseDbError(t), t)
         }

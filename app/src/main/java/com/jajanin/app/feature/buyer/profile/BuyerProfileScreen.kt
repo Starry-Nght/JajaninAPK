@@ -9,6 +9,7 @@ import com.jajanin.app.core.ui.GLASS_TOP_OFFSET
 import com.jajanin.app.core.ui.ProductImageCache
 import com.jajanin.app.core.ui.components.CleanProfileRow
 import com.jajanin.app.core.ui.components.StoreVerifiedBadge
+import com.jajanin.app.core.ui.components.activeOrderBarInset
 import com.jajanin.app.core.ui.components.drawProfileElevatedPromoCard
 import com.jajanin.app.core.ui.components.drawProfileHairlineRows
 import com.jajanin.app.core.ui.components.drawProfileSectionHeading
@@ -34,7 +35,8 @@ internal fun JajaninView.drawProfile(c: Canvas, w: Float, h: Float) {
     val off = -scroll
     val showSticky = scroll > 28f
     val topClip = if (showSticky) STICKY_HEADER_H else 0f
-    val navClear = h - GLASS_TOP_OFFSET - 12f
+    val orderBarPad = activeOrderBarInset()
+    val navClear = h - GLASS_TOP_OFFSET - 12f - orderBarPad
     fun visible(top: Float, bottom: Float) = bottom >= topClip && top <= navClear
 
     val bodySave = c.save()
@@ -308,7 +310,7 @@ internal fun JajaninView.drawProfile(c: Canvas, w: Float, h: Float) {
         c.restore()
     }
 
-    contentHeight = (verY + 12f) - off + GLASS_TOP_OFFSET + 20f
+    contentHeight = (verY + 12f) - off + GLASS_TOP_OFFSET + 20f + orderBarPad
     drawBottomNav(c, w, h, "Profile")
 }
 

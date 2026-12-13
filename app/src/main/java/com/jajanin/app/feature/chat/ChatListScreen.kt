@@ -9,6 +9,7 @@ import com.jajanin.app.core.ui.components.AppIcon
 import com.jajanin.app.core.ui.components.InlineSearchOverlay
 import com.jajanin.app.core.ui.components.StoreAvatar
 import com.jajanin.app.core.ui.components.StoreVerifiedBadge
+import com.jajanin.app.core.ui.components.activeOrderBarInset
 import com.jajanin.app.core.ui.drawBottomNav
 import com.jajanin.app.core.ui.drawIcon
 import com.jajanin.app.core.ui.press
@@ -28,7 +29,8 @@ internal fun JajaninView.drawChatList(c: Canvas, w: Float, h: Float) {
     val viewerIsSeller = myRole == "seller"
     val myUid = SupabaseRepository.currentUid().orEmpty()
     val off = -scroll
-    val bottomClip = h - NAV_HEIGHT
+    val orderBarPad = activeOrderBarInset()
+    val bottomClip = h - NAV_HEIGHT - orderBarPad
     fun visible(top: Float, bottom: Float): Boolean = bottom >= HEADER_H && top <= bottomClip
 
     val bodySave = c.save()
@@ -205,7 +207,7 @@ internal fun JajaninView.drawChatList(c: Canvas, w: Float, h: Float) {
                 }
                 y += 64f
             }
-            contentHeight = (y - off) + GLASS_TOP_OFFSET + if (viewerIsSeller) 72f else 20f
+            contentHeight = (y - off) + GLASS_TOP_OFFSET + orderBarPad + if (viewerIsSeller) 72f else 20f
         }
     }
 

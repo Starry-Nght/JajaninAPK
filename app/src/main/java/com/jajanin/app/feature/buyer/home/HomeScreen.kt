@@ -8,14 +8,13 @@ import com.jajanin.app.core.navigation.Screen
 import com.jajanin.app.core.ui.components.AppIcon
 import com.jajanin.app.core.ui.components.InlineSearchOverlay
 import com.jajanin.app.core.ui.components.StoreVerifiedBadge
+import com.jajanin.app.core.ui.components.activeOrderBarInset
 import com.jajanin.app.core.ui.components.drawTrailingActionWithArrow
 import com.jajanin.app.core.ui.drawBottomNav
 import com.jajanin.app.core.ui.drawIcon
 import com.jajanin.app.core.ui.drawProductImage
-import com.jajanin.app.core.ui.isTerminalStatus
 import com.jajanin.app.core.ui.press
 import com.jajanin.app.core.ui.putVisible
-import com.jajanin.app.core.ui.statusLabel
 import com.jajanin.app.core.ui.withPressScale
 import com.jajanin.app.core.util.formatRupiah
 import com.jajanin.app.data.model.ProductRow
@@ -31,7 +30,8 @@ internal fun JajaninView.drawHome(c: Canvas, w: Float, h: Float) {
     c.drawColor(kit.bg)
 
     val off = -scroll
-    val bottomClip = if (cart.isNotEmpty()) h - NAV_HEIGHT - 54f else h - NAV_HEIGHT
+    val orderBarPad = activeOrderBarInset()
+    val bottomClip = h - NAV_HEIGHT - orderBarPad - (if (cart.isNotEmpty()) 54f else 0f)
     fun isVisible(top: Float, bottom: Float): Boolean = bottom >= HEADER_H && top <= bottomClip
 
     val bodySave = c.save()
@@ -53,34 +53,7 @@ internal fun JajaninView.drawHome(c: Canvas, w: Float, h: Float) {
     if (currentScreen == Screen.HOME) postInvalidateDelayed(1000)
     y += 24f
 
-    // 2. Active Order Strip (Left accent bar + hairline, no heavy box)
-    val activeOrder = myOrders.firstOrNull { !isTerminalStatus(it.status) }
-    if (activeOrder != null) {
-        val stripRect = RectF(20f, y, 370f, y + 48f)
-        if (isVisible(stripRect.top, stripRect.bottom)) {
-            kit.rounded(c, stripRect, kit.tint, 8f)
-            kit.rect(c, 20f, y + 8f, 23.5f, y + 40f, kit.blue)
-            val (stLabel, _) = statusLabel(activeOrder.status, kit.isDark)
-            kit.text(c, "#${activeOrder.pickupCode}", 32f, y + 21f, 13f, kit.blue, true)
-            kit.textEllipsized(
-                c,
-                "$stLabel  ·  ${activeOrder.itemsSummary.ifBlank { "Pantau pesanan" }}",
-                32f + kit.measure("#${activeOrder.pickupCode}", 13f, true) + 10f,
-                y + 21f,
-                220f,
-                12f,
-                kit.ink,
-                true
-            )
-            kit.text(c, "Ketuk untuk lihat detail pesanan", 32f, y + 38f, 10.5f, kit.muted)
-            drawIcon(c, "chevronRight", 356f, stripRect.centerY(), 14f, kit.blue)
-            press(c, "orders", stripRect, 8f)
-        }
-        bounds.putVisible("orders", stripRect, topLimit = HEADER_H, bottomLimit = bottomClip)
-        y += 58f
-    }
-
-    // 3. Crisp Inline Search Field + Store Discovery Button (Direct in-box typing, no popup)
+    // 2. Crisp Inline Search Field + Store Discovery Button (Direct in-box typing, no popup)
     val search = RectF(20f, y, 290f, y + 42f)
     val storeBtn = RectF(298f, y, 370f, y + 42f)
     val menuSearchFocused = inlineSearchActiveTarget == InlineSearchOverlay.TARGET_MENU
@@ -461,9 +434,9 @@ internal fun JajaninView.drawHome(c: Canvas, w: Float, h: Float) {
 
     c.restoreToCount(bodySave)
 
-    contentHeight = (y - off) + (if (cart.isNotEmpty()) 90f else 36f)
+    contentHeight = (y - off) + orderBarPad + (if (cart.isNotEmpty()) 90f else 36f)
 
-    // 7. Crisp Checkout Bar above Navbar when cart has items (Radius 10f)
+    // 7. Crisp Checkout Bar above Navbar (and above Floating Active Order Bar if visible)
     val cartCount = cart.values.sum()
     if (cartCount > 0) {
         val totalCartIdr = cart.entries.sumOf { (cartKey, qty) ->
@@ -474,7 +447,7 @@ internal fun JajaninView.drawHome(c: Canvas, w: Float, h: Float) {
         }
         c.save()
         c.translate(-slideX, 0f)
-        val floatBar = RectF(20f, h - NAV_HEIGHT - 48f, 370f, h - NAV_HEIGHT - 6f)
+        val floatBar = RectF(20f, h - NAV_HEIGHT - orderBarPad - 48f, 370f, h - NAV_HEIGHT - orderBarPad - 6f)
         kit.rounded(c, floatBar, kit.solidBlue, 10f)
         kit.text(
             c,

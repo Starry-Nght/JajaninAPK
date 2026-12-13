@@ -25,6 +25,8 @@ import com.jajanin.app.core.ui.NavSpec
 import com.jajanin.app.core.ui.ScrollBoundsHelper
 import com.jajanin.app.core.ui.components.AppIcon
 import com.jajanin.app.core.ui.components.InlineSearchOverlay
+import com.jajanin.app.core.ui.components.activeOrderBarInset
+import com.jajanin.app.core.ui.components.drawActiveOrderFloatingBar
 import com.jajanin.app.core.ui.drawAbout
 import com.jajanin.app.core.ui.drawHelp
 import com.jajanin.app.core.ui.drawIcon
@@ -1117,6 +1119,7 @@ internal class JajaninView(context: Context) : View(context) {
                 }
             }
         }
+        drawActiveOrderFloatingBar(canvas, 390f, height / s)
         drawReverseSharedElementOverlay(canvas, 390f, height / s, nowMs, reduced)
         drawPullRefreshBanner(canvas)
         canvas.restore()
@@ -1327,11 +1330,13 @@ internal class JajaninView(context: Context) : View(context) {
                     else -> ScrollBoundsHelper.maxVerticalScroll(contentHeight, hVirtual, navScrollPad())
                 }
                 val touchInPinnedHeader = !sheetOpen && touchStartY <= 68f
+                val activeBarH = activeOrderBarInset()
                 val touchInStickyFooter = when {
                     detailSheetOpen -> touchStartY < detailSheetTopY || touchStartY >= hVirtual - 76f
                     storeSheetOpen -> touchStartY < storeRatingsSheetTopY
                     else -> (screen == Screen.DETAIL && touchStartY >= hVirtual - 64f) ||
-                        ((screen == Screen.QRIS || screen == Screen.CHECKOUT) && touchStartY >= hVirtual - 84f)
+                        ((screen == Screen.QRIS || screen == Screen.CHECKOUT) && touchStartY >= hVirtual - 84f) ||
+                        (activeBarH > 0f && touchStartY >= hVirtual - com.jajanin.app.core.ui.GLASS_TOP_OFFSET - activeBarH)
                 }
                 val dx = x - touchStartX
                 val dy = y - touchStartY
@@ -1518,9 +1523,11 @@ internal class JajaninView(context: Context) : View(context) {
                 val sheetOpenUp = (screen == Screen.DETAIL && detailSheetMode != null) ||
                     (screen == Screen.STORE_PROFILE && storeRatingsSheetOpen)
                 val touchInPinnedHeader = !sheetOpenUp && touchStartY <= 68f
+                val activeBarHUp = activeOrderBarInset()
                 val touchInStickyFooter =
                     (screen == Screen.DETAIL && touchStartY >= hVirtual - 64f) ||
-                        ((screen == Screen.QRIS || screen == Screen.CHECKOUT) && touchStartY >= hVirtual - 84f)
+                        ((screen == Screen.QRIS || screen == Screen.CHECKOUT) && touchStartY >= hVirtual - 84f) ||
+                        (activeBarHUp > 0f && touchStartY >= hVirtual - com.jajanin.app.core.ui.GLASS_TOP_OFFSET - activeBarHUp)
                 if (!sheetOpenUp && swipeMode == 0 && !moved && !adminNotifOpen && !touchInPinnedHeader && !touchInStickyFooter &&
                     canSwipeHorizontal() && elapsed < 280L && abs(upDx) >= 32f && abs(upDx) >= abs(upDy) * 1.15f
                 ) {
@@ -2183,6 +2190,32 @@ internal class JajaninView(context: Context) : View(context) {
                     hit == "minus" -> { quantity = (quantity - 1).coerceAtLeast(1); invalidate() }
                     hit == "checkout" -> activity()?.openCheckout()
                     hit == "pay" -> if (!placingOrder) activity()?.placeCartOrder()
+                    hit == com.jajanin.app.core.ui.components.ActiveOrderBarLogic.HIT_KEY -> {
+                        val sel = com.jajanin.app.core.ui.components.ActiveOrderBarLogic.selectActiveOrders(myOrders)
+                        if (sel.activeCount > 1) {
+                            tab = "Orders"
+                            go(Screen.ORDERS)
+                            activity()?.refreshMyOrders()
+                        } else if (sel.primary != null) {
+                            val originRect = bounds.findRect(hit)
+                            selectedBuyerOrderId = sel.primary.id
+                            if (originRect != null) {
+                                motion.sharedElement.startForward(
+                                    kind = "order",
+                                    itemId = sel.primary.id,
+                                    left = originRect.left,
+                                    top = originRect.top,
+                                    right = originRect.right,
+                                    bottom = originRect.bottom,
+                                    radius = com.jajanin.app.core.ui.components.ActiveOrderBarLogic.BAR_RADIUS,
+                                    nowMs = nowMs,
+                                )
+                            } else {
+                                motion.sharedElement.clear()
+                            }
+                            go(Screen.READY, skipSlide = originRect != null)
+                        }
+                    }
                     hit == "orders" -> { go(Screen.ORDERS); activity()?.refreshMyOrders() }
                     hit == "myOrdersRetry" -> activity()?.refreshMyOrders()
                 }

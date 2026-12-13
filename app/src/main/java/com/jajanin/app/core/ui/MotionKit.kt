@@ -739,6 +739,7 @@ class MotionKit {
     val adminStatusMorph = MorphCtaMotion()
 
     val rolling = RollingNumberMotion()
+    internal val activeOrderBar = com.jajanin.app.core.ui.components.ActiveOrderBarMotion()
 
     // Reusable Canvas primitives (never allocated inside onDraw)
     val scratchRect = RectF()
@@ -1025,6 +1026,7 @@ class MotionKit {
         paymentMorph.reset()
         adminStatusMorph.reset()
         rolling.clear()
+        activeOrderBar.reset()
         pressScaleKey = null
         pressScaleSpring.snap(1f)
         pullRefreshSpring.snap(0f)

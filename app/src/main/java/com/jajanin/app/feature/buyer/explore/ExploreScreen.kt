@@ -7,6 +7,7 @@ import com.jajanin.app.JajaninView
 import com.jajanin.app.core.ui.components.AppIcon
 import com.jajanin.app.core.ui.components.InlineSearchOverlay
 import com.jajanin.app.core.ui.components.StoreVerifiedBadge
+import com.jajanin.app.core.ui.components.activeOrderBarInset
 import com.jajanin.app.core.ui.drawBottomNav
 import com.jajanin.app.core.ui.drawIcon
 import com.jajanin.app.core.ui.drawProductImage
@@ -128,6 +129,8 @@ internal fun JajaninView.drawExplore(c: Canvas, w: Float, h: Float) {
     // Grid kartu 2 kolom ringkas ala e-commerce: lebih padat, rapi, dan nyaman dilihat.
     val nowMs = android.os.SystemClock.uptimeMillis()
     val reduced = isReducedMotion()
+    val orderBarPad = activeOrderBarInset()
+    val bottomLimit = h - 82f - orderBarPad
     motion.exploreStagger.triggerIfChanged(if (products.isEmpty()) "empty" else "loaded", nowMs)
     motion.exploreLayout.beginFrame()
     val sidePad = 16f
@@ -155,10 +158,10 @@ internal fun JajaninView.drawExplore(c: Canvas, w: Float, h: Float) {
         val staggerSample = motion.exploreStagger.sample(index, nowMs, reduced)
         motion.requestFrameIf(layoutSample.isAnimating || staggerSample.isAnimating)
         val visTop = top + layoutSample.dy + staggerSample.offsetY
-        if (visTop > h - 82f || visTop + tileH < 62f) return@forEachIndexed
+        if (visTop > bottomLimit || visTop + tileH < 62f) return@forEachIndexed
 
         val cardRect = RectF(left, top, left + tileW, top + tileH)
-        bounds.putVisible("item:${product.id}", cardRect, topLimit = 62f, bottomLimit = h - 82f)
+        bounds.putVisible("item:${product.id}", cardRect, topLimit = 62f, bottomLimit = bottomLimit)
 
         val combinedAlpha = (layoutSample.alpha * staggerSample.alpha).coerceIn(0f, 1f)
         val tileSave = if (combinedAlpha < 0.995f) {
@@ -241,7 +244,7 @@ internal fun JajaninView.drawExplore(c: Canvas, w: Float, h: Float) {
                 val add = RectF(left + tileW - 8f - addW, addTop, left + tileW - 8f, addTop + 20f)
                 kit.rounded(c, add, if (inCartQty > 0) kit.solidBlue else kit.tint, 10f)
                 kit.centerText(c, addLabel, add, 9.5f, if (inCartQty > 0) Color.WHITE else kit.blue, true)
-                bounds.putVisible("add:${product.id}", add, topLimit = 62f, bottomLimit = h - 82f)
+                bounds.putVisible("add:${product.id}", add, topLimit = 62f, bottomLimit = bottomLimit)
             }
         }
         c.restoreToCount(tileSave)
@@ -253,6 +256,6 @@ internal fun JajaninView.drawExplore(c: Canvas, w: Float, h: Float) {
     }
     motion.requestFrameIf(motion.exploreLayout.endFrame(nowMs, reduced))
     c.restoreToCount(bodySave)
-    contentHeight = gridTop + (matches.size + 1) / 2 * (tileH + rowGap) + 32f
+    contentHeight = gridTop + (matches.size + 1) / 2 * (tileH + rowGap) + 32f + orderBarPad
     drawBottomNav(c, w, h, "Explore")
 }
