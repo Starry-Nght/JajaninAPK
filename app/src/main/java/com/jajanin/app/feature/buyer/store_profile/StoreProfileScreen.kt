@@ -172,7 +172,7 @@ internal fun JajaninView.drawStoreProfile(c: Canvas, w: Float, h: Float) {
 
     // Smooth animated Ratings Bottom Sheet overlay (triggered from main rating metric cell)
     val sheetProgress = currentStoreRatingsProgress()
-    if (store != null && sheetProgress > 0.005f) {
+    if (store != null && (sheetProgress > 0.005f || storeRatingsSheetOpen)) {
         StoreProfileComponents.drawRatingsBottomSheet(
             view = this,
             c = c,

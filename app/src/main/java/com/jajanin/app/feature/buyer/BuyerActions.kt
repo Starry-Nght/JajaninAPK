@@ -1394,6 +1394,7 @@ internal fun MainActivity.placeCartOrder() {
     }
     val requestedMethod = ui.checkoutPayment
     ui.placingOrder = true
+    ui.motion.checkoutMorph.setLoading(android.os.SystemClock.uptimeMillis())
     ui.invalidate()
     authScope.launch {
         try {
@@ -1412,6 +1413,9 @@ internal fun MainActivity.placeCartOrder() {
                     pickupDate = chosenDate,
                 )
             }
+            ui.motion.checkoutMorph.setSuccess("Pesanan dibuat!", android.os.SystemClock.uptimeMillis())
+            ui.invalidate()
+            if (!ui.isReducedMotion()) kotlinx.coroutines.delay(420L)
             ui.cart.clear()
             ui.cartStallId = null
             ui.cartStallQris = null
@@ -1445,9 +1449,12 @@ internal fun MainActivity.placeCartOrder() {
                 }
                 self.showTopNotif(schedMsg, long = true)
             }
+            ui.motion.checkoutMorph.reset()
         } catch (error: CancellationException) {
+            ui.motion.checkoutMorph.reset()
             throw error
         } catch (error: Throwable) {
+            ui.motion.checkoutMorph.setError(android.os.SystemClock.uptimeMillis())
             val msg = (error as? IllegalStateException)?.message ?: SupabaseRepository.errorMessage(error)
             self.showTopNotif(msg, long = true)
         } finally {
@@ -1603,6 +1610,7 @@ internal fun MainActivity.checkGatewayPaymentStatus() {
     val orderId = ui.qrisOrderId ?: return
     if (ui.qrisCheckingStatus || ui.qrisLoading) return
     ui.qrisCheckingStatus = true
+    ui.motion.paymentMorph.setLoading(android.os.SystemClock.uptimeMillis())
     ui.invalidate()
     authScope.launch {
         try {
@@ -1615,9 +1623,14 @@ internal fun MainActivity.checkGatewayPaymentStatus() {
                     res.status.equals("paid", ignoreCase = true) ||
                     res.status.equals("settlement", ignoreCase = true) ||
                     res.status.equals("capture", ignoreCase = true) -> {
+                    ui.motion.paymentMorph.setSuccess("Pembayaran lunas!", android.os.SystemClock.uptimeMillis())
+                    ui.invalidate()
+                    if (!ui.isReducedMotion()) kotlinx.coroutines.delay(420L)
+                    ui.motion.paymentMorph.reset()
                     self.onMidtransPaymentCompleted(orderId, STATUS_PENDING)
                 }
                 res.status.equals("deny", ignoreCase = true) && res.canRetry -> {
+                    ui.motion.paymentMorph.setError(android.os.SystemClock.uptimeMillis())
                     ui.invalidate()
                     refreshMyOrders()
                     self.showTopNotif(
@@ -1627,9 +1640,11 @@ internal fun MainActivity.checkGatewayPaymentStatus() {
                 }
                 res.paymentStatus.equals("expired", ignoreCase = true) ||
                     res.status.lowercase() in listOf("expired", "failed", "cancelled", "expire", "cancel", "deny") -> {
+                    ui.motion.paymentMorph.setError(android.os.SystemClock.uptimeMillis())
                     onQrisTimerExpired(orderId)
                 }
                 else -> {
+                    ui.motion.paymentMorph.setError(android.os.SystemClock.uptimeMillis())
                     res.qrUrl?.takeIf { it.isNotBlank() }?.let { qr ->
                         if (ui.qrisImageUrl.isNullOrBlank()) ui.qrisImageUrl = qr
                     }
@@ -1639,9 +1654,11 @@ internal fun MainActivity.checkGatewayPaymentStatus() {
             }
         } catch (error: CancellationException) {
             ui.qrisCheckingStatus = false
+            ui.motion.paymentMorph.reset()
             throw error
         } catch (error: Throwable) {
             ui.qrisCheckingStatus = false
+            ui.motion.paymentMorph.setError(android.os.SystemClock.uptimeMillis())
             ui.invalidate()
             val msg = (error as? IllegalStateException)?.message ?: SupabaseRepository.errorMessage(error)
             self.showTopNotif(msg, long = true)
@@ -1770,6 +1787,7 @@ internal fun MainActivity.openMidtransSandboxSimulator() {
     val orderId = ui.qrisOrderId ?: return
     if (ui.qrisCheckingStatus || ui.qrisLoading) return
     ui.qrisCheckingStatus = true
+    ui.motion.paymentMorph.setLoading(android.os.SystemClock.uptimeMillis())
     ui.invalidate()
     authScope.launch {
         try {
@@ -1782,16 +1800,23 @@ internal fun MainActivity.openMidtransSandboxSimulator() {
                 res.status.equals("settlement", ignoreCase = true) ||
                 res.status.equals("capture", ignoreCase = true)
             ) {
+                ui.motion.paymentMorph.setSuccess("Pembayaran lunas!", android.os.SystemClock.uptimeMillis())
+                ui.invalidate()
+                if (!ui.isReducedMotion()) kotlinx.coroutines.delay(420L)
+                ui.motion.paymentMorph.reset()
                 self.onMidtransPaymentCompleted(orderId, STATUS_PENDING)
             } else {
+                ui.motion.paymentMorph.setError(android.os.SystemClock.uptimeMillis())
                 ui.invalidate()
                 self.showTopNotif(res.message ?: "Menunggu konfirmasi Midtrans.")
             }
         } catch (error: CancellationException) {
             ui.qrisCheckingStatus = false
+            ui.motion.paymentMorph.reset()
             throw error
         } catch (error: Throwable) {
             ui.qrisCheckingStatus = false
+            ui.motion.paymentMorph.setError(android.os.SystemClock.uptimeMillis())
             ui.invalidate()
             val msg = (error as? IllegalStateException)?.message ?: SupabaseRepository.errorMessage(error)
             self.showTopNotif(msg, long = true)

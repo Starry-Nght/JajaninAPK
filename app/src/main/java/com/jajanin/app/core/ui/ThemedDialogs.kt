@@ -42,6 +42,48 @@ private fun MainActivity.dialogBlue(): Int =
 private fun MainActivity.dialogDanger(): Int =
     if (isDarkMode()) Color.rgb(235, 110, 110) else Color.rgb(206, 60, 60)
 
+private fun MainActivity.showDialogAnimated(dialog: Dialog, root: LinearLayout) {
+    val reduced = ui.isReducedMotion()
+    dialog.window?.setWindowAnimations(0)
+    root.alpha = 0f
+    if (!reduced) {
+        root.scaleX = 0.94f
+        root.scaleY = 0.94f
+    } else {
+        root.scaleX = 1f
+        root.scaleY = 1f
+    }
+    dialog.show()
+    root.post {
+        val anim = root.animate()
+            .alpha(1f)
+            .setDuration(if (reduced) MotionSpec.REDUCED_FADE_MS else MotionSpec.ENTER_MS)
+        if (!reduced) {
+            anim.scaleX(1f).scaleY(1f).setInterpolator(android.view.animation.DecelerateInterpolator(2f))
+        }
+        anim.start()
+    }
+}
+
+private fun MainActivity.dismissDialogAnimated(dialog: Dialog, root: LinearLayout, after: (() -> Unit)? = null) {
+    if (!dialog.isShowing) {
+        after?.invoke()
+        return
+    }
+    val reduced = ui.isReducedMotion()
+    root.animate().cancel()
+    val anim = root.animate()
+        .alpha(0f)
+        .setDuration(if (reduced) MotionSpec.REDUCED_FADE_MS else MotionSpec.EXIT_MS)
+    if (!reduced) {
+        anim.scaleX(0.95f).scaleY(0.95f).setInterpolator(android.view.animation.AccelerateInterpolator(1.8f))
+    }
+    anim.withEndAction {
+        runCatching { dialog.dismiss() }
+        after?.invoke()
+    }.start()
+}
+
 private fun MainActivity.baseDialog(): Dialog = Dialog(this).apply {
     window?.setBackgroundDrawableResource(android.R.color.transparent)
 }
@@ -135,10 +177,10 @@ internal fun MainActivity.showThemedInfo(
         textSize = 14f
         setLineSpacing(0f, 1.25f)
     })
-    if (negLabel != null) buttons.addView(dialogButton(negLabel, dialogMuted()) { dialog.dismiss(); onNeg?.invoke() })
-    buttons.addView(dialogButton(posLabel, if (destructivePos) dialogDanger() else dialogBlue()) { dialog.dismiss(); onPos?.invoke() })
+    if (negLabel != null) buttons.addView(dialogButton(negLabel, dialogMuted()) { dismissDialogAnimated(dialog, root, onNeg) })
+    buttons.addView(dialogButton(posLabel, if (destructivePos) dialogDanger() else dialogBlue()) { dismissDialogAnimated(dialog, root, onPos) })
     root.addView(buttons)
-    dialog.show()
+    showDialogAnimated(dialog, root)
 }
 
 /** Dialog pilih satu opsi bertema (pengganti single-choice Material). */
@@ -172,7 +214,7 @@ internal fun MainActivity.showThemedOptions(
             compoundDrawablePadding = (10 * d).toInt()
             isClickable = true
             isFocusable = true
-            setOnClickListener { dialog.dismiss(); onPick(index) }
+            setOnClickListener { dismissDialogAnimated(dialog, root) { onPick(index) } }
         }
         root.addView(row)
         if (index < options.size - 1) {
@@ -182,5 +224,5 @@ internal fun MainActivity.showThemedOptions(
             })
         }
     }
-    dialog.show()
+    showDialogAnimated(dialog, root)
 }

@@ -23,6 +23,7 @@ import com.jajanin.app.feature.buyer.store_discovery.PublicStoreDetail
  * Modular visual sections for the Public Store Profile (`StoreProfileScreen.kt`).
  */
 internal object StoreProfileComponents {
+    private val SHEET_TOP_RADII = floatArrayOf(20f, 20f, 20f, 20f, 0f, 0f, 0f, 0f)
 
     fun drawHeroAndIdentity(
         view: JajaninView,
@@ -350,7 +351,10 @@ internal object StoreProfileComponents {
     ) {
         val kit = view.kit
         val gold = Color.rgb(217, 119, 6)
-        val p = progress.coerceIn(0f, 1f)
+        val reduced = view.isReducedMotion()
+        val sample = view.motion.ratingsSheet.sample(android.os.SystemClock.uptimeMillis(), reduced)
+        view.motion.requestFrameIf(sample.isAnimating)
+        val p = sample.scrimAlpha.coerceIn(0f, 1f)
 
         // 1. Animated dimmed backdrop scrim
         val scrimAlpha = (156f * p).toInt().coerceIn(0, 156)
@@ -384,26 +388,33 @@ internal object StoreProfileComponents {
         view.storeRatingsSheetScroll = view.storeRatingsSheetScroll.coerceIn(0f, view.storeRatingsSheetMaxScroll)
         view.storeRatingsSheetTopY = sheetTop
 
-        // 3. Slide-up / slide-down translation animation
-        val slideOffset = (1f - p) * sheetH
-        val sheetSave = c.save()
+        // 3. Spring slide-up / fast ease-in exit (or 150ms opacity fade under reduced motion)
+        val slideOffset = if (reduced) 0f else (1f - sample.translateFactor) * sheetH
+        val sheetSave = if (reduced && p < 0.999f) {
+            c.saveLayerAlpha(null, (p * 255f).toInt().coerceIn(0, 255))
+        } else {
+            c.save()
+        }
         c.translate(0f, slideOffset)
 
-        val sheetPath = Path().apply {
-            addRoundRect(
-                RectF(0f, sheetTop, w, h + 24f),
-                floatArrayOf(20f, 20f, 20f, 20f, 0f, 0f, 0f, 0f),
-                Path.Direction.CW,
-            )
-        }
-        val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = kit.card }
-        c.drawPath(sheetPath, fillPaint)
-        val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = 1f
-            color = kit.border
-        }
-        c.drawPath(sheetPath, strokePaint)
+        val sheetPath = view.motion.scratchPath
+        sheetPath.reset()
+        view.motion.scratchRect.set(0f, sheetTop, w, h + 24f)
+        sheetPath.addRoundRect(
+            view.motion.scratchRect,
+            SHEET_TOP_RADII,
+            Path.Direction.CW,
+        )
+        val paint = view.motion.scratchPaint
+        paint.reset()
+        paint.isAntiAlias = true
+        paint.style = Paint.Style.FILL
+        paint.color = kit.card
+        c.drawPath(sheetPath, paint)
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 1f
+        paint.color = kit.border
+        c.drawPath(sheetPath, paint)
 
         if (view.storeRatingsSheetOpen) {
             view.bounds["storeRatingsNoop"] = RectF(0f, sheetTop, w, h)

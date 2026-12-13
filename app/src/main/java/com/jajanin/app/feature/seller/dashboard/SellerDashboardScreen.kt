@@ -29,6 +29,7 @@ import com.jajanin.app.core.ui.press
 import com.jajanin.app.core.ui.putVisible
 import com.jajanin.app.core.ui.statusLabel
 import com.jajanin.app.core.ui.statusNextAction
+import com.jajanin.app.core.ui.withPressScale
 import com.jajanin.app.core.util.formatRupiah
 import com.jajanin.app.core.util.formatRupiahLong
 import com.jajanin.app.core.util.statusSortOrder
@@ -157,10 +158,31 @@ internal fun JajaninView.drawAdminDashboard(c: Canvas, w: Float, h: Float) {
 
     var y = 78f + off
 
-    // 1. Open Editorial Revenue & Queue Capacity Section (No heavy outer box)
+    val nowMs = android.os.SystemClock.uptimeMillis()
+    val reduced = isReducedMotion()
+    motion.sellerDashboardStagger.triggerIfChanged(if (today.isEmpty()) "empty" else "loaded:dash", nowMs)
+
+    // 1. Open Editorial Revenue & Queue Capacity Section (Rolling numbers for revenue & counters)
     if (visible(y, y + 76f)) {
         kit.text(c, "Omzet hari ini", 20f, y + 12f, 11f, kit.muted, true)
-        kit.textFitted(c, formatRupiahLong(revenue), 20f, y + 44f, 220f, 28f, 18f, kit.ink, true)
+        val revText = formatRupiahLong(revenue)
+        var revSize = 28f
+        while (revSize > 18f && kit.measure(revText, revSize, true) > 220f) {
+            revSize -= 1f
+        }
+        motion.drawRollingText(
+            c = c,
+            key = "admin_rev_today",
+            value = revenue,
+            formatted = revText,
+            x = 20f,
+            baselineY = y + 44f,
+            textSize = revSize,
+            color = kit.ink,
+            bold = true,
+            nowMs = nowMs,
+            reducedMotion = reduced,
+        )
         kit.text(c, "$completed selesai  ·  $nonCancelledCount total pesanan", 20f, y + 64f, 11f, kit.muted)
 
         // Vertical divider + Active Orders & Pre-Order Breakdown (tanpa batas 10 maks)
@@ -170,7 +192,19 @@ internal fun JajaninView.drawAdminDashboard(c: Canvas, w: Float, h: Float) {
         val todayActive = (activeOrders.size - poActive).coerceAtLeast(0)
         kit.line(c, 246f, y + 4f, 246f, y + 66f, kit.divider)
         kit.text(c, "Pesanan aktif", 260f, y + 12f, 11f, kit.muted, true)
-        kit.text(c, "$active", 260f, y + 42f, 24f, kit.blue, true)
+        motion.drawRollingText(
+            c = c,
+            key = "admin_active_cnt",
+            value = active.toLong(),
+            formatted = "$active",
+            x = 260f,
+            baselineY = y + 42f,
+            textSize = 24f,
+            color = kit.blue,
+            bold = true,
+            nowMs = nowMs,
+            reducedMotion = reduced,
+        )
         val activeW = kit.measure("$active", 24f, true)
         kit.text(c, "aktif", 260f + activeW + 5f, y + 40f, 11f, kit.muted, true)
         kit.textEllipsized(
@@ -201,7 +235,19 @@ internal fun JajaninView.drawAdminDashboard(c: Canvas, w: Float, h: Float) {
             val left = 20f + idx * colW
             val cell = RectF(left, y, left + colW, y + 54f)
             if (idx > 0) kit.line(c, left, y + 8f, left, y + 46f, kit.divider)
-            kit.text(c, count.toString(), left + 14f, y + 25f, 18f, kit.ink, true)
+            motion.drawRollingText(
+                c = c,
+                key = "admin_pipe_$idx",
+                value = count.toLong(),
+                formatted = count.toString(),
+                x = left + 14f,
+                baselineY = y + 25f,
+                textSize = 18f,
+                color = kit.ink,
+                bold = true,
+                nowMs = nowMs,
+                reducedMotion = reduced,
+            )
             sellerDot(c, left + 17f, y + 40f, color, 3f)
             kit.textEllipsized(c, label, left + 24f, y + 43.5f, colW - 28f, 10f, kit.muted, true)
             press(c, "sellerPipeline:$label", cell, 8f)
@@ -235,13 +281,24 @@ internal fun JajaninView.drawAdminDashboard(c: Canvas, w: Float, h: Float) {
         y += 20f
 
         val shownUrgent = urgentOrders.take(5)
-        shownUrgent.forEach { order ->
+        shownUrgent.forEachIndexed { idx, order ->
             val summaryLines = kit.wrap("${order.itemCount} item · ${order.itemsSummary}", 280f, 11.5f, maxLines = 3, bold = true)
                 .ifEmpty { listOf("${order.itemCount} item") }
             val extraH = ((summaryLines.size - 1).coerceAtLeast(0)) * 14.5f
             val rowH = 112f + extraH
-            if (visible(y, y + rowH)) {
-                drawCompactOrderRow(c, order, summaryLines, extraH, y, rowH, bottomLimit)
+            val stagger = motion.sellerDashboardStagger.sample(idx, nowMs, reduced)
+            motion.requestFrameIf(stagger.isAnimating)
+            if (visible(y + stagger.offsetY, y + rowH + stagger.offsetY)) {
+                val save = if (stagger.alpha < 0.995f) {
+                    c.saveLayerAlpha(null, (stagger.alpha * 255f).toInt().coerceIn(0, 255))
+                } else {
+                    c.save()
+                }
+                if (stagger.offsetY != 0f) c.translate(0f, stagger.offsetY)
+                withPressScale(c, "adminOrder:${order.id}", RectF(20f, y, 370f, y + rowH)) {
+                    drawCompactOrderRow(c, order, summaryLines, extraH, y, rowH, bottomLimit)
+                }
+                c.restoreToCount(save)
             }
             y += rowH + 8f
         }
@@ -310,7 +367,9 @@ internal fun JajaninView.drawAdminDashboard(c: Canvas, w: Float, h: Float) {
     )
     drawAdminNav(c, w, h, "Dashboard")
 
-    if (adminNotifOpen) drawNotifPanel(c, w, h, today)
+    if (adminNotifOpen || motion.adminNotifSheet.progress > 0.005f) {
+        drawNotifPanel(c, w, h, today)
+    }
 }
 
 /**
@@ -475,12 +534,16 @@ private fun JajaninView.drawSellerOrdersBoard(c: Canvas, w: Float, h: Float) {
         }
     }
 
-    // 2. POS Order Rows
+    // 2. POS Order Rows (stagger on enter/load + layout animation on filter change)
+    val boardNowMs = android.os.SystemClock.uptimeMillis()
+    val boardReduced = isReducedMotion()
+    motion.sellerDashboardStagger.triggerIfChanged(if (filtered.isEmpty()) "empty:board" else "loaded:board", boardNowMs)
+    motion.sellerLayout.beginFrame()
     if (filtered.isEmpty()) {
         drawOrdersEmpty(c, y, h)
         y += 96f
     } else {
-        filtered.forEach { order ->
+        filtered.forEachIndexed { idx, order ->
             val hasNext = statusNextAction(order.status) != null
             val totalStr = formatRupiah(order.totalIdr)
             val totalWidth = kit.measure(totalStr, 12.5f, true)
@@ -489,12 +552,42 @@ private fun JajaninView.drawSellerOrdersBoard(c: Canvas, w: Float, h: Float) {
                 .ifEmpty { listOf("${order.itemCount} item") }
             val extraH = ((summaryLines.size - 1).coerceAtLeast(0)) * 14.5f
             val rowH = (if (hasNext) 150f else 116f) + extraH
-            if (visible(y, y + rowH)) {
-                drawOrderCard(c, order, summaryLines, extraH, y, rowH, bottomLimit)
+            val logicalTop = y - off
+            val layoutSample = motion.sellerLayout.sampleItem(
+                id = order.id,
+                targetLeft = 20f,
+                targetTop = logicalTop,
+                targetRight = 370f,
+                targetBottom = logicalTop + rowH,
+                nowMs = boardNowMs,
+                reducedMotion = boardReduced,
+            )
+            val stagger = motion.sellerDashboardStagger.sample(idx, boardNowMs, boardReduced)
+            motion.requestFrameIf(layoutSample.isAnimating || stagger.isAnimating)
+            if (visible(y + layoutSample.dy + stagger.offsetY, y + rowH + layoutSample.dy + stagger.offsetY)) {
+                val combinedAlpha = (layoutSample.alpha * stagger.alpha).coerceIn(0f, 1f)
+                val save = if (combinedAlpha < 0.995f) {
+                    c.saveLayerAlpha(null, (combinedAlpha * 255f).toInt().coerceIn(0, 255))
+                } else {
+                    c.save()
+                }
+                if (layoutSample.dx != 0f || layoutSample.dy != 0f || stagger.offsetY != 0f) {
+                    c.translate(layoutSample.dx, layoutSample.dy + stagger.offsetY)
+                }
+                withPressScale(c, "adminOrder:${order.id}", RectF(20f, y, 370f, y + rowH)) {
+                    drawOrderCard(c, order, summaryLines, extraH, y, rowH, bottomLimit)
+                }
+                c.restoreToCount(save)
             }
             y += rowH + 10f
         }
     }
+    val exitAlpha = motion.sellerLayout.exitingSlots(boardNowMs, motion.scratchExiting)
+    if (exitAlpha > 0.01f) {
+        motion.drawExitingGhosts(c, kit, off, 8f, exitAlpha)
+        motion.requestFrameIf(true)
+    }
+    motion.requestFrameIf(motion.sellerLayout.endFrame(boardNowMs, boardReduced))
 
     c.restoreToCount(bodySave)
     contentHeight = (y - off) + FAB_SIZE + FAB_BOTTOM_GAP + 8f
@@ -506,7 +599,9 @@ private fun JajaninView.drawSellerOrdersBoard(c: Canvas, w: Float, h: Float) {
     )
     drawAdminNav(c, w, h, "Pesanan")
 
-    if (adminNotifOpen) drawNotifPanel(c, w, h, today)
+    if (adminNotifOpen || motion.adminNotifSheet.progress > 0.005f) {
+        drawNotifPanel(c, w, h, today)
+    }
 }
 
 private fun JajaninView.drawCompactOrderRow(
@@ -702,7 +797,7 @@ private fun JajaninView.drawCleanSellerProductRow(
 
     // Right side: Availability Toggle Switch
     val toggle = RectF(316f, top + 34f, 370f, top + 70f)
-    sellerSwitch(c, product.available, 370f, top + 52f)
+    sellerSwitch(c, product.available, 370f, top + 52f, key = "dashProd:${product.id}")
     bounds.putVisible(
         "productToggle:$id",
         toggle,
@@ -947,8 +1042,17 @@ private fun JajaninView.drawSellerTopHeader(
 }
 
 private fun JajaninView.drawNotifPanel(c: Canvas, w: Float, h: Float, today: List<AdminOrder>) {
-    kit.rect(c, 0f, 0f, w, h, Color.argb(150, 15, 20, 35))
-    bounds["adminNotifClose"] = RectF(0f, 0f, w, h)
+    val nowMs = android.os.SystemClock.uptimeMillis()
+    val reduced = isReducedMotion()
+    val sample = motion.adminNotifSheet.sample(nowMs, reduced)
+    motion.requestFrameIf(sample.isAnimating)
+    if (!sample.isVisible) return
+
+    val scrimAlpha = (150f * sample.scrimAlpha).toInt().coerceIn(0, 150)
+    kit.rect(c, 0f, 0f, w, h, Color.argb(scrimAlpha, 15, 20, 35))
+    if (adminNotifOpen) {
+        bounds["adminNotifClose"] = RectF(0f, 0f, w, h)
+    }
 
     val rows = ArrayList<Pair<AdminOrder, Boolean>>()
     today.filter { order ->
@@ -965,16 +1069,28 @@ private fun JajaninView.drawNotifPanel(c: Canvas, w: Float, h: Float, today: Lis
     val panelTop = 72f
     val lineH = 58f
     val panelBottom = minOf(panelTop + 46f + shown.size * lineH + 10f, h - 94f)
+
+    val panelSave = if (sample.progress < 0.995f) {
+        c.saveLayerAlpha(null, (sample.progress * 255f).toInt().coerceIn(0, 255))
+    } else {
+        c.save()
+    }
+    if (!reduced) {
+        val slideY = (1f - sample.translateFactor) * -32f
+        c.translate(0f, slideY)
+    }
+
     sellerSurface(c, RectF(16f, panelTop, w - 16f, panelBottom))
     kit.text(c, "Notifikasi Cepat", SellerTokens.PAD + 4f, panelTop + 30f, 15f, kit.ink, true)
 
     val close = RectF(336f, panelTop + 8f, 372f, panelTop + 44f)
     drawIcon(c, "close", close.centerX(), close.centerY(), 15f, kit.muted)
-    bounds["adminNotifCloseBtn"] = RectF(close)
+    if (adminNotifOpen) bounds["adminNotifCloseBtn"] = RectF(close)
     kit.line(c, 24f, panelTop + 44f, 366f, panelTop + 44f, kit.divider)
 
     if (shown.isEmpty()) {
         kit.textEllipsized(c, "Belum ada notifikasi baru.", 24f, panelTop + 72f, 330f, 12f, kit.muted)
+        c.restoreToCount(panelSave)
         return
     }
     shown.forEachIndexed { index, (order, isNew) ->
@@ -990,6 +1106,9 @@ private fun JajaninView.drawNotifPanel(c: Canvas, w: Float, h: Float, today: Lis
         )
         if (index < shown.size - 1) sellerDivider(c, top + lineH, 24f, 366f)
         press(c, "adminNotifOrder:${order.id}", RectF(20f, top + 2f, 370f, top + lineH - 2f), 6f)
-        bounds["adminNotifOrder:${order.id}"] = RectF(20f, top + 2f, 370f, top + lineH - 2f)
+        if (adminNotifOpen) {
+            bounds["adminNotifOrder:${order.id}"] = RectF(20f, top + 2f, 370f, top + lineH - 2f)
+        }
     }
+    c.restoreToCount(panelSave)
 }

@@ -12,6 +12,8 @@ import android.graphics.Shader
 import com.jajanin.app.JajaninView
 import com.jajanin.app.core.constants.SERVICE_FEE
 import com.jajanin.app.core.navigation.Screen
+import com.jajanin.app.core.ui.MotionSpec
+import com.jajanin.app.core.ui.MorphPhase
 import com.jajanin.app.core.ui.ProductImageCache
 import com.jajanin.app.core.ui.components.AppIcon
 import com.jajanin.app.core.ui.components.StoreAvatar
@@ -400,11 +402,42 @@ internal fun JajaninView.drawCheckout(c: Canvas, w: Float, h: Float) {
     } else {
         "Hari Ini · $activeSession"
     }
+    val nowMs = android.os.SystemClock.uptimeMillis()
+    val reduced = isReducedMotion()
     summaryRow(c, "Jadwal ambil", scheduleText, totalY + 28f)
-    summaryRow(c, "Subtotal", formatRupiah(subtotal), totalY + 54f)
+    kit.textEllipsized(c, "Subtotal", 24f, totalY + 54f, 180f, 13f, kit.muted, false)
+    motion.drawRollingText(
+        c = c,
+        key = "checkout_subtotal",
+        value = subtotal.toLong(),
+        formatted = formatRupiah(subtotal),
+        x = 368f,
+        baselineY = totalY + 54f,
+        textSize = 13f,
+        color = kit.ink,
+        bold = true,
+        nowMs = nowMs,
+        reducedMotion = reduced,
+        alignRight = true,
+    )
     summaryRow(c, "Biaya layanan", formatRupiah(SERVICE_FEE), totalY + 80f)
     kit.line(c, 22f, totalY + 98f, 368f, totalY + 98f)
-    summaryRow(c, "Total", formatRupiah(checkoutTotal(subtotal)), totalY + 126f, true)
+    val grandTotal = checkoutTotal(subtotal)
+    kit.textEllipsized(c, "Total", 24f, totalY + 126f, 160f, 13.5f, kit.ink, true)
+    motion.drawRollingText(
+        c = c,
+        key = "checkout_total",
+        value = grandTotal.toLong(),
+        formatted = formatRupiah(grandTotal),
+        x = 368f,
+        baselineY = totalY + 126f,
+        textSize = 14.5f,
+        color = kit.blue,
+        bold = true,
+        nowMs = nowMs,
+        reducedMotion = reduced,
+        alignRight = true,
+    )
     val noteLine = if (activeMode == "pre_order") {
         "Pesanan belum lunas dapat dibatalkan; setelah dibayar lunas tidak dapat dibatalkan."
     } else {
@@ -455,17 +488,32 @@ internal fun JajaninView.drawCheckout(c: Canvas, w: Float, h: Float) {
     kit.rect(c, 0f, h - 84f, w, h, kit.bg)
     kit.line(c, 20f, h - 84f, 370f, h - 84f, kit.divider)
     val cta = RectF(20f, h - 72f, 370f, h - 18f)
-    if (placingOrder) {
-        kit.rounded(c, cta, kit.muted, 14f)
-        kit.centerText(c, "Membuat pesanan...", cta, 14f, Color.WHITE, true)
-    } else if (checkoutBlockReason != null) {
+    if (placingOrder && motion.checkoutMorph.phase == MorphPhase.IDLE) {
+        motion.checkoutMorph.setLoading(nowMs)
+    }
+    if (checkoutBlockReason != null && motion.checkoutMorph.phase == MorphPhase.IDLE) {
         kit.rounded(c, cta, kit.dangerBorder, 14f, kit.danger)
         kit.centerText(c, checkoutBlockReason, cta, 13f, kit.danger, true)
     } else {
         val activeMethod = if (poRequiresQris || checkoutPayment == "qris") "qris" else "cash"
         val prefix = if (activeMode == "pre_order") "Buat Pre-Order" else "Buat pesanan"
-        kit.button(c, if (activeMethod == "cash") "$prefix · bayar tunai" else "$prefix · bayar Midtrans", cta)
-        bounds["pay"] = RectF(cta)
+        val idleLabel = if (activeMethod == "cash") "$prefix · bayar tunai" else "$prefix · bayar Midtrans"
+        motion.drawMorphCta(
+            c = c,
+            kit = kit,
+            targetRect = cta,
+            idleLabel = idleLabel,
+            idleFill = kit.solidBlue,
+            state = motion.checkoutMorph,
+            nowMs = nowMs,
+            reducedMotion = reduced,
+            cornerRadius = 14f,
+            textSize = 14f,
+            loadingLabel = "Membuat pesanan...",
+        )
+        if (!placingOrder && motion.checkoutMorph.phase == MorphPhase.IDLE) {
+            bounds["pay"] = RectF(cta)
+        }
     }
 }
 
@@ -519,10 +567,24 @@ internal fun JajaninView.drawPayment(c: Canvas, w: Float, h: Float) {
     y += 58f
 
     // 2. Total & Pickup Code Card
+    val payNowMs = android.os.SystemClock.uptimeMillis()
+    val payReduced = isReducedMotion()
     val amtCard = RectF(20f, y, 370f, y + 66f)
     kit.rounded(c, amtCard, kit.card, 12f, kit.border)
     kit.text(c, "Total tagihan Midtrans", 34f, y + 22f, 11f, kit.muted)
-    kit.text(c, formatRupiah(qrisAmount), 34f, y + 50f, 22f, kit.ink, true)
+    motion.drawRollingText(
+        c = c,
+        key = "payment_amount",
+        value = qrisAmount.toLong(),
+        formatted = formatRupiah(qrisAmount),
+        x = 34f,
+        baselineY = y + 50f,
+        textSize = 22f,
+        color = kit.ink,
+        bold = true,
+        nowMs = payNowMs,
+        reducedMotion = payReduced,
+    )
     if (!lastOrderPickup.isNullOrBlank()) {
         val codePill = RectF(268f, y + 19f, 356f, y + 47f)
         kit.rounded(c, codePill, kit.tint, 8f)
@@ -593,26 +655,33 @@ internal fun JajaninView.drawPayment(c: Canvas, w: Float, h: Float) {
 
     header(c, "Pembayaran Midtrans")
 
-    // Sticky Bottom CTA
+    // Sticky Bottom CTA (in-place morph: full pill -> spinner -> kit.success checkmark)
     kit.rect(c, 0f, bodyBottom, w, h, kit.bg)
     kit.line(c, 20f, bodyBottom, 370f, bodyBottom, kit.divider)
     val cta = RectF(20f, h - 72f, w - 20f, h - 16f)
-    when {
-        isExpired -> {
-            kit.rounded(c, cta, kit.muted, 14f)
-            kit.centerText(c, "Waktu Bayar Habis", cta, 14f, Color.WHITE, true)
+    if (isExpired && motion.paymentMorph.phase != MorphPhase.SUCCESS) {
+        kit.rounded(c, cta, kit.muted, 14f)
+        kit.centerText(c, "Waktu Bayar Habis", cta, 14f, Color.WHITE, true)
+    } else {
+        if ((qrisLoading || qrisCheckingStatus) && motion.paymentMorph.phase == MorphPhase.IDLE) {
+            motion.paymentMorph.setLoading(payNowMs)
+        } else if (!qrisLoading && !qrisCheckingStatus && motion.paymentMorph.phase == MorphPhase.LOADING) {
+            motion.paymentMorph.setError(payNowMs)
         }
-        qrisLoading -> {
-            kit.rounded(c, cta, kit.muted, 14f)
-            kit.centerText(c, "Menyiapkan Midtrans...", cta, 14f, Color.WHITE, true)
-        }
-        qrisCheckingStatus -> {
-            kit.rounded(c, cta, kit.muted, 14f)
-            kit.centerText(c, "Memproses Pembayaran...", cta, 14f, Color.WHITE, true)
-        }
-        else -> {
-            kit.rounded(c, cta, kit.solidBlue, 14f)
-            kit.centerText(c, "Buka Pembayaran Midtrans", cta, 14f, Color.WHITE, true)
+        motion.drawMorphCta(
+            c = c,
+            kit = kit,
+            targetRect = cta,
+            idleLabel = "Buka Pembayaran Midtrans",
+            idleFill = kit.solidBlue,
+            state = motion.paymentMorph,
+            nowMs = payNowMs,
+            reducedMotion = payReduced,
+            cornerRadius = 14f,
+            textSize = 14f,
+            loadingLabel = if (qrisLoading) "Menyiapkan Midtrans..." else "Memproses Pembayaran...",
+        )
+        if (!qrisLoading && !qrisCheckingStatus && motion.paymentMorph.phase == MorphPhase.IDLE) {
             bounds["midtransOpenSnap"] = RectF(cta)
         }
     }
@@ -659,25 +728,43 @@ internal fun JajaninView.drawProductDetail(c: Canvas, w: Float, h: Float) {
     val showSolidTopBar = scroll > heroH - 76f
     val bodyHitTop = if (showSolidTopBar) 60f else 0f
 
+    val detailNowMs = android.os.SystemClock.uptimeMillis()
+    val detailReduced = isReducedMotion()
+    val sharedForward = if (!motion.sharedElement.reverse && motion.sharedElement.hasOriginFor("product", product.id)) {
+        motion.sharedElement.sample(detailNowMs, detailReduced)
+    } else {
+        null
+    }
+    motion.requestFrameIf(sharedForward?.active == true)
+
     val bodySave = c.save()
     c.clipRect(0f, 0f, w, bodyBottom)
 
-    // 1. Full Image Display Hero Gallery (object-fit: contain / ContentScale.Fit, tanpa cropping)
+    // 1. Full Image Display Hero Gallery (expands from tapped card rect via Shared Element)
     val heroRect = RectF(0f, off, w, heroH + off)
-    drawDetailPhotoUrl(c, product, activePhotoUrl, heroRect, 0f, galleryBg)
-    kit.line(c, 0f, heroRect.bottom, w, heroRect.bottom, kit.divider)
-    val topScrimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        shader = LinearGradient(
-            0f,
-            heroRect.top,
-            0f,
-            heroRect.top + 64f,
-            Color.argb(80, 0, 0, 0),
-            Color.TRANSPARENT,
-            Shader.TileMode.CLAMP,
-        )
+    val drawHeroRect = if (sharedForward != null && sharedForward.active && !sharedForward.fadeOnly) {
+        motion.sharedElement.interpolateRect(motion.scratchRect, heroRect.left, heroRect.top, heroRect.right, heroRect.bottom, sharedForward.eased)
+        motion.scratchRect
+    } else {
+        heroRect
     }
-    c.drawRect(0f, heroRect.top, w, heroRect.top + 64f, topScrimPaint)
+    val heroRadius = if (sharedForward != null && sharedForward.active && !sharedForward.fadeOnly) {
+        MotionSpec.lerp(motion.sharedElement.fromRadius, 0f, sharedForward.eased)
+    } else {
+        0f
+    }
+    drawDetailPhotoUrl(c, product, activePhotoUrl, drawHeroRect, heroRadius, galleryBg)
+    val contentRevealSave = if (sharedForward != null && sharedForward.active) {
+        val alpha = (sharedForward.eased.coerceIn(0f, 1f) * 255f).toInt().coerceIn(0, 255)
+        c.saveLayerAlpha(null, alpha)
+    } else {
+        -1
+    }
+    kit.line(c, 0f, heroRect.bottom, w, heroRect.bottom, kit.divider)
+    motion.scratchPaint.reset()
+    motion.scratchPaint.isAntiAlias = true
+    motion.scratchPaint.color = Color.argb(56, 0, 0, 0)
+    c.drawRect(0f, heroRect.top, w, heroRect.top + 56f, motion.scratchPaint)
 
     if (photos.size > 1) {
         val navY = heroRect.centerY()
@@ -741,7 +828,20 @@ internal fun JajaninView.drawProductDetail(c: Canvas, w: Float, h: Float) {
 
     // 2. Price + Sold Count + Favorite + Product Title Block
     curY += 14f
-    kit.text(c, formatRupiah(product.priceIdr), 18f, curY + 21f, 23f, kit.blue, true)
+    val detailTotalIdr = product.priceIdr * quantity.coerceAtLeast(1)
+    motion.drawRollingText(
+        c = c,
+        key = "detail_price:${product.id}",
+        value = detailTotalIdr.toLong(),
+        formatted = formatRupiah(detailTotalIdr),
+        x = 18f,
+        baselineY = curY + 21f,
+        textSize = 23f,
+        color = kit.blue,
+        bold = true,
+        nowMs = detailNowMs,
+        reducedMotion = detailReduced,
+    )
 
     val favRect = RectF(344f, curY + 1f, 376f, curY + 31f)
     drawIcon(
@@ -1001,6 +1101,7 @@ internal fun JajaninView.drawProductDetail(c: Canvas, w: Float, h: Float) {
         curY += 54f
     }
 
+    if (contentRevealSave >= 0) c.restoreToCount(contentRevealSave)
     c.restoreToCount(bodySave)
     contentHeight = (curY - off) + footerH + 22f
 
@@ -1088,21 +1189,26 @@ internal fun JajaninView.drawProductDetail(c: Canvas, w: Float, h: Float) {
     if (available) {
         press(c, "detailOpenSheet:buy", buyRect, 0f)
         kit.centerText(c, "Beli Sekarang", RectF(buyRect.left, barTop + 11f, buyRect.right, barTop + 33f), 13.5f, Color.WHITE, true)
-        kit.centerText(c, formatRupiah(product.priceIdr), RectF(buyRect.left, barTop + 34f, buyRect.right, h - 7f), 11.5f, Color.argb(230, 255, 255, 255), true)
+        kit.centerText(c, formatRupiah(product.priceIdr * quantity.coerceAtLeast(1)), RectF(buyRect.left, barTop + 34f, buyRect.right, h - 7f), 11.5f, Color.argb(230, 255, 255, 255), true)
         bounds["detailOpenSheet:buy"] = buyRect
     } else {
         kit.centerText(c, unavailBadge ?: "HABIS", buyRect, 14f, Color.WHITE, true)
     }
 
-    // 10. Bottom Sheet Variant & Quantity Picker (Foto 3 — triggered by Keranjang / Beli Sekarang / Variasi)
-    val sheetMode = detailSheetMode
-    if (sheetMode != null && available) {
-        drawProductVariantBottomSheet(c, w, h, product, room, sheetMode)
+    // 10. Bottom Sheet Variant & Quantity Picker (240ms ease-out enter / 150ms ease-in exit)
+    val sheetSample = motion.variantSheet.sample(detailNowMs, detailReduced)
+    motion.requestFrameIf(sheetSample.isAnimating)
+    val activeSheetMode = detailSheetMode ?: detailSheetLastMode
+    if (sheetSample.isVisible && activeSheetMode != null && available) {
+        drawProductVariantBottomSheet(c, w, h, product, room, activeSheetMode, sheetSample, detailNowMs, detailReduced)
     } else {
+        if (detailSheetMode == null) detailSheetLastMode = null
         detailSheetMaxScroll = 0f
         detailSheetTopY = h
     }
 }
+
+private val DETAIL_SHEET_RADII = floatArrayOf(20f, 20f, 20f, 20f, 0f, 0f, 0f, 0f)
 
 private fun JajaninView.drawProductVariantBottomSheet(
     c: Canvas,
@@ -1111,10 +1217,16 @@ private fun JajaninView.drawProductVariantBottomSheet(
     product: com.jajanin.app.data.model.ProductRow,
     room: String,
     mode: String,
+    sheetSample: com.jajanin.app.core.ui.OverlaySample,
+    nowMs: Long,
+    reduced: Boolean,
 ) {
-    // 1. Dimmed Scrim (tap outside sheet closes it)
-    c.drawColor(Color.argb(156, 0, 0, 0))
-    bounds["detailSheetClose"] = RectF(0f, 0f, w, h)
+    // 1. Animated Dimmed Scrim (tap outside sheet closes it)
+    val scrimAlpha = (156f * sheetSample.scrimAlpha).toInt().coerceIn(0, 156)
+    c.drawColor(Color.argb(scrimAlpha, 0, 0, 0))
+    if (detailSheetMode != null) {
+        bounds["detailSheetClose"] = RectF(0f, 0f, w, h)
+    }
 
     val sections = product.activeVariantSections
     val headerH = 114f
@@ -1149,32 +1261,54 @@ private fun JajaninView.drawProductVariantBottomSheet(
     detailSheetScroll = detailSheetScroll.coerceIn(0f, detailSheetMaxScroll)
     detailSheetTopY = sheetTop
 
-    // 2. Sheet Surface (rounded top corners)
-    val sheetPath = Path().apply {
-        addRoundRect(
-            RectF(0f, sheetTop, w, h + 24f),
-            floatArrayOf(20f, 20f, 20f, 20f, 0f, 0f, 0f, 0f),
-            Path.Direction.CW,
-        )
+    val slideOffset = if (reduced) 0f else (1f - sheetSample.translateFactor) * sheetH
+    val sheetSave = if (reduced && sheetSample.progress < 0.999f) {
+        c.saveLayerAlpha(null, (sheetSample.progress * 255f).toInt().coerceIn(0, 255))
+    } else {
+        c.save()
     }
-    val sheetFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = kit.card }
-    c.drawPath(sheetPath, sheetFill)
-    val sheetStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = 1f
-        color = kit.border
-    }
-    c.drawPath(sheetPath, sheetStroke)
-    // Swallow taps on sheet background so tapping empty sheet area doesn't dismiss it
-    bounds["detailSheetNoop"] = RectF(0f, sheetTop, w, h)
+    c.translate(0f, slideOffset)
 
-    // 3. Sheet Header (Product thumbnail + Price + Schedule pill + Stock + Selected summary + Close X)
+    // 2. Sheet Surface (pre-allocated Path/Paint — zero allocations inside onDraw)
+    val sheetPath = motion.scratchPath
+    sheetPath.reset()
+    motion.scratchRect.set(0f, sheetTop, w, h + 24f)
+    sheetPath.addRoundRect(motion.scratchRect, DETAIL_SHEET_RADII, Path.Direction.CW)
+    val paint = motion.scratchPaint
+    paint.reset()
+    paint.isAntiAlias = true
+    paint.style = Paint.Style.FILL
+    paint.color = kit.card
+    c.drawPath(sheetPath, paint)
+    paint.style = Paint.Style.STROKE
+    paint.strokeWidth = 1f
+    paint.color = kit.border
+    c.drawPath(sheetPath, paint)
+    // Swallow taps on sheet background so tapping empty sheet area doesn't dismiss it
+    if (detailSheetMode != null) {
+        bounds["detailSheetNoop"] = RectF(0f, sheetTop, w, h)
+    }
+
+    // 3. Sheet Header (Product thumbnail + Rolling Total Price + Schedule pill + Stock + Close X)
     val thumbRect = RectF(18f, sheetTop + 16f, 102f, sheetTop + 100f)
     val activeThumbUrl = product.allImageUrls.getOrNull(detailPhotoIndex.coerceAtLeast(0))
     drawDetailPhotoUrl(c, product, activeThumbUrl, thumbRect, 10f)
     kit.rounded(c, thumbRect, Color.TRANSPARENT, 10f, kit.border)
 
-    kit.text(c, formatRupiah(product.priceIdr), 114f, sheetTop + 37f, 20f, kit.blue, true)
+    val liveTotalIdr = product.priceIdr * quantity.coerceAtLeast(1)
+    motion.drawRollingText(
+        c = c,
+        key = "detail_sheet_total:${product.id}",
+        value = liveTotalIdr.toLong(),
+        formatted = formatRupiah(liveTotalIdr),
+        x = 114f,
+        baselineY = sheetTop + 37f,
+        textSize = 20f,
+        color = kit.blue,
+        bold = true,
+        nowMs = nowMs,
+        reducedMotion = reduced,
+    )
     val schedBadge = product.scheduleBadgeLabel
     val nextOnly = product.orderSchedule == "next_day"
     val schedW = (kit.measure(schedBadge, 9.5f, true) + 14f).coerceAtMost(130f)
@@ -1276,7 +1410,10 @@ private fun JajaninView.drawProductVariantBottomSheet(
     kit.rounded(c, ctaRect, kit.solidBlue, 12f)
     kit.centerText(c, ctaLabel, ctaRect, 14f, Color.WHITE, true)
     press(c, "detailSheetConfirm:$mode", ctaRect, 12f)
-    bounds["detailSheetConfirm:$mode"] = ctaRect
+    if (detailSheetMode != null) {
+        bounds["detailSheetConfirm:$mode"] = ctaRect
+    }
+    c.restoreToCount(sheetSave)
 }
 
 private fun JajaninView.drawDetailPhotoUrl(

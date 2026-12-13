@@ -13,6 +13,8 @@ import com.jajanin.app.core.constants.STATUS_PENDING
 import com.jajanin.app.core.constants.STATUS_PREPARING
 import com.jajanin.app.core.constants.STATUS_PROCESSING_LEGACY
 import com.jajanin.app.core.constants.STATUS_READY
+import com.jajanin.app.core.ui.MorphPhase
+import com.jajanin.app.core.ui.MotionSpec
 import com.jajanin.app.core.ui.ProductImageCache
 import com.jajanin.app.core.ui.components.drawCenteredButtonWithArrow
 import com.jajanin.app.core.ui.components.drawTrailingActionWithArrow
@@ -58,10 +60,39 @@ internal fun JajaninView.drawAdminDetail(c: Canvas, w: Float, h: Float) {
             contentHeight = 0f
         }
         else -> {
+            val nowMs = android.os.SystemClock.uptimeMillis()
+            val reduced = isReducedMotion()
+            val sharedForward = if (!motion.sharedElement.reverse && motion.sharedElement.hasOriginFor("order", order.id)) {
+                motion.sharedElement.sample(nowMs, reduced)
+            } else {
+                null
+            }
+            motion.requestFrameIf(sharedForward?.active == true)
+
             val bodySave = c.save()
             c.clipRect(0f, 60f, w, h - 68f)
 
             var y = 76f + off
+
+            if (sharedForward != null && sharedForward.active && !sharedForward.fadeOnly) {
+                motion.sharedElement.interpolateRect(motion.scratchRect, 20f, y, 370f, y + 106f, sharedForward.eased)
+                val r = MotionSpec.lerp(motion.sharedElement.fromRadius, 12f, sharedForward.eased)
+                val shellAlpha = ((1f - sharedForward.eased * 0.85f).coerceIn(0f, 1f) * 255f).toInt()
+                val shellSave = c.saveLayerAlpha(null, shellAlpha)
+                kit.rounded(c, motion.scratchRect, kit.card, r, kit.blue)
+                c.restoreToCount(shellSave)
+            }
+            val revealSave = if (sharedForward != null && sharedForward.active) {
+                val a = (sharedForward.eased.coerceIn(0f, 1f) * 255f).toInt().coerceIn(0, 255)
+                val sv = c.saveLayerAlpha(null, a)
+                if (!sharedForward.fadeOnly) {
+                    val scale = MotionSpec.lerp(0.95f, 1f, sharedForward.eased)
+                    c.scale(scale, scale, w * 0.5f, y + 52f)
+                }
+                sv
+            } else {
+                -1
+            }
 
             if (adminDetailError != null) {
                 val errorCard = RectF(20f, y, 370f, y + 38f)
@@ -457,6 +488,7 @@ internal fun JajaninView.drawAdminDetail(c: Canvas, w: Float, h: Float) {
                 endPayY = lockBanner.bottom
             }
 
+            if (revealSave >= 0) c.restoreToCount(revealSave)
             c.restoreToCount(bodySave)
             contentHeight = (endPayY - off) + 24f
         }
@@ -493,10 +525,28 @@ internal fun JajaninView.drawAdminDetail(c: Canvas, w: Float, h: Float) {
             kit.centerText(c, lockedLabel, cta, 12.5f, Color.rgb(183, 116, 0), true)
             bounds["adminSet:${next.second}"] = RectF(cta)
         } else {
-            kit.rounded(c, cta, kit.solidBlue, 8f)
-            drawCenteredButtonWithArrow(c, next.first, cta, 14f, Color.WHITE)
-            press(c, "adminSet:${next.second}", cta, 8f)
-            bounds["adminSet:${next.second}"] = RectF(cta)
+            val morphNow = android.os.SystemClock.uptimeMillis()
+            val morphReduced = isReducedMotion()
+            if (motion.adminStatusMorph.phase == MorphPhase.IDLE) {
+                kit.rounded(c, cta, kit.solidBlue, 8f)
+                drawCenteredButtonWithArrow(c, next.first, cta, 14f, Color.WHITE)
+                press(c, "adminSet:${next.second}", cta, 8f)
+                bounds["adminSet:${next.second}"] = RectF(cta)
+            } else {
+                motion.drawMorphCta(
+                    c = c,
+                    kit = kit,
+                    targetRect = cta,
+                    idleLabel = next.first,
+                    idleFill = kit.solidBlue,
+                    state = motion.adminStatusMorph,
+                    nowMs = morphNow,
+                    reducedMotion = morphReduced,
+                    cornerRadius = 8f,
+                    textSize = 13.5f,
+                    loadingLabel = "Memperbarui...",
+                )
+            }
         }
     } else if (order != null) {
         val terminal = order.status.lowercase() == STATUS_CANCELLED

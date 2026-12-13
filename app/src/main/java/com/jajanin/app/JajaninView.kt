@@ -408,6 +408,12 @@ internal class JajaninView(context: Context) : View(context) {
     internal var darkMode = false
     // Label mode tema aktif untuk baris Profil ("Terang"/"Gelap"/"Sistem").
     internal var themeLabel = "Gelap"
+    internal val motion = com.jajanin.app.core.ui.MotionKit()
+    internal var reduceMotionPref = false
+    internal var detailSheetLastMode: String? = null
+    private var reducedFadeAt = 0L
+    private var sheetDragMode = 0 // 0 none, 1 ratingsSheet, 2 adminNotifSheet
+    private var sheetDragStartProgress = 1f
     // Offset geser halaman saat ini (untuk chrome yang stabil: header/nav
     // menggambar dengan counter-translate sehingga tetap diam).
     internal var slideX = 0f
@@ -417,19 +423,31 @@ internal class JajaninView(context: Context) : View(context) {
     private var pageSlideOffset = 0f
     private var pageSlideAt = 0L
 
-    /** Hormati preferensi reduced-motion Android: matikan animasi bila skala 0. */
-    internal fun motionEnabled(): Boolean = runCatching {
+    /** Cek apakah sistem Android masih mengaktifkan animator (scale != 0). */
+    internal fun systemMotionEnabled(): Boolean = runCatching {
         android.provider.Settings.Global.getFloat(
             context.contentResolver,
             android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f,
         ) != 0f
     }.getOrDefault(true)
 
-    /** Mulai transisi geser halaman ke arah [dir]. */
+    /** Hormati preferensi reduced-motion Android & toggle in-app "Kurangi gerakan". */
+    internal fun motionEnabled(): Boolean = !reduceMotionPref && systemMotionEnabled()
+
+    internal fun isReducedMotion(): Boolean = !motionEnabled()
+
+    /** Mulai transisi geser halaman ke arah [dir] (atau fade 150ms saat reduced motion). */
     internal fun beginSlide(dir: Float) {
-        if (dir == 0f || !motionEnabled()) {
+        if (dir == 0f) {
             pageSlideDir = 0f
             pageSlideOffset = 0f
+            return
+        }
+        if (isReducedMotion()) {
+            pageSlideDir = 0f
+            pageSlideOffset = 0f
+            reducedFadeAt = SystemClock.uptimeMillis()
+            invalidate()
             return
         }
         pageSlideDir = dir
@@ -518,35 +536,38 @@ internal class JajaninView(context: Context) : View(context) {
     internal fun canGoBack(): Boolean = history.isNotEmpty()
 
     internal fun animateStoreRatingsSheet(open: Boolean) {
-        val target = if (open) 1f else 0f
-        if (storeRatingsSheetOpen == open && storeRatingsSheetProgress == target) return
-        storeRatingsSheetFrom = currentStoreRatingsProgress()
         storeRatingsSheetOpen = open
-        storeRatingsSheetAnimAt = SystemClock.uptimeMillis()
         if (open) storeRatingsSheetScroll = 0f
-        if (!motionEnabled()) {
-            storeRatingsSheetProgress = target
-        }
+        motion.ratingsSheet.setOpen(open, SystemClock.uptimeMillis(), isReducedMotion())
         invalidate()
     }
 
     internal fun currentStoreRatingsProgress(): Float {
-        val target = if (storeRatingsSheetOpen) 1f else 0f
-        if (!motionEnabled() || storeRatingsSheetAnimAt == 0L) {
-            storeRatingsSheetProgress = target
-            return target
-        }
-        val elapsed = (SystemClock.uptimeMillis() - storeRatingsSheetAnimAt).coerceAtLeast(0L)
-        val rawT = (elapsed / 240f).coerceIn(0f, 1f)
-        val eased = 1f - (1f - rawT) * (1f - rawT) * (1f - rawT)
-        val value = storeRatingsSheetFrom + (target - storeRatingsSheetFrom) * eased
-        storeRatingsSheetProgress = value
-        if (rawT < 1f) {
-            postInvalidateOnAnimation()
+        val sample = motion.ratingsSheet.sample(SystemClock.uptimeMillis(), isReducedMotion())
+        storeRatingsSheetProgress = sample.progress
+        motion.requestFrameIf(sample.isAnimating)
+        return sample.progress
+    }
+
+    internal fun animateAdminNotifSheet(open: Boolean) {
+        adminNotifOpen = open
+        motion.adminNotifSheet.setOpen(open, SystemClock.uptimeMillis(), isReducedMotion())
+        invalidate()
+    }
+
+    internal fun animateDetailSheet(mode: String?) {
+        val now = SystemClock.uptimeMillis()
+        if (mode != null) {
+            detailSheetLastMode = mode
+            detailSheetMode = mode
+            detailSheetScroll = 0f
+            motion.variantSheet.setOpen(true, now, isReducedMotion())
         } else {
-            storeRatingsSheetProgress = target
+            detailSheetMode = null
+            detailSheetScroll = 0f
+            motion.variantSheet.setOpen(false, now, isReducedMotion())
         }
-        return value
+        invalidate()
     }
 
     internal fun resetUserState() {
@@ -691,6 +712,8 @@ internal class JajaninView(context: Context) : View(context) {
         swipeMode = 0
         swipeDragX = 0f
         tab = "Home"
+        detailSheetLastMode = null
+        motion.resetTransient()
     }
 
     internal fun popTransientCheckoutScreens() {
@@ -699,33 +722,71 @@ internal class JajaninView(context: Context) : View(context) {
         }
     }
 
-    internal fun go(next: Screen) {
+    internal fun triggerScreenStagger(target: Screen) {
+        val now = SystemClock.uptimeMillis()
+        when (target) {
+            Screen.HOME -> motion.homeStagger.trigger(now, "enter:${products.size}:$activeCategory")
+            Screen.EXPLORE -> motion.exploreStagger.trigger(now, "enter:${products.size}:$activeCategory")
+            Screen.ORDERS -> motion.buyerOrdersStagger.trigger(now, "enter:${myOrders.size}")
+            Screen.ADMIN -> motion.sellerDashboardStagger.trigger(now, "enter:$sellerTab:${adminOrders.size}")
+            else -> Unit
+        }
+    }
+
+    internal fun go(next: Screen, skipSlide: Boolean = false) {
         if (screen == next) return
         // Panel notifikasi hanya hidup di dashboard; kalau tidak dibersihkan,
         // scroll di layar lain ikut terkunci (gerakan gulir mengecek flag ini).
-        if (next != Screen.ADMIN) adminNotifOpen = false
+        if (next != Screen.ADMIN) {
+            adminNotifOpen = false
+            motion.adminNotifSheet.snapClosed()
+        }
         detailSheetMode = null
+        detailSheetLastMode = null
         detailSheetScroll = 0f
+        motion.variantSheet.snapClosed()
         storeRatingsSheetOpen = false
         storeRatingsSheetProgress = 0f
         storeRatingsSheetScroll = 0f
+        motion.ratingsSheet.snapClosed()
         history.addLast(screen)
         screen = next
         scroll = 0f
-        beginSlide(1f)
+        if (next == Screen.CHECKOUT) motion.checkoutMorph.reset()
+        if (next == Screen.QRIS) motion.paymentMorph.reset()
+        if (next == Screen.ADMIN_DETAIL) motion.adminStatusMorph.reset()
+        triggerScreenStagger(next)
+        if (!skipSlide) beginSlide(1f)
         invalidate()
         screenChangedListener?.invoke(screen)
     }
 
     internal fun goBack(): Boolean {
         if (history.isEmpty()) return false
+        val leaving = screen
         val target = history.removeLast()
-        if (target != Screen.ADMIN) adminNotifOpen = false
+        val now = SystemClock.uptimeMillis()
+        val reverseShared = when {
+            leaving == Screen.DETAIL && motion.sharedElement.hasOriginFor("product", selectedProduct?.id) ->
+                motion.sharedElement.startReverse(now)
+            leaving == Screen.READY && motion.sharedElement.hasOriginFor("order", selectedBuyerOrderId) ->
+                motion.sharedElement.startReverse(now)
+            leaving == Screen.ADMIN_DETAIL && motion.sharedElement.hasOriginFor("order", adminDetailId) ->
+                motion.sharedElement.startReverse(now)
+            else -> false
+        }
+        if (target != Screen.ADMIN) {
+            adminNotifOpen = false
+            motion.adminNotifSheet.snapClosed()
+        }
         detailSheetMode = null
+        detailSheetLastMode = null
         detailSheetScroll = 0f
+        motion.variantSheet.snapClosed()
         storeRatingsSheetOpen = false
         storeRatingsSheetProgress = 0f
         storeRatingsSheetScroll = 0f
+        motion.ratingsSheet.snapClosed()
         screen = target
         when (target) {
             Screen.HOME -> tab = "Home"
@@ -748,7 +809,7 @@ internal class JajaninView(context: Context) : View(context) {
             else -> {}
         }
         scroll = 0f
-        beginSlide(-1f)
+        if (!reverseShared) beginSlide(-1f) else if (isReducedMotion()) reducedFadeAt = now
         invalidate()
         screenChangedListener?.invoke(screen)
         return true
@@ -915,8 +976,10 @@ internal class JajaninView(context: Context) : View(context) {
         history.clear()
         scroll = 0f
         pullRefreshDragY = 0f
+        motion.pullRefreshSpring.snap(0f)
         swipeMode = 0
         swipeDragX = 0f
+        triggerScreenStagger(Screen.HOME)
         invalidate()
         screenChangedListener?.invoke(screen)
     }
@@ -927,7 +990,7 @@ internal class JajaninView(context: Context) : View(context) {
 
     fun showWelcome() { screen = Screen.WELCOME; history.clear(); scroll = 0f; invalidate(); screenChangedListener?.invoke(screen) }
 
-    fun showAdmin() { screen = Screen.ADMIN; history.clear(); invalidate(); screenChangedListener?.invoke(screen) }
+    fun showAdmin() { screen = Screen.ADMIN; history.clear(); triggerScreenStagger(Screen.ADMIN); invalidate(); screenChangedListener?.invoke(screen) }
 
     fun showDev() { screen = Screen.DEV; history.clear(); devTab = "Overview"; scroll = 0f; invalidate(); screenChangedListener?.invoke(screen) }
 
@@ -949,6 +1012,31 @@ internal class JajaninView(context: Context) : View(context) {
         if (width <= 0 || height <= 0) return
         val s = width / 390f
         if (!s.isFinite() || s <= 0f) return
+        val nowMs = SystemClock.uptimeMillis()
+        val reduced = isReducedMotion()
+        motion.beginFrame()
+
+        // Step pull-to-refresh spring bounce-back when not actively dragging
+        if (swipeMode != 1 && !motion.pullRefreshSpring.isSettled) {
+            val moving = motion.pullRefreshSpring.step(nowMs, reduced)
+            pullRefreshDragY = motion.pullRefreshSpring.value.coerceAtLeast(0f)
+            motion.requestFrameIf(moving)
+        }
+
+        // Reduced-motion 150ms crossfade on screen transitions
+        val fadeSave = if (reduced && reducedFadeAt != 0L) {
+            val raw = ((nowMs - reducedFadeAt).coerceAtLeast(0L)) / com.jajanin.app.core.ui.MotionSpec.REDUCED_FADE_MS.toFloat()
+            if (raw >= 1f) {
+                reducedFadeAt = 0L
+                -1
+            } else {
+                motion.requestFrameIf(true)
+                canvas.saveLayerAlpha(null, (raw * 255f).toInt().coerceIn(20, 255))
+            }
+        } else {
+            -1
+        }
+
         canvas.save()
         canvas.scale(s, s)
         // Geser halaman interaktif dengan jari atau animasi decelerate (~240ms).
@@ -956,7 +1044,7 @@ internal class JajaninView(context: Context) : View(context) {
             slideX = swipeDragX
             canvas.translate(slideX, 0f)
         } else if (pageSlideDir != 0f) {
-            val elapsed = android.os.SystemClock.uptimeMillis() - pageSlideAt
+            val elapsed = nowMs - pageSlideAt
             if (elapsed >= PAGE_SLIDE_MS) {
                 pageSlideDir = 0f
                 pageSlideOffset = 0f
@@ -966,7 +1054,7 @@ internal class JajaninView(context: Context) : View(context) {
                 val eased = 1f - (1f - t) * (1f - t)
                 slideX = (1f - eased) * pageSlideOffset
                 canvas.translate(slideX, 0f)
-                postInvalidateOnAnimation()
+                motion.requestFrameIf(true)
             }
         } else {
             slideX = 0f
@@ -1029,8 +1117,11 @@ internal class JajaninView(context: Context) : View(context) {
                 }
             }
         }
+        drawReverseSharedElementOverlay(canvas, 390f, height / s, nowMs, reduced)
         drawPullRefreshBanner(canvas)
         canvas.restore()
+        if (fadeSave >= 0) canvas.restoreToCount(fadeSave)
+        if (motion.needsNextFrame) postInvalidateOnAnimation()
         inlineSearchBoundsListener?.invoke(
             if (inlineSearchHasRect) inlineSearchRect else null,
             s,
@@ -1054,6 +1145,38 @@ internal class JajaninView(context: Context) : View(context) {
             screen == Screen.STORE_PROFILE || screen == Screen.ORDERS ||
             screen == Screen.READY || screen == Screen.ADMIN || screen == Screen.ADMIN_DETAIL ||
             screen == Screen.SELLER_MENU || screen == Screen.CHAT_LIST
+
+    private fun drawReverseSharedElementOverlay(c: Canvas, w: Float, h: Float, nowMs: Long, reduced: Boolean) {
+        if (!motion.sharedElement.reverse) return
+        val sample = motion.sharedElement.sample(nowMs, reduced)
+        if (!sample.active) return
+        motion.requestFrameIf(true)
+        if (sample.fadeOnly) return
+        val eased = sample.eased
+        val kind = motion.sharedElement.kind
+        val targetRect = motion.scratchRect
+        if (kind == "product") {
+            val heroH = minOf(h * 0.44f, 345f)
+            motion.sharedElement.interpolateRect(targetRect, 0f, 0f, w, heroH, eased)
+            val radius = com.jajanin.app.core.ui.MotionSpec.lerp(motion.sharedElement.fromRadius, 0f, eased)
+            val alpha = (eased.coerceIn(0f, 1f) * 255f).toInt().coerceIn(0, 255)
+            val save = c.saveLayerAlpha(null, alpha)
+            val bmp = motion.sharedElement.imageUrl?.let { com.jajanin.app.core.ui.ProductImageCache.images[it] }
+            if (bmp != null) {
+                com.jajanin.app.core.ui.drawBitmapCenterCrop(c, bmp, targetRect, radius)
+            } else {
+                kit.rounded(c, targetRect, kit.tint, radius, kit.border)
+            }
+            c.restoreToCount(save)
+        } else if (kind == "order") {
+            motion.sharedElement.interpolateRect(targetRect, 20f, 84f, w - 20f, 198f, eased)
+            val radius = com.jajanin.app.core.ui.MotionSpec.lerp(motion.sharedElement.fromRadius, 14f, eased)
+            val alpha = (eased.coerceIn(0f, 1f) * 235f).toInt().coerceIn(0, 255)
+            val save = c.saveLayerAlpha(null, alpha)
+            kit.rounded(c, targetRect, kit.card, radius, kit.blue)
+            c.restoreToCount(save)
+        }
+    }
 
     private fun drawPullRefreshBanner(c: Canvas) {
         if (!canPullRefresh()) return
@@ -1168,7 +1291,9 @@ internal class JajaninView(context: Context) : View(context) {
                 moved = false
                 swipeMode = 0
                 swipeDragX = 0f
+                sheetDragMode = 0
                 pullRefreshDragY = 0f
+                motion.pullRefreshSpring.snap(0f)
                 // Scan terbalik (topmost-first) agar highlight menunjuk kontrol
                 // paling atas saat area tumpang tindih.
                 val hitKey = bounds.hitTest(x, y)
@@ -1186,6 +1311,7 @@ internal class JajaninView(context: Context) : View(context) {
                     activity()?.inlineSearch?.dismiss()
                 }
                 pressedKey = hitKey
+                motion.onPressKeyChanged(hitKey, touchDownAt, isReducedMotion())
                 pressedTab = hitKey?.takeIf { it.startsWith("tab:") }
                 if (pressedKey != null) invalidate()
                 return true
@@ -1211,6 +1337,36 @@ internal class JajaninView(context: Context) : View(context) {
                 val dy = y - touchStartY
                 val absDx = abs(dx)
                 val absDy = abs(dy)
+                // Interactive downward drag for storeRatingsSheet (at top) and adminNotifOpen panel
+                if (sheetDragMode == 0 && swipeMode == 0 && absDy > 10f && absDy > absDx) {
+                    if (storeSheetOpen && dy > 0f && (storeRatingsSheetScroll <= 0.5f || touchStartY <= storeRatingsSheetTopY + 54f)) {
+                        sheetDragMode = 1
+                        sheetDragStartProgress = motion.ratingsSheet.progress.coerceIn(0.2f, 1f)
+                        moved = true
+                        downHitKey = null
+                    } else if (screen == Screen.ADMIN && adminNotifOpen && dy > 0f) {
+                        sheetDragMode = 2
+                        sheetDragStartProgress = motion.adminNotifSheet.progress.coerceIn(0.2f, 1f)
+                        moved = true
+                        downHitKey = null
+                    }
+                }
+                if (sheetDragMode != 0) {
+                    val dragSpan = if (sheetDragMode == 1) (hVirtual - storeRatingsSheetTopY).coerceAtLeast(220f) else 280f
+                    val nextProg = (sheetDragStartProgress - dy / dragSpan).coerceIn(0f, 1f)
+                    if (sheetDragMode == 1) {
+                        motion.ratingsSheet.setDragProgress(nextProg)
+                    } else {
+                        motion.adminNotifSheet.setDragProgress(nextProg)
+                    }
+                    if (pressedKey != null) {
+                        pressedKey = null
+                        motion.onPressKeyChanged(null, SystemClock.uptimeMillis(), isReducedMotion())
+                    }
+                    previousY = y
+                    invalidate()
+                    return true
+                }
                 if (swipeMode == 0 && !adminNotifOpen && !touchInPinnedHeader && !touchInStickyFooter) {
                     val canScrollVert = ScrollBoundsHelper.canStartVerticalGesture(
                         scrollable = scrollable,
@@ -1239,6 +1395,7 @@ internal class JajaninView(context: Context) : View(context) {
                         }
                         pressedTab = null
                         pressedKey = null
+                        motion.onPressKeyChanged(null, SystemClock.uptimeMillis(), isReducedMotion())
                         invalidate()
                     }
                 }
@@ -1246,6 +1403,7 @@ internal class JajaninView(context: Context) : View(context) {
                     if (pressedTab != null || pressedKey != null || downHitKey != null) {
                         pressedTab = null
                         pressedKey = null
+                        motion.onPressKeyChanged(null, SystemClock.uptimeMillis(), isReducedMotion())
                         downHitKey = null
                         invalidate()
                     }
@@ -1274,6 +1432,7 @@ internal class JajaninView(context: Context) : View(context) {
                             )
                             scroll = dragStep.nextScroll
                             pullRefreshDragY = dragStep.nextPullRefreshDragY
+                            motion.pullRefreshSpring.snap(pullRefreshDragY)
                         }
                         previousY = y
                         invalidate()
@@ -1282,27 +1441,57 @@ internal class JajaninView(context: Context) : View(context) {
                 return true
             }
             MotionEvent.ACTION_CANCEL -> {
+                val nowMs = SystemClock.uptimeMillis()
                 val wasHorizontal = swipeMode == 2
                 val offset = swipeDragX
                 swipeMode = 0
                 swipeDragX = 0f
-                pullRefreshDragY = 0f
+                if (sheetDragMode == 1) {
+                    sheetDragMode = 0
+                    motion.ratingsSheet.releaseDrag(true, nowMs, isReducedMotion())
+                } else if (sheetDragMode == 2) {
+                    sheetDragMode = 0
+                    motion.adminNotifSheet.releaseDrag(true, nowMs, isReducedMotion())
+                }
+                if (pullRefreshDragY > 0f) {
+                    motion.pullRefreshSpring.impulse(pullRefreshDragY, 0f, nowMs, isReducedMotion())
+                    if (isReducedMotion()) pullRefreshDragY = 0f
+                }
                 downHitKey = null
                 pressedTab = null
                 pressedKey = null
+                motion.onPressKeyChanged(null, nowMs, isReducedMotion())
                 if (wasHorizontal) snapSlideBack(offset) else invalidate()
                 return true
             }
             MotionEvent.ACTION_UP -> {
+                val nowMs = SystemClock.uptimeMillis()
                 val fallbackHit = downHitKey
                 downHitKey = null
                 if (pressedTab != null || pressedKey != null) {
                     pressedTab = null
                     pressedKey = null
+                    motion.onPressKeyChanged(null, nowMs, isReducedMotion())
                     invalidate()
                 }
+                if (sheetDragMode != 0) {
+                    val mode = sheetDragMode
+                    sheetDragMode = 0
+                    if (mode == 1) {
+                        val stayOpen = motion.ratingsSheet.progress > 0.72f
+                        storeRatingsSheetOpen = stayOpen
+                        motion.ratingsSheet.releaseDrag(stayOpen, nowMs, isReducedMotion())
+                    } else {
+                        val stayOpen = motion.adminNotifSheet.progress > 0.72f
+                        adminNotifOpen = stayOpen
+                        motion.adminNotifSheet.releaseDrag(stayOpen, nowMs, isReducedMotion())
+                    }
+                    invalidate()
+                    return true
+                }
                 if (pullRefreshDragY >= 44f) {
-                    pullRefreshDragY = 0f
+                    motion.pullRefreshSpring.impulse(pullRefreshDragY, 0f, nowMs, isReducedMotion())
+                    if (isReducedMotion()) pullRefreshDragY = 0f
                     swipeMode = 0
                     swipeDragX = 0f
                     invalidate()
@@ -1310,7 +1499,8 @@ internal class JajaninView(context: Context) : View(context) {
                     return true
                 }
                 if (pullRefreshDragY > 0f) {
-                    pullRefreshDragY = 0f
+                    motion.pullRefreshSpring.impulse(pullRefreshDragY, 0f, nowMs, isReducedMotion())
+                    if (isReducedMotion()) pullRefreshDragY = 0f
                     invalidate()
                 }
                 val elapsed = SystemClock.uptimeMillis() - touchDownAt
@@ -1404,17 +1594,24 @@ internal class JajaninView(context: Context) : View(context) {
                     }
                     hit == "location" -> activity()?.showLocationForm()
                     hit.startsWith("cat:") -> {
-                        activeCategory = hit.removePrefix("cat:").let { if (it == "Semua") "All" else it }
+                        val nextCat = hit.removePrefix("cat:").let { if (it == "Semua") "All" else it }
+                        if (nextCat != activeCategory) {
+                            if (screen == Screen.HOME) motion.homeLayout.beginFilterChange(nowMs)
+                            if (screen == Screen.EXPLORE) motion.exploreLayout.beginFilterChange(nowMs)
+                        }
+                        activeCategory = nextCat
                         scroll = 0f
                         invalidate()
                     }
                     hit.startsWith("item") -> {
                         val id = hit.removePrefix("item:")
+                        val originRect = bounds.findRect(hit)
                         selectedProduct = products.firstOrNull { it.id == id }
                             ?: storeProfileProducts.firstOrNull { it.id == id }
                             ?: sellerProducts.firstOrNull { it.id == id }
                         quantity = 1
                         detailSheetMode = null
+                        detailSheetLastMode = null
                         detailSheetScroll = 0f
                         detailPhotoIndex = 0
                         detailSelectedVariants.clear()
@@ -1423,7 +1620,25 @@ internal class JajaninView(context: Context) : View(context) {
                                 detailSelectedVariants[idx] = firstOpt
                             }
                         }
-                        if (selectedProduct != null) go(Screen.DETAIL)
+                        if (selectedProduct != null) {
+                            val hasShared = originRect != null
+                            if (originRect != null) {
+                                motion.sharedElement.startForward(
+                                    kind = "product",
+                                    itemId = id,
+                                    left = originRect.left,
+                                    top = originRect.top,
+                                    right = originRect.right,
+                                    bottom = originRect.bottom,
+                                    radius = 12f,
+                                    nowMs = nowMs,
+                                    imageUrl = selectedProduct?.allImageUrls?.firstOrNull(),
+                                )
+                            } else {
+                                motion.sharedElement.clear()
+                            }
+                            go(Screen.DETAIL, skipSlide = hasShared)
+                        }
                     }
                     hit == "detailSheetNoop" -> Unit
                     hit.startsWith("detailPhoto:") -> {
@@ -1449,9 +1664,7 @@ internal class JajaninView(context: Context) : View(context) {
                         }
                     }
                     hit == "detailSheetClose" -> {
-                        detailSheetMode = null
-                        detailSheetScroll = 0f
-                        invalidate()
+                        animateDetailSheet(null)
                     }
                     hit.startsWith("detailOpenSheet:") -> {
                         val prod = selectedProduct
@@ -1462,9 +1675,7 @@ internal class JajaninView(context: Context) : View(context) {
                             context.showTopNotif("$badge: ${prod.name} tidak dapat dipesan saat ini.")
                         } else {
                             val mode = hit.substringAfter(':')
-                            detailSheetMode = if (mode == "buy") "buy" else "cart"
-                            detailSheetScroll = 0f
-                            invalidate()
+                            animateDetailSheet(if (mode == "buy") "buy" else "cart")
                         }
                     }
                     hit.startsWith("detailSheetConfirm:") -> {
@@ -1479,9 +1690,7 @@ internal class JajaninView(context: Context) : View(context) {
                                     "${sec.name}: $chosen"
                                 }.joinToString(" · ")
                             }
-                            detailSheetMode = null
-                            detailSheetScroll = 0f
-                            invalidate()
+                            animateDetailSheet(null)
                             if (mode == "buy") {
                                 activity()?.addToCart(product.id, quantity, variantLabel) {
                                     activity()?.openCheckout()
@@ -1624,7 +1833,11 @@ internal class JajaninView(context: Context) : View(context) {
                         invalidate()
                     }
                     hit.startsWith("adminSchedule:") -> {
-                        adminScheduleFilter = hit.substringAfter(':')
+                        val nextSched = hit.substringAfter(':')
+                        if (nextSched != adminScheduleFilter) {
+                            motion.sellerLayout.beginFilterChange(nowMs)
+                        }
+                        adminScheduleFilter = nextSched
                         scroll = 0f
                         invalidate()
                     }
@@ -1650,8 +1863,24 @@ internal class JajaninView(context: Context) : View(context) {
                     hit.startsWith("reportOrder:") -> activity()?.showReportSellerFromOrder(hit.substringAfter(':'))
                     hit.startsWith("reportStore:") -> activity()?.showReportSellerFromStore(hit.substringAfter(':'))
                     hit.startsWith("buyerOrder:") -> {
-                        selectedBuyerOrderId = hit.substringAfter(':')
-                        go(Screen.READY)
+                        val orderId = hit.substringAfter(':')
+                        val originRect = bounds.findRect(hit)
+                        selectedBuyerOrderId = orderId
+                        if (originRect != null) {
+                            motion.sharedElement.startForward(
+                                kind = "order",
+                                itemId = orderId,
+                                left = originRect.left,
+                                top = originRect.top,
+                                right = originRect.right,
+                                bottom = originRect.bottom,
+                                radius = 14f,
+                                nowMs = nowMs,
+                            )
+                        } else {
+                            motion.sharedElement.clear()
+                        }
+                        go(Screen.READY, skipSlide = originRect != null)
                     }
                     // --- Profil, EXP, dan pengaturan warung ---
                     hit == "profileAvatar" -> activity()?.showBuyerAvatarOptions()
@@ -1687,7 +1916,7 @@ internal class JajaninView(context: Context) : View(context) {
                     hit.startsWith("productEdit:") -> activity()?.showProductEditForm(hit.substringAfter(':'))
                     hit.startsWith("productDelete:") -> activity()?.confirmDeleteProduct(hit.substringAfter(':'))
                     hit == "adminBell" -> activity()?.openNotif()
-                    hit == "adminNotifClose" || hit == "adminNotifCloseBtn" -> { adminNotifOpen = false; invalidate() }
+                    hit == "adminNotifClose" || hit == "adminNotifCloseBtn" -> animateAdminNotifSheet(false)
                     hit == "adminProfile" -> {
                         if (SupabaseRepository.hasSession()) {
                             isSellerProfile = true
@@ -1699,7 +1928,15 @@ internal class JajaninView(context: Context) : View(context) {
                             activity()?.showAuthForm(false)
                         }
                     }
-                    hit.startsWith("adminFilter:") -> { adminFilter = hit.substringAfter(':'); scroll = 0f; invalidate() }
+                    hit.startsWith("adminFilter:") -> {
+                        val nextFilter = hit.substringAfter(':')
+                        if (nextFilter != adminFilter) {
+                            motion.sellerLayout.beginFilterChange(nowMs)
+                        }
+                        adminFilter = nextFilter
+                        scroll = 0f
+                        invalidate()
+                    }
                     hit.startsWith("sellerPipeline:") -> {
                         adminFilter = hit.substringAfter(':')
                         sellerTab = "Pesanan"
@@ -1709,12 +1946,27 @@ internal class JajaninView(context: Context) : View(context) {
                     }
                     hit.startsWith("adminOrder:") || hit.startsWith("adminNotifOrder:") -> {
                         val orderId = hit.substringAfter(':')
+                        val originRect = bounds.findRect(hit)
                         adminDetailOrder = adminOrders.firstOrNull { it.id == orderId }
                         adminDetailId = orderId
                         adminDetailError = null
                         adminDetailLoading = adminDetailOrder == null
-                        adminNotifOpen = false
-                        go(Screen.ADMIN_DETAIL)
+                        animateAdminNotifSheet(false)
+                        if (originRect != null) {
+                            motion.sharedElement.startForward(
+                                kind = "order",
+                                itemId = orderId,
+                                left = originRect.left,
+                                top = originRect.top,
+                                right = originRect.right,
+                                bottom = originRect.bottom,
+                                radius = 12f,
+                                nowMs = nowMs,
+                            )
+                        } else {
+                            motion.sharedElement.clear()
+                        }
+                        go(Screen.ADMIN_DETAIL, skipSlide = originRect != null)
                         activity()?.loadAdminOrderDetail(orderId)
                     }
                     hit == "adminBack" -> goBack()
@@ -1815,6 +2067,7 @@ internal class JajaninView(context: Context) : View(context) {
                     }
                     // --- Pengaturan bersama ---
                     hit == "theme" -> activity()?.showThemePicker()
+                    hit == "reduceMotion" -> activity()?.toggleReduceMotion()
 
                     // --- Developer / super admin ---
                     hit == "devSearch" -> activity()?.inlineSearch?.open(InlineSearchOverlay.TARGET_DEV)

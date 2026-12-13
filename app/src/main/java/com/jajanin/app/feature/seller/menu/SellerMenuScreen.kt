@@ -248,7 +248,7 @@ private fun JajaninView.drawSellerMenuItemRow(
     kit.text(c, "Hapus", textX + editW + 14f, top + 88f, 11f, kit.danger, true)
 
     // Toggle switch kanan
-    sellerSwitch(c, product.available, 370f, top + 50f)
+    sellerSwitch(c, product.available, 370f, top + 50f, key = "menuProd:${product.id}")
 
     // Register hitbox: row body -> edit dulu, lalu delete & toggle di atasnya (dispatch terbalik)
     bounds.putVisible(

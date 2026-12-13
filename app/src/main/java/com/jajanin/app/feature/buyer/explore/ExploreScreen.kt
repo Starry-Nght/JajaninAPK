@@ -12,6 +12,7 @@ import com.jajanin.app.core.ui.drawIcon
 import com.jajanin.app.core.ui.drawProductImage
 import com.jajanin.app.core.ui.press
 import com.jajanin.app.core.ui.putVisible
+import com.jajanin.app.core.ui.withPressScale
 import com.jajanin.app.core.util.formatRupiah
 import com.jajanin.app.feature.buyer.home.normalizeCategory
 
@@ -125,6 +126,10 @@ internal fun JajaninView.drawExplore(c: Canvas, w: Float, h: Float) {
     }
 
     // Grid kartu 2 kolom ringkas ala e-commerce: lebih padat, rapi, dan nyaman dilihat.
+    val nowMs = android.os.SystemClock.uptimeMillis()
+    val reduced = isReducedMotion()
+    motion.exploreStagger.triggerIfChanged(if (products.isEmpty()) "empty" else "loaded", nowMs)
+    motion.exploreLayout.beginFrame()
     val sidePad = 16f
     val colGap = 8f
     val rowGap = 9f
@@ -136,85 +141,117 @@ internal fun JajaninView.drawExplore(c: Canvas, w: Float, h: Float) {
         val col = index % 2
         val row = index / 2
         val left = sidePad + col * (tileW + colGap)
-        val top = gridTop + row * (tileH + rowGap) + off
-        if (top > h - 82f || top + tileH < 62f) return@forEachIndexed
+        val logicalTop = gridTop + row * (tileH + rowGap)
+        val top = logicalTop + off
+        val layoutSample = motion.exploreLayout.sampleItem(
+            id = product.id,
+            targetLeft = left,
+            targetTop = logicalTop,
+            targetRight = left + tileW,
+            targetBottom = logicalTop + tileH,
+            nowMs = nowMs,
+            reducedMotion = reduced,
+        )
+        val staggerSample = motion.exploreStagger.sample(index, nowMs, reduced)
+        motion.requestFrameIf(layoutSample.isAnimating || staggerSample.isAnimating)
+        val visTop = top + layoutSample.dy + staggerSample.offsetY
+        if (visTop > h - 82f || visTop + tileH < 62f) return@forEachIndexed
 
         val cardRect = RectF(left, top, left + tileW, top + tileH)
-        kit.rounded(c, cardRect, kit.card, 9f, kit.border)
-
-        val imgRect = RectF(left + 1f, top + 1f, left + tileW - 1f, top + photoH)
-        drawProductImage(c, product, imgRect, 8f)
-        val storeInfo = product.stallId?.let { storeDirectoryById[it] }
-        val storeOpen = storeInfo?.isOpen != false
-        val expInv = catalogInventory[product.id]
-        val unavailBadge = product.buyerUnavailableBadge(expInv, storeOpen)
-        val available = unavailBadge == null
-        val liveStock = product.effectiveAvailableStock(expInv)
-        if (!available) {
-            val badgeLabel = unavailBadge ?: "HABIS"
-            val bw = (kit.measure(badgeLabel, 8.5f, true) + 12f).coerceAtMost(tileW - 12f)
-            val tagRect = RectF(left + 6f, top + 6f, left + 6f + bw, top + 23f)
-            kit.rounded(c, tagRect, Color.argb(225, 220, 38, 38), 6f)
-            kit.centerText(c, badgeLabel, tagRect, 8.5f, Color.WHITE, true)
-        } else if (liveStock != null && liveStock in 1..3) {
-            val stockLabel = "Sisa $liveStock"
-            val sw = (kit.measure(stockLabel, 8.5f, true) + 12f).coerceAtMost(tileW - 12f)
-            val stockRect = RectF(left + 6f, top + 6f, left + 6f + sw, top + 23f)
-            kit.rounded(c, stockRect, Color.argb(200, 20, 25, 40), 6f)
-            kit.centerText(c, stockLabel, stockRect, 8.5f, Color.WHITE, true)
-        } else if (liveStock != null && liveStock <= 0 && product.allowsNextDay) {
-            val poTag = "PO Tersedia"
-            val sw = (kit.measure(poTag, 8.5f, true) + 12f).coerceAtMost(tileW - 12f)
-            val stockRect = RectF(left + 6f, top + 6f, left + 6f + sw, top + 23f)
-            kit.rounded(c, stockRect, Color.argb(220, 183, 116, 0), 6f)
-            kit.centerText(c, poTag, stockRect, 8.5f, Color.WHITE, true)
-        }
-        val schedShort = product.scheduleBadgeLabel
-        val schedW = (kit.measure(schedShort, 8f, true) + 10f).coerceAtMost(tileW - 12f)
-        val schedRect = RectF(left + 6f, top + photoH - 20f, left + 6f + schedW, top + photoH - 5f)
-        val schedBg = if (product.orderSchedule == "next_day") Color.argb(225, 183, 116, 0) else Color.argb(215, 0, 99, 214)
-        kit.rounded(c, schedRect, schedBg, 4f)
-        kit.centerText(c, schedShort, schedRect, 8f, Color.WHITE, true)
-
-        val innerX = left + 8f
-        val innerW = tileW - 16f
-        kit.textEllipsized(c, product.name, innerX, top + photoH + 16f, innerW, 11.5f, kit.ink, true)
-        if (storeInfo != null) {
-            StoreVerifiedBadge.drawInlineWithStoreName(
-                view = this,
-                c = c,
-                storeName = storeInfo.name,
-                isVerified = storeInfo.isVerified,
-                x = innerX,
-                baselineY = top + photoH + 30f,
-                maxTotalWidth = innerW,
-                textSize = 9.5f,
-                textColor = kit.muted,
-                bold = false,
-                stallId = storeInfo.id,
-            )
-        }
-
-        val priceY = top + photoH + 52f
-        val priceText = formatRupiah(product.priceIdr)
-        kit.text(c, priceText, innerX, priceY, 12f, kit.blue, true)
         bounds.putVisible("item:${product.id}", cardRect, topLimit = 62f, bottomLimit = h - 82f)
-        if (available) {
-            val inCartQty = com.jajanin.app.data.model.totalQtyForProductInCart(cart, product.id)
-            val addLabel = when {
-                product.hasVariants && inCartQty > 0 -> "${inCartQty}x · Pilih"
-                product.hasVariants -> "+ Pilih"
-                inCartQty > 0 -> "+ ($inCartQty)"
-                else -> "+ Tambah"
-            }
-            val addW = kit.measure(addLabel, 9.5f, true) + 14f
-            val addTop = top + photoH + 38f
-            val add = RectF(left + tileW - 8f - addW, addTop, left + tileW - 8f, addTop + 20f)
-            kit.rounded(c, add, if (inCartQty > 0) kit.solidBlue else kit.tint, 10f)
-            kit.centerText(c, addLabel, add, 9.5f, if (inCartQty > 0) Color.WHITE else kit.blue, true)
-            bounds.putVisible("add:${product.id}", add, topLimit = 62f, bottomLimit = h - 82f)
+
+        val combinedAlpha = (layoutSample.alpha * staggerSample.alpha).coerceIn(0f, 1f)
+        val tileSave = if (combinedAlpha < 0.995f) {
+            c.saveLayerAlpha(null, (combinedAlpha * 255f).toInt().coerceIn(0, 255))
+        } else {
+            c.save()
         }
+        if (layoutSample.dx != 0f || layoutSample.dy != 0f || staggerSample.offsetY != 0f) {
+            c.translate(layoutSample.dx, layoutSample.dy + staggerSample.offsetY)
+        }
+        withPressScale(c, "item:${product.id}", cardRect) {
+            kit.rounded(c, cardRect, kit.card, 9f, kit.border)
+
+            val imgRect = RectF(left + 1f, top + 1f, left + tileW - 1f, top + photoH)
+            drawProductImage(c, product, imgRect, 8f)
+            val storeInfo = product.stallId?.let { storeDirectoryById[it] }
+            val storeOpen = storeInfo?.isOpen != false
+            val expInv = catalogInventory[product.id]
+            val unavailBadge = product.buyerUnavailableBadge(expInv, storeOpen)
+            val available = unavailBadge == null
+            val liveStock = product.effectiveAvailableStock(expInv)
+            if (!available) {
+                val badgeLabel = unavailBadge ?: "HABIS"
+                val bw = (kit.measure(badgeLabel, 8.5f, true) + 12f).coerceAtMost(tileW - 12f)
+                val tagRect = RectF(left + 6f, top + 6f, left + 6f + bw, top + 23f)
+                kit.rounded(c, tagRect, Color.argb(225, 220, 38, 38), 6f)
+                kit.centerText(c, badgeLabel, tagRect, 8.5f, Color.WHITE, true)
+            } else if (liveStock != null && liveStock in 1..3) {
+                val stockLabel = "Sisa $liveStock"
+                val sw = (kit.measure(stockLabel, 8.5f, true) + 12f).coerceAtMost(tileW - 12f)
+                val stockRect = RectF(left + 6f, top + 6f, left + 6f + sw, top + 23f)
+                kit.rounded(c, stockRect, Color.argb(200, 20, 25, 40), 6f)
+                kit.centerText(c, stockLabel, stockRect, 8.5f, Color.WHITE, true)
+            } else if (liveStock != null && liveStock <= 0 && product.allowsNextDay) {
+                val poTag = "PO Tersedia"
+                val sw = (kit.measure(poTag, 8.5f, true) + 12f).coerceAtMost(tileW - 12f)
+                val stockRect = RectF(left + 6f, top + 6f, left + 6f + sw, top + 23f)
+                kit.rounded(c, stockRect, Color.argb(220, 183, 116, 0), 6f)
+                kit.centerText(c, poTag, stockRect, 8.5f, Color.WHITE, true)
+            }
+            val schedShort = product.scheduleBadgeLabel
+            val schedW = (kit.measure(schedShort, 8f, true) + 10f).coerceAtMost(tileW - 12f)
+            val schedRect = RectF(left + 6f, top + photoH - 20f, left + 6f + schedW, top + photoH - 5f)
+            val schedBg = if (product.orderSchedule == "next_day") Color.argb(225, 183, 116, 0) else Color.argb(215, 0, 99, 214)
+            kit.rounded(c, schedRect, schedBg, 4f)
+            kit.centerText(c, schedShort, schedRect, 8f, Color.WHITE, true)
+
+            val innerX = left + 8f
+            val innerW = tileW - 16f
+            kit.textEllipsized(c, product.name, innerX, top + photoH + 16f, innerW, 11.5f, kit.ink, true)
+            if (storeInfo != null) {
+                StoreVerifiedBadge.drawInlineWithStoreName(
+                    view = this,
+                    c = c,
+                    storeName = storeInfo.name,
+                    isVerified = storeInfo.isVerified,
+                    x = innerX,
+                    baselineY = top + photoH + 30f,
+                    maxTotalWidth = innerW,
+                    textSize = 9.5f,
+                    textColor = kit.muted,
+                    bold = false,
+                    stallId = storeInfo.id,
+                )
+            }
+
+            val priceY = top + photoH + 52f
+            val priceText = formatRupiah(product.priceIdr)
+            kit.text(c, priceText, innerX, priceY, 12f, kit.blue, true)
+            if (available) {
+                val inCartQty = com.jajanin.app.data.model.totalQtyForProductInCart(cart, product.id)
+                val addLabel = when {
+                    product.hasVariants && inCartQty > 0 -> "${inCartQty}x · Pilih"
+                    product.hasVariants -> "+ Pilih"
+                    inCartQty > 0 -> "+ ($inCartQty)"
+                    else -> "+ Tambah"
+                }
+                val addW = kit.measure(addLabel, 9.5f, true) + 14f
+                val addTop = top + photoH + 38f
+                val add = RectF(left + tileW - 8f - addW, addTop, left + tileW - 8f, addTop + 20f)
+                kit.rounded(c, add, if (inCartQty > 0) kit.solidBlue else kit.tint, 10f)
+                kit.centerText(c, addLabel, add, 9.5f, if (inCartQty > 0) Color.WHITE else kit.blue, true)
+                bounds.putVisible("add:${product.id}", add, topLimit = 62f, bottomLimit = h - 82f)
+            }
+        }
+        c.restoreToCount(tileSave)
     }
+    val exitAlpha = motion.exploreLayout.exitingSlots(nowMs, motion.scratchExiting)
+    if (exitAlpha > 0.01f) {
+        motion.drawExitingGhosts(c, kit, off, 9f, exitAlpha)
+        motion.requestFrameIf(true)
+    }
+    motion.requestFrameIf(motion.exploreLayout.endFrame(nowMs, reduced))
     c.restoreToCount(bodySave)
     contentHeight = gridTop + (matches.size + 1) / 2 * (tileH + rowGap) + 32f
     drawBottomNav(c, w, h, "Explore")

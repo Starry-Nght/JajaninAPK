@@ -451,6 +451,7 @@ class MainActivity : Activity() {
         loadFavorites()
         ui.setDarkMode(resolveTheme())
         ui.themeLabel = themeModeLabel()
+        ui.reduceMotionPref = isReduceMotionEnabled()
 
         // Root edge-to-edge dengan warna latar tema agar area status bar, notch/cutout,
         // navigation bar, dan margin tablet selalu menyatu mulus tanpa bar hitam/putih.
@@ -1280,6 +1281,7 @@ class MainActivity : Activity() {
         private const val PREFS_THEME = "jajanin_prefs"
         private const val PREF_DARK_THEME = "dark_theme"
         private const val PREF_THEME_MODE = "theme_mode"
+        private const val PREF_REDUCE_MOTION = "reduce_motion"
         private const val PREF_ONBOARDED = "onboarded"
         private const val PREF_ACCESS_SELLER = "access_verified_seller"
         private const val PREF_ACCESS_DEVELOPER = "access_verified_developer"
@@ -1345,6 +1347,21 @@ class MainActivity : Activity() {
             ui.themeLabel = themeModeLabel()
             this.showTopNotif("Tema ${options[which].lowercase()} aktif.")
         }
+    }
+
+    /** Preferensi in-app "Kurangi gerakan" (di luar pengaturan skala animator sistem). */
+    internal fun isReduceMotionEnabled(): Boolean =
+        themePrefs().getBoolean(PREF_REDUCE_MOTION, false)
+
+    fun toggleReduceMotion() {
+        val next = !isReduceMotionEnabled()
+        themePrefs().edit().putBoolean(PREF_REDUCE_MOTION, next).apply()
+        ui.reduceMotionPref = next
+        ui.invalidate()
+        this.showTopNotif(
+            if (next) "Kurangi gerakan aktif." else "Animasi penuh aktif.",
+            tone = com.jajanin.app.core.ui.components.TopNotifTone.INFO,
+        )
     }
 
     /** Terapkan + simpan tema boolean (kompat); berlaku untuk semua role. */
@@ -1611,8 +1628,15 @@ class MainActivity : Activity() {
         if (ui.currentScreen == Screen.LOGIN && loginOverlay.handleBack()) return
         if (ui.currentScreen == Screen.PRODUCT_FORM && productFormOverlay.handleBack()) return
         if (ui.currentScreen == Screen.ADMIN && ui.adminNotifOpen) {
-            ui.adminNotifOpen = false
-            ui.invalidate()
+            ui.animateAdminNotifSheet(false)
+            return
+        }
+        if (ui.currentScreen == Screen.DETAIL && ui.detailSheetMode != null) {
+            ui.animateDetailSheet(null)
+            return
+        }
+        if (ui.currentScreen == Screen.STORE_PROFILE && ui.storeRatingsSheetOpen) {
+            ui.animateStoreRatingsSheet(false)
             return
         }
         if (ui.currentScreen == Screen.DETAIL && ui.detailSheetMode != null) {

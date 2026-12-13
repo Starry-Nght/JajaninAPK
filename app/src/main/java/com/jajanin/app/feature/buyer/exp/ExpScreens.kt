@@ -17,7 +17,19 @@ internal fun JajaninView.drawExpHistory(c: Canvas, w: Float, h: Float) {
 
     kit.card(c, RectF(18f, 92f + off, 372f, 182f + off), 16f)
     kit.text(c, "Total EXP", 36f, 118f + off, 11f, kit.muted, true)
-    kit.text(c, "$myExp EXP", 36f, 152f + off, 26f, kit.ink, true)
+    motion.drawRollingText(
+        c = c,
+        key = "exp_history_total",
+        value = myExp.toLong(),
+        formatted = "$myExp EXP",
+        x = 36f,
+        baselineY = 152f + off,
+        textSize = 26f,
+        color = kit.ink,
+        bold = true,
+        nowMs = android.os.SystemClock.uptimeMillis(),
+        reducedMotion = isReducedMotion(),
+    )
     val badge = RectF(286f, 112f + off, 354f, 162f + off)
     kit.rounded(c, badge, kit.tint, 25f)
     kit.centerText(c, "Lv $level", badge, 14f, kit.blue, true)

@@ -21,6 +21,7 @@ import com.jajanin.app.data.repository.SupabaseRepository
 import com.jajanin.app.feature.developer.inboxUnreadCount
 import com.jajanin.app.feature.seller.loadProductImage
 import com.jajanin.app.feature.seller.profile.drawSellerProfile
+import com.jajanin.app.feature.seller.sellerSwitch
 
 private const val STICKY_HEADER_H = 54f
 
@@ -180,6 +181,58 @@ internal fun JajaninView.drawProfile(c: Canvas, w: Float, h: Float) {
         ),
     )
     y = drawProfileHairlineRows(c, y, settingsRows, ::visible, topClip, navClear)
+
+    // Poin & EXP row with vertical rolling digit counter
+    val nowMs = android.os.SystemClock.uptimeMillis()
+    val reduced = isReducedMotion()
+    val expRowH = 56f
+    val expRect = RectF(16f, y, 374f, y + expRowH)
+    if (visible(y, y + expRowH)) {
+        val cy = y + expRowH / 2f
+        press(c, "expHistory", RectF(14f, y + 2f, 376f, y + expRowH - 2f), 10f)
+        drawIcon(c, "star", 34f, cy, 19f, kit.star)
+        kit.textEllipsized(c, "Poin & EXP", 62f, cy + 5f, 165f, 14.5f, kit.ink, false)
+        motion.drawRollingText(
+            c = c,
+            key = "profile_exp",
+            value = myExp.toLong(),
+            formatted = "$myExp EXP",
+            x = 344f,
+            baselineY = cy + 4.5f,
+            textSize = 12.5f,
+            color = kit.blue,
+            bold = true,
+            nowMs = nowMs,
+            reducedMotion = reduced,
+            alignRight = true,
+        )
+        drawIcon(c, "chevronRight", 360f, cy, 14f, kit.muted)
+        kit.line(c, 22f, y + expRowH, 368f, y + expRowH, kit.divider)
+    }
+    bounds.putVisible("expHistory", expRect, topLimit = topClip, bottomLimit = navClear)
+    y += expRowH
+
+    // In-app "Kurangi gerakan" accessibility toggle (obeys system scale too)
+    val motionRowH = 56f
+    val motionRect = RectF(16f, y, 374f, y + motionRowH)
+    if (visible(y, y + motionRowH)) {
+        val cy = y + motionRowH / 2f
+        val sysReduced = !systemMotionEnabled()
+        val effectiveOn = reduceMotionPref || sysReduced
+        press(c, "reduceMotion", RectF(14f, y + 2f, 376f, y + motionRowH - 2f), 10f)
+        drawIcon(c, "sliders", 34f, cy, 19f, kit.ink)
+        kit.textEllipsized(c, "Kurangi gerakan", 62f, cy + 1f, 210f, 14.5f, kit.ink, false)
+        val motionHint = when {
+            sysReduced && !reduceMotionPref -> "Aktif dari pengaturan sistem"
+            effectiveOn -> "Transisi disederhanakan"
+            else -> "Animasi penuh aktif"
+        }
+        kit.textEllipsized(c, motionHint, 62f, cy + 16f, 210f, 10.5f, kit.muted, false)
+        sellerSwitch(c, effectiveOn, 364f, cy, key = "reduceMotion")
+        kit.line(c, 22f, y + motionRowH, 368f, y + motionRowH, kit.divider)
+    }
+    bounds.putVisible("reduceMotion", motionRect, topLimit = topClip, bottomLimit = navClear)
+    y += motionRowH
     y += 24f
 
     // 5. Section: Dukungan & Informasi

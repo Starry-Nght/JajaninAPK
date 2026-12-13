@@ -189,8 +189,21 @@ private fun JajaninView.scheduleAndSessionPicker(c: Canvas, top: Float, bottomLi
     }
     y += 66f
 
-    // Pemilih Tanggal Kalender PO + Aturan Ketat PO (tampil saat Pre-Order atau Keduanya aktif)
-    if (productOrderSchedule == "next_day" || productOrderSchedule == "both") {
+    // Pemilih Tanggal Kalender PO + Aturan Ketat PO (tampil saat Pre-Order atau Keduanya aktif, expand pegas)
+    val showPoBlock = productOrderSchedule == "next_day" || productOrderSchedule == "both"
+    val poExpand = motion.expandProgress(
+        key = "pfPoExpand",
+        expanded = showPoBlock,
+        nowMs = android.os.SystemClock.uptimeMillis(),
+        reducedMotion = isReducedMotion(),
+    )
+    if (poExpand > 0.02f) {
+        val poStartY = y
+        val poAlpha = (poExpand.coerceIn(0f, 1f) * 255f).toInt().coerceIn(0, 255)
+        val poSave = if (poAlpha < 252) c.saveLayerAlpha(null, poAlpha) else c.save()
+        if (!isReducedMotion() && poExpand < 0.995f) {
+            c.translate(0f, -10f * (1f - poExpand.coerceIn(0f, 1f)))
+        }
         val poAccent = Color.rgb(183, 116, 0)
         val sortedDates = productPoDates.filter {
             OrderRepository.isValidPreOrderDate(it) && !OrderRepository.isWeekendWib(it)
@@ -360,10 +373,13 @@ private fun JajaninView.scheduleAndSessionPicker(c: Canvas, top: Float, bottomLi
             9.5f,
             kit.muted,
         )
-        sellerSwitch(c, productPoRequireQris, SellerTokens.RIGHT - 12f, y + 27f)
+        sellerSwitch(c, productPoRequireQris, SellerTokens.RIGHT - 12f, y + 27f, key = "pfPoRequireQris")
         press(c, "pfPoRequireQris", qrisRow, SellerTokens.RADIUS_CONTROL)
-        bounds.putVisible("pfPoRequireQris", qrisRow, topLimit = 60f, bottomLimit = bottomLimit)
+        if (showPoBlock) bounds.putVisible("pfPoRequireQris", qrisRow, topLimit = 60f, bottomLimit = bottomLimit)
         y += 64f
+        c.restoreToCount(poSave)
+        val poFullH = y - poStartY
+        y = poStartY + poFullH * poExpand.coerceIn(0f, 1f)
     }
 
     kit.text(c, "Sesi pengambilan (bisa pilih lebih dari 1)", 20f, y + 10f, SellerTokens.T_LABEL, kit.muted, true)
@@ -669,7 +685,7 @@ private fun JajaninView.visibilityRow(c: Canvas, top: Float): Float {
         c, "Pembeli bisa melihat dan memesan produk ini",
         32f, top + 43f, 256f, 10.5f, kit.muted,
     )
-    sellerSwitch(c, productAvailable, 356f, top + 30f)
+    sellerSwitch(c, productAvailable, 356f, top + 30f, key = "pfAvailable")
     press(c, "pfAvailable", row, SellerTokens.RADIUS_SURFACE)
     bounds["pfAvailable"] = RectF(row)
     return top + 60f + 2f

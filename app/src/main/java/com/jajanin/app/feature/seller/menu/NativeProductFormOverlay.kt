@@ -1460,7 +1460,42 @@ internal class NativeProductFormOverlay(
         styleSegment(schedBothBtn, sched == "both", warn = false)
 
         val showPo = sched == "next_day" || sched == "both"
-        poContainer.visibility = if (showPo) View.VISIBLE else View.GONE
+        val wasPoVisible = poContainer.visibility == View.VISIBLE
+        if (showPo != wasPoVisible) {
+            val reduced = ui.isReducedMotion()
+            poContainer.animate().cancel()
+            if (showPo) {
+                poContainer.visibility = View.VISIBLE
+                poContainer.alpha = 0f
+                if (!reduced) {
+                    poContainer.translationY = -10f * density
+                    poContainer.animate()
+                        .alpha(1f)
+                        .translationY(0f)
+                        .setDuration(com.jajanin.app.core.ui.MotionSpec.ENTER_MS)
+                        .setInterpolator(android.view.animation.OvershootInterpolator(0.9f))
+                        .start()
+                } else {
+                    poContainer.translationY = 0f
+                    poContainer.animate()
+                        .alpha(1f)
+                        .setDuration(com.jajanin.app.core.ui.MotionSpec.REDUCED_FADE_MS)
+                        .start()
+                }
+            } else {
+                poContainer.animate()
+                    .alpha(0f)
+                    .translationY(if (reduced) 0f else -8f * density)
+                    .setDuration(if (reduced) com.jajanin.app.core.ui.MotionSpec.REDUCED_FADE_MS else com.jajanin.app.core.ui.MotionSpec.EXIT_MS)
+                    .setInterpolator(android.view.animation.AccelerateInterpolator(1.6f))
+                    .withEndAction {
+                        poContainer.visibility = View.GONE
+                        poContainer.alpha = 1f
+                        poContainer.translationY = 0f
+                    }
+                    .start()
+            }
+        }
 
         if (showPo) {
             val sortedDates = ui.productPoDates.filter {
@@ -1960,18 +1995,30 @@ internal class NativeProductFormOverlay(
         }
     }
 
-    /** Crisp pill toggle matching `sellerSwitch` in dark and light mode. */
+    /** Crisp pill toggle matching `sellerSwitch` with damped spring knob physics. */
     private class PillSwitchView(context: Context) : View(context) {
         private val density = context.resources.displayMetrics.density
         private var onColor = Color.rgb(66, 153, 255)
         private var offColor = Color.rgb(42, 54, 78)
         private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
         private val rect = android.graphics.RectF()
+        private val knobSpring = com.jajanin.app.core.ui.Spring1D(initial = 0f, stiffness = 460f, damping = 30f)
+        private var initialized = false
 
         var checked: Boolean = false
             set(value) {
+                val target = if (value) 1f else 0f
+                if (!initialized) {
+                    initialized = true
+                    field = value
+                    knobSpring.snap(target)
+                    invalidate()
+                    return
+                }
                 if (field != value) {
                     field = value
+                    val reduced = (context as? MainActivity)?.ui?.isReducedMotion() == true
+                    knobSpring.setTarget(target, android.os.SystemClock.uptimeMillis(), reduced)
                     invalidate()
                 }
             }
@@ -1983,18 +2030,27 @@ internal class NativeProductFormOverlay(
         }
 
         override fun onDraw(canvas: android.graphics.Canvas) {
+            val reduced = (context as? MainActivity)?.ui?.isReducedMotion() == true
+            val moving = knobSpring.step(android.os.SystemClock.uptimeMillis(), reduced)
+            val t = knobSpring.value.coerceIn(0f, 1f)
             val w = width.toFloat()
             val h = height.toFloat()
             val r = h / 2f
             rect.set(0f, 0f, w, h)
-            paint.color = if (checked) onColor else offColor
+            paint.color = Color.argb(
+                com.jajanin.app.core.ui.MotionSpec.lerp(Color.alpha(offColor).toFloat(), Color.alpha(onColor).toFloat(), t).toInt().coerceIn(0, 255),
+                com.jajanin.app.core.ui.MotionSpec.lerp(Color.red(offColor).toFloat(), Color.red(onColor).toFloat(), t).toInt().coerceIn(0, 255),
+                com.jajanin.app.core.ui.MotionSpec.lerp(Color.green(offColor).toFloat(), Color.green(onColor).toFloat(), t).toInt().coerceIn(0, 255),
+                com.jajanin.app.core.ui.MotionSpec.lerp(Color.blue(offColor).toFloat(), Color.blue(onColor).toFloat(), t).toInt().coerceIn(0, 255),
+            )
             canvas.drawRoundRect(rect, r, r, paint)
 
             val pad = 3f * density
             val knobR = (h / 2f - pad).coerceAtLeast(4f)
-            val cx = if (checked) w - pad - knobR else pad + knobR
+            val cx = com.jajanin.app.core.ui.MotionSpec.lerp(pad + knobR, w - pad - knobR, t)
             paint.color = Color.WHITE
             canvas.drawCircle(cx, h / 2f, knobR, paint)
+            if (moving) postInvalidateOnAnimation()
         }
     }
 }

@@ -2107,12 +2107,27 @@ internal fun MainActivity.setAdminOrderStatus(orderId: String, status: String) {
         ?: ui.adminOrders.firstOrNull { it.id == orderId }?.status
     if (!inFlightOrderIds.add(orderId)) return
     adminStatusBusy = inFlightOrderIds.isNotEmpty()
+    val isDetailActive = ui.currentScreen == Screen.ADMIN_DETAIL && ui.adminDetailId == orderId
+    if (isDetailActive) {
+        ui.motion.adminStatusMorph.setLoading(android.os.SystemClock.uptimeMillis())
+    }
     patchAdminOrderLocal(orderId, status = status)
     authScope.launch {
         try {
             OrderRepository.updateOrderStatus(orderId, status, expectedStatus = expectedStatus)
+            if (isDetailActive) {
+                ui.motion.adminStatusMorph.setSuccess("Status diperbarui", android.os.SystemClock.uptimeMillis())
+                ui.invalidate()
+                if (!ui.isReducedMotion()) kotlinx.coroutines.delay(520L)
+                ui.motion.adminStatusMorph.reset()
+                ui.invalidate()
+            }
             refreshAdminOrders()
         } catch (error: Throwable) {
+            if (isDetailActive) {
+                ui.motion.adminStatusMorph.setError(android.os.SystemClock.uptimeMillis())
+                ui.invalidate()
+            }
             self.showTopNotif(SupabaseRepository.errorMessage(error), long = true)
             refreshAdminOrders()
             loadAdminOrderDetail(orderId)

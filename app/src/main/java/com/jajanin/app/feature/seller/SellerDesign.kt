@@ -210,14 +210,30 @@ internal fun JajaninView.sellerFormField(
     return top + 16f + height + 12f
 }
 
-internal fun JajaninView.sellerSwitch(c: Canvas, on: Boolean, right: Float, centerY: Float) {
-    val track = RectF(right - 42f, centerY - 12f, right, centerY + 12f)
-    kit.rounded(c, track, if (on) kit.solidBlue else kit.border, 12f)
-    val knobCx = if (on) track.right - 12f else track.left + 12f
-    kit.rounded(
-        c,
-        RectF(knobCx - 8.5f, centerY - 8.5f, knobCx + 8.5f, centerY + 8.5f),
-        Color.WHITE,
-        8.5f,
-    )
+internal fun JajaninView.sellerSwitch(
+    c: Canvas,
+    on: Boolean,
+    right: Float,
+    centerY: Float,
+    key: String = "sw_${right.toInt()}_${centerY.toInt()}",
+) {
+    val now = android.os.SystemClock.uptimeMillis()
+    val t = motion.switchProgress(key, on, now, isReducedMotion())
+    val track = motion.scratchRect
+    track.set(right - 42f, centerY - 12f, right, centerY + 12f)
+    val trackColor = com.jajanin.app.core.ui.MotionSpec.let { ms ->
+        val c0 = kit.border
+        val c1 = kit.solidBlue
+        Color.argb(
+            ms.lerp(Color.alpha(c0).toFloat(), Color.alpha(c1).toFloat(), t).toInt().coerceIn(0, 255),
+            ms.lerp(Color.red(c0).toFloat(), Color.red(c1).toFloat(), t).toInt().coerceIn(0, 255),
+            ms.lerp(Color.green(c0).toFloat(), Color.green(c1).toFloat(), t).toInt().coerceIn(0, 255),
+            ms.lerp(Color.blue(c0).toFloat(), Color.blue(c1).toFloat(), t).toInt().coerceIn(0, 255),
+        )
+    }
+    kit.rounded(c, track, trackColor, 12f)
+    val knobCx = com.jajanin.app.core.ui.MotionSpec.lerp(track.left + 12f, track.right - 12f, t)
+    val knob = motion.scratchRect2
+    knob.set(knobCx - 8.5f, centerY - 8.5f, knobCx + 8.5f, centerY + 8.5f)
+    kit.rounded(c, knob, Color.WHITE, 8.5f)
 }

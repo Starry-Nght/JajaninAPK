@@ -13,6 +13,7 @@ import com.jajanin.app.core.constants.STATUS_PENDING
 import com.jajanin.app.core.constants.STATUS_PREPARING
 import com.jajanin.app.core.constants.STATUS_PROCESSING_LEGACY
 import com.jajanin.app.core.constants.STATUS_READY
+import com.jajanin.app.core.ui.MotionSpec
 import com.jajanin.app.core.ui.GLASS_TOP_OFFSET
 import com.jajanin.app.core.ui.components.StoreVerifiedBadge
 import com.jajanin.app.core.ui.components.drawTrailingActionWithArrow
@@ -23,6 +24,7 @@ import com.jajanin.app.core.ui.paymentLabel
 import com.jajanin.app.core.ui.press
 import com.jajanin.app.core.ui.putVisible
 import com.jajanin.app.core.ui.statusLabel
+import com.jajanin.app.core.ui.withPressScale
 import com.jajanin.app.core.util.formatRupiah
 import com.jajanin.app.data.repository.AdminOrder
 
@@ -64,11 +66,40 @@ internal fun JajaninView.drawReady(c: Canvas, w: Float, h: Float) {
     val sellerOwner = matchedOrder?.sellerOwnerName.orEmpty()
     val sellerPhone = matchedOrder?.sellerPhone.orEmpty()
 
+    val nowMs = android.os.SystemClock.uptimeMillis()
+    val reduced = isReducedMotion()
+    val sharedForward = if (!motion.sharedElement.reverse && motion.sharedElement.hasOriginFor("order", explicitOrderId)) {
+        motion.sharedElement.sample(nowMs, reduced)
+    } else {
+        null
+    }
+    motion.requestFrameIf(sharedForward?.active == true)
+
     val off = -scroll
     val bodySave = c.save()
     c.clipRect(0f, HEADER_H, w, h - 70f)
 
     var y = 76f + off
+
+    if (sharedForward != null && sharedForward.active && !sharedForward.fadeOnly) {
+        motion.sharedElement.interpolateRect(motion.scratchRect, 20f, y, 370f, y + 180f, sharedForward.eased)
+        val r = MotionSpec.lerp(motion.sharedElement.fromRadius, 8f, sharedForward.eased)
+        val shellAlpha = ((1f - sharedForward.eased * 0.85f).coerceIn(0f, 1f) * 255f).toInt()
+        val shellSave = c.saveLayerAlpha(null, shellAlpha)
+        kit.rounded(c, motion.scratchRect, kit.card, r, kit.blue)
+        c.restoreToCount(shellSave)
+    }
+    val revealSave = if (sharedForward != null && sharedForward.active) {
+        val a = (sharedForward.eased.coerceIn(0f, 1f) * 255f).toInt().coerceIn(0, 255)
+        val sv = c.saveLayerAlpha(null, a)
+        if (!sharedForward.fadeOnly) {
+            val scale = MotionSpec.lerp(0.95f, 1f, sharedForward.eased)
+            c.scale(scale, scale, w * 0.5f, y + 70f)
+        }
+        sv
+    } else {
+        -1
+    }
 
     // 1. Architectural Ticket Surface (Dynamic multi-line items & variants — zero truncation)
     val items = matchedOrder?.items.orEmpty()
@@ -401,6 +432,7 @@ internal fun JajaninView.drawReady(c: Canvas, w: Float, h: Float) {
         endContentY = repCard.bottom
     }
 
+    if (revealSave >= 0) c.restoreToCount(revealSave)
     c.restoreToCount(bodySave)
     contentHeight = (endContentY - off) + 24f
 
@@ -464,8 +496,12 @@ internal fun JajaninView.drawOrders(c: Canvas, w: Float, h: Float) {
             contentHeight = 0f
         }
         else -> {
+            val nowMs = android.os.SystemClock.uptimeMillis()
+            val reduced = isReducedMotion()
+            motion.buyerOrdersStagger.triggerIfChanged(if (orders.isEmpty()) "empty" else "loaded", nowMs)
             val activeList = orders.filter { !isTerminalStatus(it.status) }
             val historyList = orders.filter { isTerminalStatus(it.status) }
+            var staggerIndex = 0
 
             if (activeList.isNotEmpty()) {
                 if (visible(y, y + 20f)) {
@@ -473,7 +509,7 @@ internal fun JajaninView.drawOrders(c: Canvas, w: Float, h: Float) {
                 }
                 y += 22f
                 activeList.forEach { order ->
-                    y = drawBuyerOrderItem(c, order, y, active = true, ::visible, bottomClip)
+                    y = drawBuyerOrderItem(c, order, y, active = true, ::visible, bottomClip, staggerIndex++, nowMs, reduced)
                     y += 12f
                 }
                 y += 8f
@@ -485,7 +521,7 @@ internal fun JajaninView.drawOrders(c: Canvas, w: Float, h: Float) {
                 }
                 y += 22f
                 historyList.forEach { order ->
-                    y = drawBuyerOrderItem(c, order, y, active = false, ::visible, bottomClip)
+                    y = drawBuyerOrderItem(c, order, y, active = false, ::visible, bottomClip, staggerIndex++, nowMs, reduced)
                     y += 10f
                 }
             }
@@ -513,7 +549,10 @@ private fun JajaninView.drawBuyerOrderItem(
     top: Float,
     active: Boolean,
     visible: (Float, Float) -> Boolean,
-    bottomClip: Float
+    bottomClip: Float,
+    staggerIdx: Int,
+    nowMs: Long,
+    reduced: Boolean,
 ): Float {
     val canCancel = active && com.jajanin.app.data.repository.buyerCanCancelOrder(order)
     val needsProof = com.jajanin.app.data.repository.buyerCanPayOrder(order)
@@ -537,7 +576,16 @@ private fun JajaninView.drawBuyerOrderItem(
     val cardH = baseCardH + extraSummaryH
     val card = RectF(20f, top, 370f, top + cardH)
 
-    if (visible(card.top, card.bottom)) {
+    val staggerSample = motion.buyerOrdersStagger.sample(staggerIdx, nowMs, reduced)
+    motion.requestFrameIf(staggerSample.isAnimating)
+    if (visible(card.top + staggerSample.offsetY, card.bottom + staggerSample.offsetY)) {
+        val cardSave = if (staggerSample.alpha < 0.995f) {
+            c.saveLayerAlpha(null, (staggerSample.alpha * 255f).toInt().coerceIn(0, 255))
+        } else {
+            c.save()
+        }
+        if (staggerSample.offsetY != 0f) c.translate(0f, staggerSample.offsetY)
+        withPressScale(c, "buyerOrder:${order.id}", card) {
         kit.rounded(c, card, kit.card, 8f, kit.border)
         if (active) {
             kit.rect(c, 20f, top + 10f, 23f, top + cardH - 10f, kit.blue)
@@ -714,6 +762,8 @@ private fun JajaninView.drawBuyerOrderItem(
         }
 
         press(c, "buyerOrder:${order.id}", card, 8f)
+        }
+        c.restoreToCount(cardSave)
     }
 
     val hitBottom = when {

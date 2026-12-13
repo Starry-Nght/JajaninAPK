@@ -284,6 +284,7 @@ internal class TopNotifBanner(
             cardView.animate().cancel()
             cardView.bringToFront()
 
+            val reduced = activity.ui.isReducedMotion()
             if (eval.decision == TopNotifDeduplicator.Decision.REPLACE_IN_PLACE &&
                 isVisible &&
                 cardView.visibility == View.VISIBLE
@@ -291,29 +292,44 @@ internal class TopNotifBanner(
                 // Pergantian di tempat tanpa tumpukan/antrean
                 cardView.translationY = 0f
                 cardView.alpha = 1f
-                cardView.scaleX = 0.985f
-                cardView.scaleY = 0.985f
-                cardView.animate()
-                    .scaleX(1f)
-                    .scaleY(1f)
-                    .setDuration(120L)
-                    .setInterpolator(DecelerateInterpolator())
-                    .start()
+                if (reduced) {
+                    cardView.scaleX = 1f
+                    cardView.scaleY = 1f
+                } else {
+                    cardView.scaleX = 0.985f
+                    cardView.scaleY = 0.985f
+                    cardView.animate()
+                        .scaleX(1f)
+                        .scaleY(1f)
+                        .setDuration(140L)
+                        .setInterpolator(DecelerateInterpolator(2f))
+                        .start()
+                }
             } else {
                 isVisible = true
                 cardView.visibility = View.VISIBLE
-                cardView.translationY = -dpf(26f)
                 cardView.alpha = 0f
-                cardView.scaleX = 0.96f
-                cardView.scaleY = 0.96f
-                cardView.animate()
-                    .translationY(0f)
-                    .alpha(1f)
-                    .scaleX(1f)
-                    .scaleY(1f)
-                    .setDuration(200L)
-                    .setInterpolator(DecelerateInterpolator())
-                    .start()
+                if (reduced) {
+                    cardView.translationY = 0f
+                    cardView.scaleX = 1f
+                    cardView.scaleY = 1f
+                    cardView.animate()
+                        .alpha(1f)
+                        .setDuration(com.jajanin.app.core.ui.MotionSpec.REDUCED_FADE_MS)
+                        .start()
+                } else {
+                    cardView.translationY = -dpf(24f)
+                    cardView.scaleX = 0.96f
+                    cardView.scaleY = 0.96f
+                    cardView.animate()
+                        .translationY(0f)
+                        .alpha(1f)
+                        .scaleX(1f)
+                        .scaleY(1f)
+                        .setDuration(com.jajanin.app.core.ui.MotionSpec.ENTER_MS)
+                        .setInterpolator(DecelerateInterpolator(2f))
+                        .start()
+                }
             }
 
             mainHandler.postDelayed(autoDismissRunnable, eval.durationMs)
@@ -334,18 +350,19 @@ internal class TopNotifBanner(
                 cardView.translationY = 0f
                 return@runOnUi
             }
-            cardView.animate()
-                .translationY(-dpf(22f))
+            val reduced = activity.ui.isReducedMotion()
+            val anim = cardView.animate()
                 .alpha(0f)
-                .setDuration(160L)
-                .setInterpolator(AccelerateInterpolator())
-                .withEndAction {
-                    if (gen == hideGeneration && !isVisible) {
-                        cardView.visibility = View.GONE
-                        cardView.translationY = 0f
-                    }
+                .setDuration(if (reduced) com.jajanin.app.core.ui.MotionSpec.REDUCED_FADE_MS else com.jajanin.app.core.ui.MotionSpec.EXIT_MS)
+            if (!reduced) {
+                anim.translationY(-dpf(22f)).setInterpolator(AccelerateInterpolator(1.8f))
+            }
+            anim.withEndAction {
+                if (gen == hideGeneration && !isVisible) {
+                    cardView.visibility = View.GONE
+                    cardView.translationY = 0f
                 }
-                .start()
+            }.start()
         }
     }
 

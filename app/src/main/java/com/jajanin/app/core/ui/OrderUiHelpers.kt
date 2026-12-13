@@ -66,6 +66,27 @@ internal fun JajaninView.press(c: Canvas, key: String, r: RectF, radius: Float =
 }
 
 /**
+ * Applies centered spring press-scale (0.97f -> 1f) without shifting layout or HitBounds.
+ * Under reduced motion returns immediately at scale 1f.
+ */
+internal inline fun JajaninView.withPressScale(
+    c: Canvas,
+    key: String,
+    r: RectF,
+    block: () -> Unit,
+) {
+    val scale = motion.currentPressScale(key, android.os.SystemClock.uptimeMillis(), isReducedMotion())
+    if (scale != 1f) {
+        val save = c.save()
+        c.scale(scale, scale, r.centerX(), r.centerY())
+        block()
+        c.restoreToCount(save)
+    } else {
+        block()
+    }
+}
+
+/**
  * Append-only hit-test registry preserving draw order without overwriting
  * duplicate action keys (e.g. the same store or product shown in multiple
  * sections on Home/Explore/Payment). Scans back-to-front so topmost controls win.
@@ -83,6 +104,13 @@ internal class HitBounds {
 
     fun put(key: String, rect: RectF) {
         entries.add(key to rect)
+    }
+
+    fun findRect(key: String): RectF? {
+        for (i in entries.lastIndex downTo 0) {
+            if (entries[i].first == key) return entries[i].second
+        }
+        return null
     }
 
     /**

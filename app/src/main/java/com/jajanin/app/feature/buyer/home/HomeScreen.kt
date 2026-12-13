@@ -16,6 +16,7 @@ import com.jajanin.app.core.ui.isTerminalStatus
 import com.jajanin.app.core.ui.press
 import com.jajanin.app.core.ui.putVisible
 import com.jajanin.app.core.ui.statusLabel
+import com.jajanin.app.core.ui.withPressScale
 import com.jajanin.app.core.util.formatRupiah
 import com.jajanin.app.data.model.ProductRow
 import com.jajanin.app.data.repository.SalesStat
@@ -276,151 +277,185 @@ internal fun JajaninView.drawHome(c: Canvas, w: Float, h: Float) {
             y += 88f
         }
         else -> {
+            val nowMs = android.os.SystemClock.uptimeMillis()
+            val reduced = isReducedMotion()
+            motion.homeStagger.triggerIfChanged(if (products.isEmpty()) "empty" else "loaded", nowMs)
+            motion.homeLayout.beginFrame()
             val rowH = 122f
             matches.forEachIndexed { index, product ->
                 val rowTop = y
                 val rowBottom = y + rowH
-                if (isVisible(rowTop, rowBottom)) {
-                    // Register full-row product detail hitbox first so specific inline controls
-                    // (heart, store link, add/stepper) registered after it always take priority.
+                val logicalTop = rowTop - off
+                val logicalBottom = rowBottom - off
+                val layoutSample = motion.homeLayout.sampleItem(
+                    id = product.id,
+                    targetLeft = 20f,
+                    targetTop = logicalTop,
+                    targetRight = 370f,
+                    targetBottom = logicalBottom,
+                    nowMs = nowMs,
+                    reducedMotion = reduced,
+                )
+                val staggerSample = motion.homeStagger.sample(index, nowMs, reduced)
+                motion.requestFrameIf(layoutSample.isAnimating || staggerSample.isAnimating)
+                if (isVisible(rowTop + layoutSample.dy + staggerSample.offsetY, rowBottom + layoutSample.dy + staggerSample.offsetY)) {
+                    val rowRect = RectF(20f, rowTop, 370f, rowBottom)
                     bounds.putVisible(
                         "item:${product.id}",
-                        RectF(20f, rowTop, 370f, rowBottom),
+                        rowRect,
                         topLimit = HEADER_H,
                         bottomLimit = bottomClip
                     )
 
-                    val imgRect = RectF(20f, rowTop + 16f, 98f, rowTop + 94f)
-                    drawProductImage(c, product, imgRect, 8f)
-
-                    val rowInv = catalogInventory[product.id]
-                    val storeSummary = product.stallId?.let { storeDirectoryById[it] }
-                    val storeOpen = storeSummary?.isOpen != false
-                    val unavailBadge = product.buyerUnavailableBadge(rowInv, storeOpen)
-                    val available = unavailBadge == null
-                    if (unavailBadge != null) {
-                        val bRect = RectF(imgRect.left, imgRect.bottom - 20f, imgRect.right, imgRect.bottom)
-                        kit.rounded(c, bRect, Color.argb(215, 220, 38, 38), 6f)
-                        kit.centerText(c, if (unavailBadge == "KUOTA PO HABIS") "PO HABIS" else unavailBadge, bRect, 8.5f, Color.WHITE, true)
-                    }
-
-                    // Dish Name + Heart icon inline on the right
-                    val isFav = favoriteIds.contains(product.id)
-                    kit.textEllipsized(c, product.name, 110f, rowTop + 25f, 224f, 14.5f, kit.ink, true)
-
-                    val favHit = RectF(342f, rowTop + 8f, 372f, rowTop + 36f)
-                    drawIcon(
-                        c,
-                        if (isFav) "heartFill" else "heart",
-                        favHit.centerX(),
-                        favHit.centerY(),
-                        13.5f,
-                        if (isFav) kit.danger else kit.muted
-                    )
-                    bounds.putVisible("fav:${product.id}", favHit, topLimit = HEADER_H, bottomLimit = bottomClip)
-
-                    // Store Name + Verified Badge (display-only inside menu row so tapping row opens Detail Produk)
-                    if (storeSummary != null) {
-                        StoreVerifiedBadge.drawInlineWithStoreName(
-                            view = this,
-                            c = c,
-                            storeName = storeSummary.name,
-                            isVerified = storeSummary.isVerified,
-                            x = 110f,
-                            baselineY = rowTop + 42f,
-                            maxTotalWidth = 226f,
-                            textSize = 11f,
-                            textColor = kit.muted,
-                            bold = false,
-                        )
-                    }
-
-                    // Subtle subtitle (description or category + live stock)
-                    val catName = if (normalizeCategory(product.category) == "Food") "Makanan" else "Minuman"
-                    val liveStock = product.effectiveAvailableStock(rowInv)
-                    val stockInfo = when {
-                        unavailBadge != null -> unavailBadge
-                        product.orderSchedule == "next_day" -> {
-                            val poRem = rowInv?.poRemaining ?: product.effectivePoQuota
-                            if (poRem != null) "Kuota PO $poRem" else "Pre-Order"
-                        }
-                        product.isTodaySoldOut(rowInv) && product.allowsNextDay -> "Hari ini habis · Bisa PO"
-                        liveStock != null -> "Stok $liveStock"
-                        else -> "Tersedia"
-                    }
-                    val descLine = product.description.takeIf { it.isNotBlank() } ?: "$catName · $stockInfo"
-                    val descY = if (storeSummary != null) rowTop + 57f else rowTop + 44f
-                    kit.textEllipsized(c, descLine, 110f, descY, 250f, 11f, kit.muted)
-
-                    // Pre-Order / Same-Day schedule pill
-                    val schedLabel = product.scheduleBadgeLabel
-                    val schedW = (kit.measure(schedLabel, 9.5f, true) + 14f).coerceAtMost(150f)
-                    val schedTop = if (storeSummary != null) rowTop + 63f else rowTop + 52f
-                    val schedPill = RectF(110f, schedTop, 110f + schedW, schedTop + 16f)
-                    val isNextOnly = product.orderSchedule == "next_day"
-                    val pillBg = if (isNextOnly) kit.warnBox else kit.tint
-                    val pillFg = if (isNextOnly) Color.rgb(183, 116, 0) else kit.blue
-                    kit.rounded(c, schedPill, pillBg, 4f)
-                    kit.centerText(c, schedLabel, schedPill, 9.5f, pillFg, true)
-                    if (product.hasVariants) {
-                        val firstSec = product.activeVariantSections.first()
-                        val varLabel = if (product.activeVariantSections.size == 1) {
-                            "${firstSec.name}: ${firstSec.options.size} pilihan"
-                        } else {
-                            "${product.activeVariantSections.size} opsi varian"
-                        }
-                        val varLeft = schedPill.right + 6f
-                        val availW = 370f - varLeft
-                        if (availW >= 54f) {
-                            val varW = (kit.measure(varLabel, 9.5f, true) + 12f).coerceAtMost(availW)
-                            val varPill = RectF(varLeft, schedTop, varLeft + varW, schedTop + 16f)
-                            kit.rounded(c, varPill, kit.bg, 4f, kit.border)
-                            kit.textEllipsized(c, varLabel, varPill.left + 6f, varPill.top + 11.2f, varW - 12f, 9.5f, kit.ink, true)
-                        }
-                    }
-
-                    // Price on the left, clean 8f radius action on the right
-                    kit.text(c, formatRupiah(product.priceIdr), 110f, rowTop + 103f, 14.5f, kit.ink, true)
-
-                    val inCartQty = com.jajanin.app.data.model.totalQtyForProductInCart(cart, product.id)
-                    if (available) {
-                        if (product.hasVariants) {
-                            val label = if (inCartQty > 0) "${inCartQty}x · Pilih" else "+ Pilih"
-                            val addBtn = RectF(286f, rowTop + 79f, 370f, rowTop + 109f)
-                            kit.rounded(c, addBtn, if (inCartQty > 0) kit.tint else kit.solidBlue, 7f, if (inCartQty > 0) kit.blue else null)
-                            kit.centerText(c, label, addBtn, 10.5f, if (inCartQty > 0) kit.blue else Color.WHITE, true)
-                            bounds.putVisible("add:${product.id}", addBtn, topLimit = HEADER_H, bottomLimit = bottomClip)
-                        } else if (inCartQty > 0) {
-                            val stepper = RectF(286f, rowTop + 79f, 370f, rowTop + 109f)
-                            kit.rounded(c, stepper, kit.tint, 7f, kit.blue)
-                            val minusHit = RectF(stepper.left, stepper.top, stepper.left + 28f, stepper.bottom)
-                            val plusHit = RectF(stepper.right - 28f, stepper.top, stepper.right, stepper.bottom)
-                            AppIcon.draw(c, "minus", minusHit.centerX(), minusHit.centerY(), 12f, kit.blue)
-                            kit.centerText(c, "$inCartQty", stepper, 12f, kit.ink, true)
-                            AppIcon.draw(c, "plus", plusHit.centerX(), plusHit.centerY(), 12f, kit.blue)
-                            bounds.putVisible("cartMinus:${product.id}", minusHit, topLimit = HEADER_H, bottomLimit = bottomClip)
-                            bounds.putVisible("cartPlus:${product.id}", plusHit, topLimit = HEADER_H, bottomLimit = bottomClip)
-                        } else {
-                            val addBtn = RectF(296f, rowTop + 79f, 370f, rowTop + 109f)
-                            kit.rounded(c, addBtn, kit.solidBlue, 7f)
-                            kit.centerText(c, "+ Tambah", addBtn, 11f, Color.WHITE, true)
-                            bounds.putVisible("add:${product.id}", addBtn, topLimit = HEADER_H, bottomLimit = bottomClip)
-                        }
+                    val combinedAlpha = (layoutSample.alpha * staggerSample.alpha).coerceIn(0f, 1f)
+                    val rowSave = if (combinedAlpha < 0.995f) {
+                        c.saveLayerAlpha(null, (combinedAlpha * 255f).toInt().coerceIn(0, 255))
                     } else {
-                        val badgeTxt = unavailBadge ?: "HABIS"
-                        val bw = (kit.measure(badgeTxt, 9.5f, true) + 16f).coerceIn(58f, 116f)
-                        val badgePill = RectF(370f - bw, rowTop + 82f, 370f, rowTop + 106f)
-                        kit.rounded(c, badgePill, kit.dangerBorder, 6f)
-                        kit.centerText(c, badgeTxt, badgePill, 9.5f, kit.danger, true)
+                        c.save()
                     }
+                    if (layoutSample.dx != 0f || layoutSample.dy != 0f || staggerSample.offsetY != 0f) {
+                        c.translate(layoutSample.dx, layoutSample.dy + staggerSample.offsetY)
+                    }
+                    withPressScale(c, "item:${product.id}", rowRect) {
+                        val imgRect = RectF(20f, rowTop + 16f, 98f, rowTop + 94f)
+                        drawProductImage(c, product, imgRect, 8f)
 
-                    // Hairline divider between rows
-                    if (index < matches.size - 1) {
-                        kit.line(c, 110f, rowBottom, 370f, rowBottom, kit.divider)
+                        val rowInv = catalogInventory[product.id]
+                        val storeSummary = product.stallId?.let { storeDirectoryById[it] }
+                        val storeOpen = storeSummary?.isOpen != false
+                        val unavailBadge = product.buyerUnavailableBadge(rowInv, storeOpen)
+                        val available = unavailBadge == null
+                        if (unavailBadge != null) {
+                            val bRect = RectF(imgRect.left, imgRect.bottom - 20f, imgRect.right, imgRect.bottom)
+                            kit.rounded(c, bRect, Color.argb(215, 220, 38, 38), 6f)
+                            kit.centerText(c, if (unavailBadge == "KUOTA PO HABIS") "PO HABIS" else unavailBadge, bRect, 8.5f, Color.WHITE, true)
+                        }
+
+                        // Dish Name + Heart icon inline on the right
+                        val isFav = favoriteIds.contains(product.id)
+                        kit.textEllipsized(c, product.name, 110f, rowTop + 25f, 224f, 14.5f, kit.ink, true)
+
+                        val favHit = RectF(342f, rowTop + 8f, 372f, rowTop + 36f)
+                        drawIcon(
+                            c,
+                            if (isFav) "heartFill" else "heart",
+                            favHit.centerX(),
+                            favHit.centerY(),
+                            13.5f,
+                            if (isFav) kit.danger else kit.muted
+                        )
+                        bounds.putVisible("fav:${product.id}", favHit, topLimit = HEADER_H, bottomLimit = bottomClip)
+
+                        // Store Name + Verified Badge (display-only inside menu row so tapping row opens Detail Produk)
+                        if (storeSummary != null) {
+                            StoreVerifiedBadge.drawInlineWithStoreName(
+                                view = this,
+                                c = c,
+                                storeName = storeSummary.name,
+                                isVerified = storeSummary.isVerified,
+                                x = 110f,
+                                baselineY = rowTop + 42f,
+                                maxTotalWidth = 226f,
+                                textSize = 11f,
+                                textColor = kit.muted,
+                                bold = false,
+                            )
+                        }
+
+                        // Subtle subtitle (description or category + live stock)
+                        val catName = if (normalizeCategory(product.category) == "Food") "Makanan" else "Minuman"
+                        val liveStock = product.effectiveAvailableStock(rowInv)
+                        val stockInfo = when {
+                            unavailBadge != null -> unavailBadge
+                            product.orderSchedule == "next_day" -> {
+                                val poRem = rowInv?.poRemaining ?: product.effectivePoQuota
+                                if (poRem != null) "Kuota PO $poRem" else "Pre-Order"
+                            }
+                            product.isTodaySoldOut(rowInv) && product.allowsNextDay -> "Hari ini habis · Bisa PO"
+                            liveStock != null -> "Stok $liveStock"
+                            else -> "Tersedia"
+                        }
+                        val descLine = product.description.takeIf { it.isNotBlank() } ?: "$catName · $stockInfo"
+                        val descY = if (storeSummary != null) rowTop + 57f else rowTop + 44f
+                        kit.textEllipsized(c, descLine, 110f, descY, 250f, 11f, kit.muted)
+
+                        // Pre-Order / Same-Day schedule pill
+                        val schedLabel = product.scheduleBadgeLabel
+                        val schedW = (kit.measure(schedLabel, 9.5f, true) + 14f).coerceAtMost(150f)
+                        val schedTop = if (storeSummary != null) rowTop + 63f else rowTop + 52f
+                        val schedPill = RectF(110f, schedTop, 110f + schedW, schedTop + 16f)
+                        val isNextOnly = product.orderSchedule == "next_day"
+                        val pillBg = if (isNextOnly) kit.warnBox else kit.tint
+                        val pillFg = if (isNextOnly) Color.rgb(183, 116, 0) else kit.blue
+                        kit.rounded(c, schedPill, pillBg, 4f)
+                        kit.centerText(c, schedLabel, schedPill, 9.5f, pillFg, true)
+                        if (product.hasVariants) {
+                            val firstSec = product.activeVariantSections.first()
+                            val varLabel = if (product.activeVariantSections.size == 1) {
+                                "${firstSec.name}: ${firstSec.options.size} pilihan"
+                            } else {
+                                "${product.activeVariantSections.size} opsi varian"
+                            }
+                            val varLeft = schedPill.right + 6f
+                            val availW = 370f - varLeft
+                            if (availW >= 54f) {
+                                val varW = (kit.measure(varLabel, 9.5f, true) + 12f).coerceAtMost(availW)
+                                val varPill = RectF(varLeft, schedTop, varLeft + varW, schedTop + 16f)
+                                kit.rounded(c, varPill, kit.bg, 4f, kit.border)
+                                kit.textEllipsized(c, varLabel, varPill.left + 6f, varPill.top + 11.2f, varW - 12f, 9.5f, kit.ink, true)
+                            }
+                        }
+
+                        // Price on the left, clean 8f radius action on the right
+                        kit.text(c, formatRupiah(product.priceIdr), 110f, rowTop + 103f, 14.5f, kit.ink, true)
+
+                        val inCartQty = com.jajanin.app.data.model.totalQtyForProductInCart(cart, product.id)
+                        if (available) {
+                            if (product.hasVariants) {
+                                val label = if (inCartQty > 0) "${inCartQty}x · Pilih" else "+ Pilih"
+                                val addBtn = RectF(286f, rowTop + 79f, 370f, rowTop + 109f)
+                                kit.rounded(c, addBtn, if (inCartQty > 0) kit.tint else kit.solidBlue, 7f, if (inCartQty > 0) kit.blue else null)
+                                kit.centerText(c, label, addBtn, 10.5f, if (inCartQty > 0) kit.blue else Color.WHITE, true)
+                                bounds.putVisible("add:${product.id}", addBtn, topLimit = HEADER_H, bottomLimit = bottomClip)
+                            } else if (inCartQty > 0) {
+                                val stepper = RectF(286f, rowTop + 79f, 370f, rowTop + 109f)
+                                kit.rounded(c, stepper, kit.tint, 7f, kit.blue)
+                                val minusHit = RectF(stepper.left, stepper.top, stepper.left + 28f, stepper.bottom)
+                                val plusHit = RectF(stepper.right - 28f, stepper.top, stepper.right, stepper.bottom)
+                                AppIcon.draw(c, "minus", minusHit.centerX(), minusHit.centerY(), 12f, kit.blue)
+                                kit.centerText(c, "$inCartQty", stepper, 12f, kit.ink, true)
+                                AppIcon.draw(c, "plus", plusHit.centerX(), plusHit.centerY(), 12f, kit.blue)
+                                bounds.putVisible("cartMinus:${product.id}", minusHit, topLimit = HEADER_H, bottomLimit = bottomClip)
+                                bounds.putVisible("cartPlus:${product.id}", plusHit, topLimit = HEADER_H, bottomLimit = bottomClip)
+                            } else {
+                                val addBtn = RectF(296f, rowTop + 79f, 370f, rowTop + 109f)
+                                kit.rounded(c, addBtn, kit.solidBlue, 7f)
+                                kit.centerText(c, "+ Tambah", addBtn, 11f, Color.WHITE, true)
+                                bounds.putVisible("add:${product.id}", addBtn, topLimit = HEADER_H, bottomLimit = bottomClip)
+                            }
+                        } else {
+                            val badgeTxt = unavailBadge ?: "HABIS"
+                            val bw = (kit.measure(badgeTxt, 9.5f, true) + 16f).coerceIn(58f, 116f)
+                            val badgePill = RectF(370f - bw, rowTop + 82f, 370f, rowTop + 106f)
+                            kit.rounded(c, badgePill, kit.dangerBorder, 6f)
+                            kit.centerText(c, badgeTxt, badgePill, 9.5f, kit.danger, true)
+                        }
+
+                        // Hairline divider between rows
+                        if (index < matches.size - 1) {
+                            kit.line(c, 110f, rowBottom, 370f, rowBottom, kit.divider)
+                        }
                     }
+                    c.restoreToCount(rowSave)
                 }
                 y += rowH
             }
+            val exitAlpha = motion.homeLayout.exitingSlots(nowMs, motion.scratchExiting)
+            if (exitAlpha > 0.01f) {
+                motion.drawExitingGhosts(c, kit, off, 10f, exitAlpha)
+                motion.requestFrameIf(true)
+            }
+            motion.requestFrameIf(motion.homeLayout.endFrame(nowMs, reduced))
         }
     }
 

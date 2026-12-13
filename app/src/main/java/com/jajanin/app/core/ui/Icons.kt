@@ -295,6 +295,12 @@ internal fun drawIcon(c: Canvas, name: String, cx: Float, cy: Float, size: Float
             c.drawCircle(x(10f), y(9.8f), 0.7f * u, iconFill)
             c.drawCircle(x(12.8f), y(9.8f), 0.7f * u, iconFill)
         }
+        "sliders" -> {
+            c.drawLine(x(3.5f), y(7f), x(16.5f), y(7f), iconStroke)
+            c.drawCircle(x(13f), y(7f), 2f * u, iconFill)
+            c.drawLine(x(3.5f), y(13.5f), x(16.5f), y(13.5f), iconStroke)
+            c.drawCircle(x(7f), y(13.5f), 2f * u, iconFill)
+        }
         else -> Unit
     }
 }

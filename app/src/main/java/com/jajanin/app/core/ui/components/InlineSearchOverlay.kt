@@ -141,7 +141,28 @@ internal class InlineSearchOverlay(
         suppressWatcher = false
 
         applyTheme()
+        editText.animate().cancel()
         editText.visibility = View.VISIBLE
+        val reduced = ui.isReducedMotion()
+        editText.alpha = 0f
+        if (!reduced) {
+            editText.scaleX = 0.98f
+            editText.scaleY = 0.98f
+            editText.animate()
+                .alpha(1f)
+                .scaleX(1f)
+                .scaleY(1f)
+                .setDuration(com.jajanin.app.core.ui.MotionSpec.ENTER_MS)
+                .setInterpolator(android.view.animation.DecelerateInterpolator(2f))
+                .start()
+        } else {
+            editText.scaleX = 1f
+            editText.scaleY = 1f
+            editText.animate()
+                .alpha(1f)
+                .setDuration(com.jajanin.app.core.ui.MotionSpec.REDUCED_FADE_MS)
+                .start()
+        }
         ui.invalidate()
 
         editText.requestFocus()
@@ -169,7 +190,22 @@ internal class InlineSearchOverlay(
         val imm = activity.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
         imm?.hideSoftInputFromWindow(editText.windowToken, 0)
         editText.clearFocus()
-        editText.visibility = View.GONE
+        editText.animate().cancel()
+        val reduced = activity.ui.isReducedMotion()
+        val anim = editText.animate()
+            .alpha(0f)
+            .setDuration(if (reduced) com.jajanin.app.core.ui.MotionSpec.REDUCED_FADE_MS else com.jajanin.app.core.ui.MotionSpec.EXIT_MS)
+        if (!reduced) {
+            anim.scaleX(0.98f).scaleY(0.98f).setInterpolator(android.view.animation.AccelerateInterpolator(1.8f))
+        }
+        anim.withEndAction {
+            if (activeTarget == null) {
+                editText.visibility = View.GONE
+                editText.alpha = 1f
+                editText.scaleX = 1f
+                editText.scaleY = 1f
+            }
+        }.start()
         activity.ui.invalidate()
     }
 
@@ -191,11 +227,6 @@ internal class InlineSearchOverlay(
     /** Called at the end of `JajaninView.onDraw` to lock `editText` onto the Canvas search box. */
     fun syncCanvasBounds(virtualRect: RectF?, scale: Float, virtualTextSize: Float) {
         if (activeTarget == null || virtualRect == null || scale <= 0f) {
-            if (editText.visibility == View.VISIBLE && activeTarget == null) {
-                editText.post {
-                    if (activeTarget == null) editText.visibility = View.GONE
-                }
-            }
             return
         }
         val leftPx = virtualRect.left * scale
