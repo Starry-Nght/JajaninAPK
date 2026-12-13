@@ -68,6 +68,7 @@ internal class JajaninGlassTabBar(context: Context) : FrameLayout(context) {
     private val droplet = LensDropletView(context)
 
     private var overLightAppearance = false
+    private var lowEndMode = false
 
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
     private var downX = 0f
@@ -256,6 +257,21 @@ internal class JajaninGlassTabBar(context: Context) : FrameLayout(context) {
     }
 
     fun refreshBackdrop() {
+        if (lowEndMode) return
+        dockSurface.invalidate()
+        droplet.invalidate()
+    }
+
+    /** Mode ringan untuk HP low-tier / Mode Hemat Performa: matikan blur & refraksi berat. */
+    fun setLowEndMode(enabled: Boolean, surfaceColor: Int, borderColor: Int) {
+        lowEndMode = enabled
+        dockSurface.setLowEndAppearance(enabled, surfaceColor, borderColor)
+        droplet.setLowEndAppearance(enabled)
+        if (enabled) stopShimmerLoop()
+        // kit.glass selalu navy gelap di kedua tema -> jaga kontras label/ikon tetap terang.
+        overLightAppearance = if (enabled) false else dockSurface.currentOverLight()
+        droplet.overLight = overLightAppearance
+        updateTabStyles()
         dockSurface.invalidate()
         droplet.invalidate()
     }
@@ -442,7 +458,7 @@ internal class JajaninGlassTabBar(context: Context) : FrameLayout(context) {
     }
 
     private fun startShimmerLoop() {
-        if (shimmerAnimator?.isRunning == true) return
+        if (lowEndMode || shimmerAnimator?.isRunning == true) return
         shimmerAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = 1350L
             repeatCount = ValueAnimator.INFINITE
@@ -646,10 +662,26 @@ private class BarGlassSurfaceView(context: Context) : LiquidGlassView(context) {
     private val innerBevelPath = Path()
     private val barRect = RectF()
     private val innerRect = RectF()
+    private val solidFillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val solidBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+    }
+    private var lowEndMode = false
 
     init {
         setWillNotDraw(false)
         enablePressEffect = false
+    }
+
+    fun setLowEndAppearance(enabled: Boolean, surfaceColor: Int, borderColor: Int) {
+        lowEndMode = enabled
+        enableBackdropBlur = !enabled
+        enableChromaticDispersion = !enabled
+        enableSensorHighlight = !enabled
+        enableEdgeHighlight = !enabled
+        solidFillPaint.color = surfaceColor
+        solidBorderPaint.color = borderColor
+        solidBorderPaint.strokeWidth = (1f * resources.displayMetrics.density).coerceAtLeast(1f)
     }
 
     fun currentOverLight(): Boolean = isOverLightBackground
@@ -746,9 +778,14 @@ private class BarGlassSurfaceView(context: Context) : LiquidGlassView(context) {
     }
 
     override fun onDraw(canvas: Canvas) {
-        super.onDraw(canvas)
         if (width <= 0 || height <= 0) return
         if (barClipPath.isEmpty) rebuildBarGeometry(width, height)
+        if (lowEndMode) {
+            canvas.drawPath(barClipPath, solidFillPaint)
+            canvas.drawPath(barClipPath, solidBorderPaint)
+            return
+        }
+        super.onDraw(canvas)
 
         val save = canvas.save()
         canvas.clipPath(barClipPath)
@@ -787,12 +824,27 @@ private class LensDropletView(context: Context) : LiquidGlassView(context) {
     private val pillRect = RectF()
     private val innerPillRect = RectF()
     private val haloRect = RectF()
+    private val solidPillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0x3338BDF8
+    }
+    private val solidPillBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = 0x66FFFFFF
+    }
+    private var lowEndMode = false
 
     private var shineAmount = 0f
     private var shimmerPhase = 0f
 
     init {
         setWillNotDraw(false)
+    }
+
+    fun setLowEndAppearance(enabled: Boolean) {
+        lowEndMode = enabled
+        enableBackdropBlur = false
+        enableChromaticDispersion = !enabled
+        solidPillBorderPaint.strokeWidth = (1f * resources.displayMetrics.density).coerceAtLeast(1f)
     }
 
     fun setLensActive(active: Boolean) {
@@ -806,6 +858,10 @@ private class LensDropletView(context: Context) : LiquidGlassView(context) {
     fun setHoldShine(progress: Float) {
         val p = progress.coerceIn(0f, 1.15f)
         shineAmount = p
+        if (lowEndMode) {
+            invalidate()
+            return
+        }
         val d = resources.displayMetrics.density
         refractionHeight = (28f + 22f * p) * d
         bevelWidth = (22f + 11f * p) * d
@@ -958,9 +1014,14 @@ private class LensDropletView(context: Context) : LiquidGlassView(context) {
     }
 
     override fun onDraw(canvas: Canvas) {
-        super.onDraw(canvas)
         if (width <= 0 || height <= 0) return
         if (pillPath.isEmpty) rebuildLensShaders(width, height)
+        if (lowEndMode) {
+            canvas.drawPath(pillPath, solidPillPaint)
+            canvas.drawPath(pillPath, solidPillBorderPaint)
+            return
+        }
+        super.onDraw(canvas)
 
         val save = canvas.save()
         canvas.clipPath(pillPath)

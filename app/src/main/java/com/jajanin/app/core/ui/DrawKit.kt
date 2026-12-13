@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Rect
@@ -121,8 +122,23 @@ internal class DrawKit(private val res: Resources, private val canvasScale: () -
         wrapCache.clear()
     }
 
-    // Dipakai ulang tiap frame; Path baru per gambar per frame menimbulkan churn GC.
+    // Dipakai ulang tiap frame; hindari alokasi Path/RectF/Rect/LinearGradient di onDraw.
     private val clipPath = Path()
+    private val tmpRect = RectF()
+    private val srcRect = Rect()
+    private val shaderMatrix = Matrix()
+    private val pillGlossSoft = LinearGradient(
+        0f, 0f, 0f, 1f,
+        Color.argb(46, 255, 255, 255),
+        Color.TRANSPARENT,
+        Shader.TileMode.CLAMP,
+    )
+    private val pillGlossBright = LinearGradient(
+        0f, 0f, 0f, 1f,
+        Color.argb(120, 255, 255, 255),
+        Color.TRANSPARENT,
+        Shader.TileMode.CLAMP,
+    )
 
     /*
      * Decoded once per resource and reused. Decoding inside onDraw (the previous
@@ -153,9 +169,11 @@ internal class DrawKit(private val res: Resources, private val canvasScale: () -
     fun card(c: Canvas, r: RectF, radius: Float = 16f) {
         paint.style = Paint.Style.FILL
         paint.color = Color.argb(16, 15, 25, 45)
-        c.drawRoundRect(RectF(r.left, r.top + 2f, r.right, r.bottom + 3f), radius, radius, paint)
+        tmpRect.set(r.left, r.top + 2f, r.right, r.bottom + 3f)
+        c.drawRoundRect(tmpRect, radius, radius, paint)
         paint.color = Color.argb(10, 15, 25, 45)
-        c.drawRoundRect(RectF(r.left, r.top + 5f, r.right, r.bottom + 6f), radius, radius, paint)
+        tmpRect.set(r.left, r.top + 5f, r.right, r.bottom + 6f)
+        c.drawRoundRect(tmpRect, radius, radius, paint)
         rounded(c, r, card, radius, border)
     }
 
@@ -176,7 +194,8 @@ internal class DrawKit(private val res: Resources, private val canvasScale: () -
         paint.style = Paint.Style.FILL
         paint.color = if (onDark) Color.argb(64, 0, 0, 0) else
             Color.argb(if (isDark) 80 else 24, 5, 10, 25)
-        c.drawRoundRect(RectF(r.left, r.top + 1.5f, r.right, r.bottom + 3f), radius, radius, paint)
+        tmpRect.set(r.left, r.top + 1.5f, r.right, r.bottom + 3f)
+        c.drawRoundRect(tmpRect, radius, radius, paint)
 
         paint.color = when {
             accent != null -> withAlpha(accent, if (isDark) 205 else 220)
@@ -186,15 +205,11 @@ internal class DrawKit(private val res: Resources, private val canvasScale: () -
         }
         c.drawRoundRect(r, radius, radius, paint)
 
-        paint.shader = LinearGradient(
-            r.left,
-            r.top,
-            r.left,
-            r.bottom,
-            Color.argb(if (accent != null || onDark || isDark) 46 else 120, 255, 255, 255),
-            Color.TRANSPARENT,
-            Shader.TileMode.CLAMP,
-        )
+        val gloss = if (accent != null || onDark || isDark) pillGlossSoft else pillGlossBright
+        shaderMatrix.setScale(1f, r.height().coerceAtLeast(1f))
+        shaderMatrix.postTranslate(r.left, r.top)
+        gloss.setLocalMatrix(shaderMatrix)
+        paint.shader = gloss
         c.drawRoundRect(r, radius, radius, paint)
         paint.shader = null
 
@@ -378,13 +393,13 @@ internal class DrawKit(private val res: Resources, private val canvasScale: () -
         val scale = maxOf(r.width() / bmp.width, r.height() / bmp.height)
         val sw = r.width() / scale
         val sh = r.height() / scale
-        val src = Rect(
+        srcRect.set(
             ((bmp.width - sw) / 2f).toInt(),
             ((bmp.height - sh) / 2f).toInt(),
             ((bmp.width + sw) / 2f).toInt(),
             ((bmp.height + sh) / 2f).toInt()
         )
-        c.drawBitmap(bmp, src, r, paint)
+        c.drawBitmap(bmp, srcRect, r, paint)
         c.restoreToCount(save)
     }
 

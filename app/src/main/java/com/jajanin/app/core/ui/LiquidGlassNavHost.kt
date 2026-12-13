@@ -117,23 +117,21 @@ internal class LiquidGlassNavHost(
         // Render ditunda satu frame: setTabs/selectedIndex memanggil
         // requestLayout dan tidak boleh dijalankan di tengah onDraw kanvas.
         content.navPresenter = { spec -> bar.post { render(spec) } }
-        // Di bawah API 33 pipeline klasik jauh lebih mahal; jangan biarkan
-        // glass menggambar terus-menerus saat layar diam. Kanvas menandai
-        // setiap perubahan konten dan host hanya invalidate saat itu.
-        // Backdrop Jajanin hanya berubah saat kanvas digambar ulang (scroll,
-        // animasi, ganti layar), jadi render on-demand sudah cukup di semua API
-        // dan menghindari shader lensa berjalan terus saat layar diam.
+        // Backdrop hanya perlu di-refresh saat mode kaca penuh aktif dan hanya untuk dock yang terlihat.
         content.navContentInvalidator = {
-            bar.refreshBackdrop()
-            hero.refreshBackdrop()
+            if (!content.isLowPerfMode()) {
+                if (heroVisible) hero.refreshBackdrop()
+                else if (bar.visibility == View.VISIBLE) bar.refreshBackdrop()
+            }
         }
         content.themeChangedListener = {
             root.setBackgroundColor(content.kit.bg)
             bar.selectedTintColor = brandSelectionTint()
             hero.selectedTintColor = heroSelectionTint()
-            bar.refreshBackdrop()
-            hero.refreshBackdrop()
+            applyPerfMode()
         }
+        content.perfModeChangedListener = { applyPerfMode() }
+        applyPerfMode()
 
         root.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
             layoutBar()
@@ -173,11 +171,21 @@ internal class LiquidGlassNavHost(
             glassTint = 0x100066FF
             selectedTintColor = brandSelectionTint()
             saturation = 142f
-            downsampleScale = 1
+            downsampleScale = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) 1 else 2
             collectFrameStats = false
             blurMethod = BlurMethod.SMART
             enablePressEffect = false
             contentDescription = "Navigasi utama"
+        }
+    }
+
+    private fun applyPerfMode() {
+        val lowEnd = content.isLowPerfMode()
+        bar.setLowEndMode(lowEnd, content.kit.glass, content.kit.glassBorder)
+        hero.setLowEndMode(lowEnd, content.kit.glass, content.kit.glassBorder)
+        if (!lowEnd) {
+            if (heroVisible) hero.refreshBackdrop()
+            else if (bar.visibility == View.VISIBLE) bar.refreshBackdrop()
         }
     }
 

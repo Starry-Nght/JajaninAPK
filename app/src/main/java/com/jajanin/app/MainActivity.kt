@@ -452,6 +452,7 @@ class MainActivity : Activity() {
         ui.setDarkMode(resolveTheme())
         ui.themeLabel = themeModeLabel()
         ui.reduceMotionPref = isReduceMotionEnabled()
+        ui.lowPerfPref = isLowPerfModeEnabled()
 
         // Root edge-to-edge dengan warna latar tema agar area status bar, notch/cutout,
         // navigation bar, dan margin tablet selalu menyatu mulus tanpa bar hitam/putih.
@@ -1282,6 +1283,7 @@ class MainActivity : Activity() {
         private const val PREF_DARK_THEME = "dark_theme"
         private const val PREF_THEME_MODE = "theme_mode"
         private const val PREF_REDUCE_MOTION = "reduce_motion"
+        private const val PREF_LOW_PERF = "low_perf_mode"
         private const val PREF_ONBOARDED = "onboarded"
         private const val PREF_ACCESS_SELLER = "access_verified_seller"
         private const val PREF_ACCESS_DEVELOPER = "access_verified_developer"
@@ -1360,6 +1362,21 @@ class MainActivity : Activity() {
         ui.invalidate()
         this.showTopNotif(
             if (next) "Kurangi gerakan aktif." else "Animasi penuh aktif.",
+            tone = com.jajanin.app.core.ui.components.TopNotifTone.INFO,
+        )
+    }
+
+    internal fun isLowPerfModeEnabled(): Boolean =
+        themePrefs().getBoolean(PREF_LOW_PERF, false)
+
+    fun toggleLowPerfMode() {
+        val next = !isLowPerfModeEnabled()
+        themePrefs().edit().putBoolean(PREF_LOW_PERF, next).apply()
+        ui.lowPerfPref = next
+        ui.perfModeChangedListener?.invoke()
+        ui.invalidate()
+        this.showTopNotif(
+            if (next) "Mode Hemat Performa aktif." else "Efek kaca standar aktif.",
             tone = com.jajanin.app.core.ui.components.TopNotifTone.INFO,
         )
     }

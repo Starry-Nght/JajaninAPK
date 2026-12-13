@@ -105,6 +105,7 @@ internal class SellerHeroDock(context: Context) : FrameLayout(context) {
     private var moved = false
     private var canceled = false
     private var held = false
+    private var lowEndMode = false
 
     private val longPressRunnable = Runnable { beginHold() }
 
@@ -146,6 +147,16 @@ internal class SellerHeroDock(context: Context) : FrameLayout(context) {
     }
 
     fun refreshBackdrop() {
+        if (lowEndMode) return
+        dock.invalidate()
+        plus.invalidate()
+    }
+
+    /** Mode ringan untuk HP low-tier / Mode Hemat Performa: matikan blur & refraksi berat. */
+    fun setLowEndMode(enabled: Boolean, surfaceColor: Int, borderColor: Int) {
+        lowEndMode = enabled
+        dock.setLowEndAppearance(enabled, surfaceColor, borderColor)
+        plus.setLowEndAppearance(enabled)
         dock.invalidate()
         plus.invalidate()
     }
@@ -628,12 +639,30 @@ internal class SellerHeroDock(context: Context) : FrameLayout(context) {
 
 private class HeroDockGlass(context: Context) : LiquidGlassView(context) {
 
-    private val glossPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val topGlossPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val bottomShadePaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+    }
+    private val solidFillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val solidBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
     }
     private val shapePath = Path()
     private val rect = RectF()
+    private var lowEndMode = false
+    private var shaderW = 0
+    private var shaderH = 0
+
+    fun setLowEndAppearance(enabled: Boolean, surfaceColor: Int, borderColor: Int) {
+        lowEndMode = enabled
+        enableBackdropBlur = !enabled
+        enableChromaticDispersion = !enabled
+        enableEdgeHighlight = !enabled
+        solidFillPaint.color = surfaceColor
+        solidBorderPaint.color = borderColor
+        solidBorderPaint.strokeWidth = (1f * resources.displayMetrics.density).coerceAtLeast(1f)
+    }
 
     fun updateShape(radius: Float) {
         cornerRadius = radius
@@ -651,43 +680,21 @@ private class HeroDockGlass(context: Context) : LiquidGlassView(context) {
     }
 
     override fun onDraw(canvas: Canvas) {
-        super.onDraw(canvas)
         if (width <= 0 || height <= 0) return
+        if (shapePath.isEmpty || shaderW != width || shaderH != height) rebuild()
+        if (lowEndMode) {
+            canvas.drawPath(shapePath, solidFillPaint)
+            canvas.drawPath(shapePath, solidBorderPaint)
+            return
+        }
+        super.onDraw(canvas)
 
         canvas.save()
         canvas.clipPath(shapePath)
-        glossPaint.shader = LinearGradient(
-            0f,
-            0f,
-            0f,
-            height * 0.58f,
-            intArrayOf(0x3DFFFFFF, 0x13D9F3FF, 0x00000000),
-            floatArrayOf(0f, 0.42f, 1f),
-            Shader.TileMode.CLAMP,
-        )
-        canvas.drawRect(0f, 0f, width.toFloat(), height * 0.58f, glossPaint)
-        glossPaint.shader = LinearGradient(
-            0f,
-            height * 0.58f,
-            0f,
-            height.toFloat(),
-            intArrayOf(0x00000000, 0x2E020B18),
-            null,
-            Shader.TileMode.CLAMP,
-        )
-        canvas.drawRect(0f, height * 0.58f, width.toFloat(), height.toFloat(), glossPaint)
+        canvas.drawRect(0f, 0f, width.toFloat(), height * 0.58f, topGlossPaint)
+        canvas.drawRect(0f, height * 0.58f, width.toFloat(), height.toFloat(), bottomShadePaint)
         canvas.restore()
 
-        rimPaint.strokeWidth = (0.8f * resources.displayMetrics.density).coerceAtLeast(1f)
-        rimPaint.shader = LinearGradient(
-            0f,
-            0f,
-            width.toFloat(),
-            height.toFloat(),
-            intArrayOf(0xCCFFFFFF.toInt(), 0x338DDFFF, 0x1AFFFFFF),
-            floatArrayOf(0f, 0.55f, 1f),
-            Shader.TileMode.CLAMP,
-        )
         canvas.drawPath(shapePath, rimPaint)
     }
 
@@ -696,9 +703,42 @@ private class HeroDockGlass(context: Context) : LiquidGlassView(context) {
         rect.set(0.75f, 0.75f, width - 0.75f, height - 0.75f)
         shapePath.reset()
         shapePath.addRoundRect(rect, cornerRadius, cornerRadius, Path.Direction.CW)
+        if (shaderW != width || shaderH != height) {
+            shaderW = width
+            shaderH = height
+            topGlossPaint.shader = LinearGradient(
+                0f,
+                0f,
+                0f,
+                height * 0.58f,
+                intArrayOf(0x3DFFFFFF, 0x13D9F3FF, 0x00000000),
+                floatArrayOf(0f, 0.42f, 1f),
+                Shader.TileMode.CLAMP,
+            )
+            bottomShadePaint.shader = LinearGradient(
+                0f,
+                height * 0.58f,
+                0f,
+                height.toFloat(),
+                intArrayOf(0x00000000, 0x2E020B18),
+                null,
+                Shader.TileMode.CLAMP,
+            )
+            rimPaint.strokeWidth = (0.8f * resources.displayMetrics.density).coerceAtLeast(1f)
+            rimPaint.shader = LinearGradient(
+                0f,
+                0f,
+                width.toFloat(),
+                height.toFloat(),
+                intArrayOf(0xCCFFFFFF.toInt(), 0x338DDFFF, 0x1AFFFFFF),
+                floatArrayOf(0f, 0.55f, 1f),
+                Shader.TileMode.CLAMP,
+            )
+        }
     }
 
     fun applyOpticalState(expanded: Boolean) {
+        if (lowEndMode) return
         val d = resources.displayMetrics.density
         dispersionStrength = if (expanded) 0.2f else 0.12f
         refractionHeight = (if (expanded) 26f else 18f) * d
@@ -717,6 +757,9 @@ private class HeroPlusView(context: Context) : LiquidGlassView(context) {
             }
         }
 
+    private val solidFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xE60B63D6.toInt()
+    }
     private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val highlightPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val plusGlow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -731,6 +774,14 @@ private class HeroPlusView(context: Context) : LiquidGlassView(context) {
     }
     private var ringShader: Shader? = null
     private var highlightShader: Shader? = null
+    private var lowEndMode = false
+
+    fun setLowEndAppearance(enabled: Boolean) {
+        lowEndMode = enabled
+        enableBackdropBlur = !enabled
+        enableChromaticDispersion = !enabled
+        enableEdgeHighlight = !enabled
+    }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
@@ -763,15 +814,19 @@ private class HeroPlusView(context: Context) : LiquidGlassView(context) {
     }
 
     override fun onDraw(canvas: Canvas) {
-        super.onDraw(canvas)
         if (width <= 0 || height <= 0) return
         val cx = width / 2f
         val cy = height / 2f
         val r = min(width, height) / 2f
 
-        highlightPaint.shader = highlightShader
-        highlightPaint.alpha = 170
-        canvas.drawCircle(cx, cy, r - r * 0.05f, highlightPaint)
+        if (lowEndMode) {
+            canvas.drawCircle(cx, cy, r - 1f, solidFillPaint)
+        } else {
+            super.onDraw(canvas)
+            highlightPaint.shader = highlightShader
+            highlightPaint.alpha = 170
+            canvas.drawCircle(cx, cy, r - r * 0.05f, highlightPaint)
+        }
 
         ringPaint.strokeWidth = (r * 0.055f).coerceAtLeast(1f)
         ringPaint.shader = ringShader
@@ -789,6 +844,7 @@ private class HeroPlusView(context: Context) : LiquidGlassView(context) {
     }
 
     fun applyOpticalState(expanded: Boolean) {
+        if (lowEndMode) return
         dispersionStrength = if (expanded) 0.24f else 0.17f
         edgeHighlightOpacity = if (expanded) 138f else 122f
         invalidate()

@@ -163,4 +163,21 @@ class MotionKitTest {
         assertFalse(reduced.isAnimating)
         assertEquals("Rp 30.000", reduced.currentText)
     }
+
+    @Test
+    fun onboardingCarouselMathClampsOverscrollAndMorphsDots() {
+        val math = com.jajanin.app.feature.onboarding.OnboardingCarouselMath
+        // Dragging left (negative dx) moves forward toward next slide; edges clamp to +/-0.35
+        assertEquals(0.5f, math.dragPosition(page = 0, dragPx = -195f, pageWidth = 390f, pageCount = 4), 1e-3f)
+        assertEquals(-math.EDGE_OVERSCROLL, math.dragPosition(page = 0, dragPx = 300f, pageWidth = 390f, pageCount = 4), 1e-3f)
+        assertEquals(3f + math.EDGE_OVERSCROLL, math.dragPosition(page = 3, dragPx = -300f, pageWidth = 390f, pageCount = 4), 1e-3f)
+
+        // Halfway between page 1 and 2, both adjacent dots share 0.5 weight & midpoint width
+        assertEquals(0.5f, math.dotWeight(1, 1.5f), 1e-4f)
+        assertEquals(0.5f, math.dotWeight(2, 1.5f), 1e-4f)
+        assertEquals(0f, math.dotWeight(0, 1.5f), 1e-4f)
+        val midW = (math.DOT_IDLE_W + math.DOT_ACTIVE_W) * 0.5f
+        assertEquals(midW, math.dotWidth(1, 1.5f), 1e-3f)
+        assertEquals(math.DOT_ACTIVE_W, math.dotWidth(2, 2f), 1e-3f)
+    }
 }

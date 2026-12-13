@@ -717,6 +717,8 @@ class MotionKit {
     val sharedElement = SharedElementMotion()
     val pullRefreshSpring = Spring1D(initial = 0f, stiffness = 320f, damping = 26f, epsilon = 0.25f, velocityEpsilon = 1f)
     val pressScaleSpring = Spring1D(initial = 1f, stiffness = 520f, damping = 32f, epsilon = 0.002f, velocityEpsilon = 0.02f)
+    val onboardSpring = Spring1D(initial = 0f, stiffness = 260f, damping = 26f, epsilon = 0.002f, velocityEpsilon = 0.02f)
+    var onboardReducedFadeAt: Long = 0L
     var pressScaleKey: String? = null
     val switchSprings = HashMap<String, Spring1D>()
     val expandSprings = HashMap<String, Spring1D>()
@@ -1030,5 +1032,7 @@ class MotionKit {
         pressScaleKey = null
         pressScaleSpring.snap(1f)
         pullRefreshSpring.snap(0f)
+        onboardSpring.snap(0f)
+        onboardReducedFadeAt = 0L
     }
 }

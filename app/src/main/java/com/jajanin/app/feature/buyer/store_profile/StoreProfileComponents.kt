@@ -503,22 +503,25 @@ internal object StoreProfileComponents {
             }
             else -> {
                 reviewLayouts.forEachIndexed { rIdx, (rev, commentLines) ->
-                    if (rIdx > 0) kit.line(c, 22f, ry, 368f, ry, kit.divider)
-                    kit.textEllipsized(c, rev.buyerName, 22f, ry + 22f, 192f, 12.5f, kit.ink, true)
-                    kit.textRight(
-                        c,
-                        "★ ${String.format(java.util.Locale.US, "%.1f", rev.ratingOverall)} (T${rev.ratingStore}·D${rev.ratingDuration}·R${rev.ratingTaste})",
-                        368f,
-                        ry + 22f,
-                        150f,
-                        10.5f,
-                        gold,
-                        true,
-                    )
-                    commentLines.forEachIndexed { cIdx, cLine ->
-                        kit.text(c, cLine, 22f, ry + 39f + cIdx * 15f, 11.5f, kit.muted)
+                    val rowH = 44f + commentLines.size * 15f
+                    if (ry + rowH >= listTop && ry <= listBottom) {
+                        if (rIdx > 0) kit.line(c, 22f, ry, 368f, ry, kit.divider)
+                        kit.textEllipsized(c, rev.buyerName, 22f, ry + 22f, 192f, 12.5f, kit.ink, true)
+                        kit.textRight(
+                            c,
+                            "★ ${String.format(java.util.Locale.US, "%.1f", rev.ratingOverall)} (T${rev.ratingStore}·D${rev.ratingDuration}·R${rev.ratingTaste})",
+                            368f,
+                            ry + 22f,
+                            150f,
+                            10.5f,
+                            gold,
+                            true,
+                        )
+                        commentLines.forEachIndexed { cIdx, cLine ->
+                            kit.text(c, cLine, 22f, ry + 39f + cIdx * 15f, 11.5f, kit.muted)
+                        }
                     }
-                    ry += 44f + commentLines.size * 15f
+                    ry += rowH
                 }
             }
         }

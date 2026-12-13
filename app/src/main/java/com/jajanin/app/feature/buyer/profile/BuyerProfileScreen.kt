@@ -235,6 +235,28 @@ internal fun JajaninView.drawProfile(c: Canvas, w: Float, h: Float) {
     }
     bounds.putVisible("reduceMotion", motionRect, topLimit = topClip, bottomLimit = navClear)
     y += motionRowH
+
+    // In-app "Mode Hemat Performa" toggle (auto-active on low-RAM / Android < 12 devices)
+    val perfRowH = 56f
+    val perfRect = RectF(16f, y, 374f, y + perfRowH)
+    if (visible(y, y + perfRowH)) {
+        val cy = y + perfRowH / 2f
+        val sysLow = isSystemLowTierDevice()
+        val perfOn = isLowPerfMode()
+        press(c, "lowPerfMode", RectF(14f, y + 2f, 376f, y + perfRowH - 2f), 10f)
+        drawIcon(c, "sliders", 34f, cy, 19f, kit.ink)
+        kit.textEllipsized(c, "Mode Hemat Performa", 62f, cy + 1f, 210f, 14.5f, kit.ink, false)
+        val perfHint = when {
+            sysLow && !lowPerfPref -> "Aktif otomatis untuk perangkat ini"
+            perfOn -> "Blur kaca dimatikan agar ringan"
+            else -> "Efek kaca penuh aktif"
+        }
+        kit.textEllipsized(c, perfHint, 62f, cy + 16f, 210f, 10.5f, kit.muted, false)
+        sellerSwitch(c, perfOn, 364f, cy, key = "lowPerfMode")
+        kit.line(c, 22f, y + perfRowH, 368f, y + perfRowH, kit.divider)
+    }
+    bounds.putVisible("lowPerfMode", perfRect, topLimit = topClip, bottomLimit = navClear)
+    y += perfRowH
     y += 24f
 
     // 5. Section: Dukungan & Informasi

@@ -316,7 +316,7 @@ internal fun JajaninView.drawActiveOrderFloatingBar(c: Canvas, w: Float, h: Floa
 
     // Schedule 1-second tick only when showing an active QRIS payment countdown
     if (model.isCountdown && model.countdownSeconds > 0L) {
-        postInvalidateDelayed(1000L)
+        scheduleCountdownTick()
     }
 
     val barBottom = h - GLASS_TOP_OFFSET - ActiveOrderBarLogic.BAR_GAP_ABOVE_NAV

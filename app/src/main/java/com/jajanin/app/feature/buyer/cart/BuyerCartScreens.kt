@@ -448,7 +448,7 @@ internal fun JajaninView.drawCheckout(c: Canvas, w: Float, h: Float) {
 
     c.restoreToCount(bodySave)
     contentHeight = (totalY - off) + 280f
-    if (currentScreen == Screen.CHECKOUT) postInvalidateDelayed(1000)
+    if (currentScreen == Screen.CHECKOUT) scheduleClockTick(30_000L)
 
     header(c, "Checkout")
 

@@ -371,14 +371,52 @@ internal class JajaninView(context: Context) : View(context) {
         if (serverBaseMillis == 0L) 0L
         else serverBaseMillis + (android.os.SystemClock.elapsedRealtime() - serverBaseElapsed)
 
-    /** Label jam live "HH:mm:ss WIB" dari waktu server (bukan jam perangkat). */
+    private val clockFormat = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).apply {
+        timeZone = java.util.TimeZone.getTimeZone("Asia/Jakarta")
+    }
+    private val clockDate = java.util.Date()
+    private val headerBackHit = RectF(16f, 12f, 76f, 68f)
+    private var clockTickPosted = false
+    private val clockTickRunnable = Runnable {
+        clockTickPosted = false
+        if (screen == Screen.HOME || screen == Screen.CHECKOUT) invalidate()
+    }
+    private var countdownTickPosted = false
+    private val countdownTickRunnable = Runnable {
+        countdownTickPosted = false
+        invalidate()
+    }
+
+    /** Jadwalkan refresh jam HH:mm tanpa menumpuk callback saat scroll. */
+    internal fun scheduleClockTick(delayMs: Long = 30_000L) {
+        if (!clockTickPosted) {
+            clockTickPosted = true
+            postDelayed(clockTickRunnable, delayMs)
+        }
+    }
+
+    /** Jadwalkan tick 1 detik hanya untuk countdown aktif tanpa menumpuk callback. */
+    internal fun scheduleCountdownTick() {
+        if (!countdownTickPosted) {
+            countdownTickPosted = true
+            postDelayed(countdownTickRunnable, 1000L)
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        removeCallbacks(clockTickRunnable)
+        removeCallbacks(countdownTickRunnable)
+        clockTickPosted = false
+        countdownTickPosted = false
+        super.onDetachedFromWindow()
+    }
+
+    /** Label jam server "HH:mm WIB" tanpa alokasi formatter di tiap frame. */
     internal fun serverClockLabel(): String {
         val now = serverNowMillis()
-        if (now == 0L) return "--:--:--"
-        val f = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).apply {
-            timeZone = java.util.TimeZone.getTimeZone("Asia/Jakarta")
-        }
-        return f.format(java.util.Date(now)) + " WIB"
+        if (now == 0L) return "--:--"
+        clockDate.time = now
+        return clockFormat.format(clockDate) + " WIB"
     }
 
     private var screen = Screen.SPLASH
@@ -412,6 +450,17 @@ internal class JajaninView(context: Context) : View(context) {
     internal var themeLabel = "Gelap"
     internal val motion = com.jajanin.app.core.ui.MotionKit()
     internal var reduceMotionPref = false
+    internal var lowPerfPref = false
+    internal var perfModeChangedListener: (() -> Unit)? = null
+    private val systemLowTier: Boolean by lazy {
+        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
+        (am?.isLowRamDevice == true) || android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S
+    }
+
+    internal fun isSystemLowTierDevice(): Boolean = systemLowTier
+
+    /** Aktif di HP low-RAM, Android < 12, atau saat toggle Mode Hemat Performa dinyalakan. */
+    internal fun isLowPerfMode(): Boolean = lowPerfPref || systemLowTier
     internal var detailSheetLastMode: String? = null
     private var reducedFadeAt = 0L
     private var sheetDragMode = 0 // 0 none, 1 ratingsSheet, 2 adminNotifSheet
@@ -458,8 +507,45 @@ internal class JajaninView(context: Context) : View(context) {
         invalidate()
     }
 
+    internal fun isOnboardDragging(): Boolean = screen == Screen.ONBOARD && swipeMode == 2
+
+    internal fun onboardDragOffsetPx(): Float = if (isOnboardDragging()) swipeDragX else 0f
+
+    internal fun setOnboardPage(target: Int, fromDragPx: Float = 0f): Boolean {
+        val clamped = target.coerceIn(0, onboardCount - 1)
+        val nowMs = SystemClock.uptimeMillis()
+        val reduced = isReducedMotion()
+        val startPos = if (abs(fromDragPx) > 0.5f) {
+            com.jajanin.app.feature.onboarding.OnboardingCarouselMath.dragPosition(
+                onboardPage, fromDragPx, 390f, onboardCount,
+            )
+        } else {
+            motion.onboardSpring.value
+        }
+        if (clamped == onboardPage) {
+            if (abs(fromDragPx) > 0.5f) {
+                motion.onboardSpring.impulse(startPos, onboardPage.toFloat(), nowMs, reduced)
+                invalidate()
+            }
+            return false
+        }
+        onboardPage = clamped
+        if (reduced) {
+            motion.onboardSpring.snap(clamped.toFloat())
+            motion.onboardReducedFadeAt = nowMs
+        } else {
+            motion.onboardSpring.impulse(startPos, clamped.toFloat(), nowMs, false)
+        }
+        invalidate()
+        return true
+    }
+
     /** Memantulkan halaman kembali ke posisi semula jika geser horizontal belum melewati ambang batas. */
     private fun snapSlideBack(fromOffset: Float) {
+        if (screen == Screen.ONBOARD) {
+            setOnboardPage(onboardPage, fromOffset)
+            return
+        }
         if (abs(fromOffset) < 1f || !motionEnabled()) {
             pageSlideDir = 0f
             pageSlideOffset = 0f
@@ -500,13 +586,9 @@ internal class JajaninView(context: Context) : View(context) {
         return if (idx >= 0) idx to (order.size - 1) else null
     }
 
-    private fun stepHorizontalPage(delta: Int): Boolean {
+    private fun stepHorizontalPage(delta: Int, fromDragPx: Float = 0f): Boolean {
         if (screen == Screen.ONBOARD) {
-            val next = (onboardPage + delta).coerceIn(0, onboardCount - 1)
-            if (next == onboardPage) return false
-            onboardPage = next
-            beginSlide(if (delta > 0) 1f else -1f)
-            return true
+            return setOnboardPage(onboardPage + delta, fromDragPx)
         }
         val (prefix, order) = swipeableTabSpec() ?: return false
         val (idx, maxIdx) = currentHorizontalBounds() ?: return false
@@ -988,7 +1070,20 @@ internal class JajaninView(context: Context) : View(context) {
 
     fun showSplash() { screen = Screen.SPLASH; history.clear(); invalidate(); screenChangedListener?.invoke(screen) }
 
-    fun showOnboard() { screen = Screen.ONBOARD; history.clear(); onboardPage = 0; scroll = 0f; invalidate(); screenChangedListener?.invoke(screen) }
+    fun showOnboard() {
+        screen = Screen.ONBOARD
+        history.clear()
+        onboardPage = 0
+        scroll = 0f
+        swipeMode = 0
+        swipeDragX = 0f
+        pageSlideDir = 0f
+        pageSlideOffset = 0f
+        motion.onboardSpring.snap(0f)
+        motion.onboardReducedFadeAt = 0L
+        invalidate()
+        screenChangedListener?.invoke(screen)
+    }
 
     fun showWelcome() { screen = Screen.WELCOME; history.clear(); scroll = 0f; invalidate(); screenChangedListener?.invoke(screen) }
 
@@ -1042,10 +1137,11 @@ internal class JajaninView(context: Context) : View(context) {
         canvas.save()
         canvas.scale(s, s)
         // Geser halaman interaktif dengan jari atau animasi decelerate (~240ms).
-        if (swipeMode == 2 && abs(swipeDragX) > 0.5f) {
+        // Screen.ONBOARD menangani carousel pegas sendiri di drawOnboard agar tombol & dots tetap diam.
+        if (screen != Screen.ONBOARD && swipeMode == 2 && abs(swipeDragX) > 0.5f) {
             slideX = swipeDragX
             canvas.translate(slideX, 0f)
-        } else if (pageSlideDir != 0f) {
+        } else if (screen != Screen.ONBOARD && pageSlideDir != 0f) {
             val elapsed = nowMs - pageSlideAt
             if (elapsed >= PAGE_SLIDE_MS) {
                 pageSlideDir = 0f
@@ -1188,7 +1284,8 @@ internal class JajaninView(context: Context) : View(context) {
         if (!activePull && !showRefreshing) return
         val offset = if (activePull) (pullRefreshDragY * 0.45f).coerceAtMost(34f) else 18f
         val top = 56f + offset
-        val pill = RectF(118f, top, 272f, top + 30f)
+        val pill = motion.scratchRect
+        pill.set(118f, top, 272f, top + 30f)
         val ready = pullRefreshDragY >= 44f || showRefreshing
         kit.rounded(c, pill, kit.card, 15f, if (ready) kit.blue else kit.border)
         drawIcon(c, "refresh", pill.left + 18f, pill.centerY(), 13f, if (ready) kit.blue else kit.muted)
@@ -1271,15 +1368,18 @@ internal class JajaninView(context: Context) : View(context) {
     internal fun header(c: Canvas, title: String) {
         c.save()
         c.translate(-slideX, 0f)
-        val bar = RectF(16f, 12f, 374f, 68f)
-        kit.rounded(c, RectF(bar.left, bar.top + 2f, bar.right, bar.bottom + 3f), kit.glassShadow, 20f)
+        val bar = motion.scratchRect
+        val shadow = motion.scratchRect2
+        bar.set(16f, 12f, 374f, 68f)
+        shadow.set(bar.left, bar.top + 2f, bar.right, bar.bottom + 3f)
+        kit.rounded(c, shadow, kit.glassShadow, 20f)
         kit.rounded(c, bar, kit.glass, 20f, kit.glassBorder)
-        val back = RectF(28f, 22f, 64f, 58f)
-        kit.rounded(c, back, kit.tint, 18f)
-        drawIcon(c, "chevronLeft", back.centerX(), back.centerY(), 19f, kit.blue)
+        shadow.set(28f, 22f, 64f, 58f)
+        kit.rounded(c, shadow, kit.tint, 18f)
+        drawIcon(c, "chevronLeft", shadow.centerX(), shadow.centerY(), 19f, kit.blue)
         kit.textEllipsized(c, title, 78f, 46f, 282f, 18f, android.graphics.Color.WHITE, true)
         c.restore()
-        bounds["headerBack"] = RectF(16f, 12f, 76f, 68f)
+        bounds["headerBack"] = headerBackHit
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -1418,8 +1518,13 @@ internal class JajaninView(context: Context) : View(context) {
                         val range = currentHorizontalBounds()
                         val atLeftEdge = range != null && range.first == 0 && dx > 0f
                         val atRightEdge = range != null && range.first == range.second && dx < 0f
-                        val factor = if (atLeftEdge || atRightEdge) 0.24f else 0.72f
-                        swipeDragX = (dx * factor).coerceIn(-160f, 160f)
+                        if (screen == Screen.ONBOARD) {
+                            val factor = if (atLeftEdge || atRightEdge) 0.28f else 0.92f
+                            swipeDragX = (dx * factor).coerceIn(-340f, 340f)
+                        } else {
+                            val factor = if (atLeftEdge || atRightEdge) 0.24f else 0.72f
+                            swipeDragX = (dx * factor).coerceIn(-160f, 160f)
+                        }
                         invalidate()
                     }
                     1 -> {
@@ -1514,7 +1619,7 @@ internal class JajaninView(context: Context) : View(context) {
                     swipeMode = 0
                     swipeDragX = 0f
                     val passed = abs(drag) >= 48f || (elapsed < 260L && abs(drag) >= 22f)
-                    val switched = if (passed) stepHorizontalPage(if (drag < 0f) 1 else -1) else false
+                    val switched = if (passed) stepHorizontalPage(if (drag < 0f) 1 else -1, drag) else false
                     if (!switched) snapSlideBack(drag)
                     return true
                 }
@@ -1544,16 +1649,13 @@ internal class JajaninView(context: Context) : View(context) {
                     hit == "obSkip" || hit == "obStart" -> activity()?.finishOnboarding()
                     hit == "obNext" -> {
                         if (onboardPage >= onboardCount - 1) activity()?.finishOnboarding()
-                        else {
-                            onboardPage++
-                            invalidate()
-                        }
+                        else setOnboardPage(onboardPage + 1)
                     }
                     hit == "obBack" -> {
-                        if (onboardPage > 0) {
-                            onboardPage--
-                            invalidate()
-                        }
+                        if (onboardPage > 0) setOnboardPage(onboardPage - 1)
+                    }
+                    hit.startsWith("obDot:") -> {
+                        hit.removePrefix("obDot:").toIntOrNull()?.let { setOnboardPage(it) }
                     }
                     // --- Pembeli (buyer): pencarian, katalog, toko, keranjang, checkout ---
                     hit == "search" -> activity()?.inlineSearch?.open(InlineSearchOverlay.TARGET_MENU)
@@ -2075,6 +2177,7 @@ internal class JajaninView(context: Context) : View(context) {
                     // --- Pengaturan bersama ---
                     hit == "theme" -> activity()?.showThemePicker()
                     hit == "reduceMotion" -> activity()?.toggleReduceMotion()
+                    hit == "lowPerfMode" -> activity()?.toggleLowPerfMode()
 
                     // --- Developer / super admin ---
                     hit == "devSearch" -> activity()?.inlineSearch?.open(InlineSearchOverlay.TARGET_DEV)

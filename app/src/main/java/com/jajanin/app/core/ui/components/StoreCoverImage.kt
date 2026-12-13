@@ -3,6 +3,7 @@ package com.jajanin.app.core.ui.components
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
@@ -26,6 +27,29 @@ internal object StoreCoverImage {
         strokeWidth = 1f
     }
     private val clipPath = Path()
+    private val shaderMatrix = Matrix()
+    private val scrimShader = LinearGradient(
+        0f, 0f, 0f, 1f,
+        intArrayOf(
+            Color.argb(68, 10, 15, 28),
+            Color.argb(18, 10, 15, 28),
+            Color.argb(110, 10, 15, 28),
+        ),
+        floatArrayOf(0f, 0.5f, 1f),
+        Shader.TileMode.CLAMP,
+    )
+    private val fallbackDarkShader = LinearGradient(
+        0f, 0f, 1f, 1f,
+        Color.rgb(20, 34, 64),
+        Color.rgb(15, 22, 38),
+        Shader.TileMode.CLAMP,
+    )
+    private val fallbackLightShader = LinearGradient(
+        0f, 0f, 1f, 1f,
+        Color.rgb(18, 68, 148),
+        Color.rgb(0, 99, 214),
+        Shader.TileMode.CLAMP,
+    )
 
     fun draw(
         view: JajaninView,
@@ -40,17 +64,10 @@ internal object StoreCoverImage {
         if (bmp != null) {
             drawBitmapCenterCrop(c, bmp, rect, cornerRadius)
             // Subtle bottom gradient scrim so overlaid avatar / back button remain readable
-            gradPaint.shader = LinearGradient(
-                0f, rect.top,
-                0f, rect.bottom,
-                intArrayOf(
-                    Color.argb(68, 10, 15, 28),
-                    Color.argb(18, 10, 15, 28),
-                    Color.argb(110, 10, 15, 28),
-                ),
-                floatArrayOf(0f, 0.5f, 1f),
-                Shader.TileMode.CLAMP,
-            )
+            shaderMatrix.setScale(1f, rect.height().coerceAtLeast(1f))
+            shaderMatrix.postTranslate(0f, rect.top)
+            scrimShader.setLocalMatrix(shaderMatrix)
+            gradPaint.shader = scrimShader
             if (cornerRadius > 0f) {
                 clipPath.reset()
                 clipPath.addRoundRect(rect, cornerRadius, cornerRadius, Path.Direction.CW)
@@ -70,14 +87,11 @@ internal object StoreCoverImage {
         }
 
         // Clean architectural gradient cover fallback (Light & Dark aware)
-        val c1 = if (kit.isDark) Color.rgb(20, 34, 64) else Color.rgb(18, 68, 148)
-        val c2 = if (kit.isDark) Color.rgb(15, 22, 38) else Color.rgb(0, 99, 214)
-        gradPaint.shader = LinearGradient(
-            rect.left, rect.top,
-            rect.right, rect.bottom,
-            c1, c2,
-            Shader.TileMode.CLAMP,
-        )
+        val fallbackShader = if (kit.isDark) fallbackDarkShader else fallbackLightShader
+        shaderMatrix.setScale(rect.width().coerceAtLeast(1f), rect.height().coerceAtLeast(1f))
+        shaderMatrix.postTranslate(rect.left, rect.top)
+        fallbackShader.setLocalMatrix(shaderMatrix)
+        gradPaint.shader = fallbackShader
         val save = c.save()
         if (cornerRadius > 0f) {
             clipPath.reset()

@@ -50,7 +50,7 @@ internal fun JajaninView.drawHome(c: Canvas, w: Float, h: Float) {
         val rightColor = if (suspended) kit.danger else kit.success
         kit.textRight(c, rightText, 370f, y + 12f, 180f, 11f, rightColor, true)
     }
-    if (currentScreen == Screen.HOME) postInvalidateDelayed(1000)
+    if (currentScreen == Screen.HOME) scheduleClockTick(30_000L)
     y += 24f
 
     // 2. Crisp Inline Search Field + Store Discovery Button (Direct in-box typing, no popup)
